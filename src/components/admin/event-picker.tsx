@@ -1,24 +1,19 @@
 import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
+import { EventOptions } from "@/components/admin/event-options";
+import { eventOptions } from "@/lib/server/event-options";
 import { selectClass } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/server";
 
-/** 行事を選ぶ（A10〜A12・A06）。新しい順に200件 */
+/** 行事を選ぶ（A10〜A12・A06）。年度の新しい順に、すべての行事 */
 export async function EventPicker({ value }: { value: string }) {
-  const { data: events } = await createAdminClient()
-    .from("events")
-    .select("id, name, fiscal_year, school:schools!inner(name)")
-    .neq("status", "draft")
-    .order("deadline_at", { ascending: false })
-    .limit(200);
+  const events = await eventOptions();
   return (
     <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
       <label className="space-y-1">
         <span className="block text-xs text-muted-foreground">行事</span>
         <AutoSubmitSelect name="event" defaultValue={value} className={`${selectClass} min-w-80`}>
           <option value="" disabled>選ぶ</option>
-          {(events ?? []).map((e) => (
-            <option key={e.id} value={e.id}>{e.school.name}　{e.name}</option>
-          ))}
+          <EventOptions events={events} />
         </AutoSubmitSelect>
       </label>
     </form>

@@ -62,6 +62,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "staff.create": "管理者の追加",
   "staff.update": "管理者の変更",
   "member.link_revoke": "つながりの解除",
+  "member.export": "会員名簿の出力",
   "member.withdraw": "退会",
   "member.consent": "お知らせの同意の変更",
 };

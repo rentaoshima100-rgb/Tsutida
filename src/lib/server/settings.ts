@@ -42,6 +42,8 @@ export const settingsSchema = z.object({
     .default({ from_name: "ツチダ映像", from_address: "no-reply@order.t-eizou.com", reply_to: "" }),
   ses_max_send_rate: z.number().positive().default(10),
   snapsnap_url: z.string().default(""),
+  /** 締切後の価格に、通常の価格へ足す額（円） */
+  late_price_add: z.number().int().nonnegative().default(1000),
   delivery_note_default: z.string().default(""),
   late_delivery_note_default: z.string().default(""),
   consent_wording: z

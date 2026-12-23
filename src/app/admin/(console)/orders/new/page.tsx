@@ -36,10 +36,10 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
 
   let form: React.ReactNode = null;
   if (picked) {
-    const [{ data: event }, { data: targets }, { data: products }, settings] = await Promise.all([
+    const [{ data: event }, { data: targets }, { data: allProducts }, settings] = await Promise.all([
       admin.from("events").select("*, school:schools!inner(system_fee_percent)").eq("id", picked.id).single(),
       admin.from("event_targets").select("class:classes!inner(id, grade_label, grade_order, name)").eq("event_id", picked.id),
-      admin.from("products").select("id, name, kind, media, price, second_price, late_price, sort_order, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
+      admin.from("products").select("id, name, kind, media, price, second_price, late_price, late_sale, sort_order, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
       getSettings(),
     ]);
     const classes = (targets ?? [])
@@ -47,8 +47,9 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
       .sort((a, b) => a.grade_order - b.grade_order || a.name.localeCompare(b.name, "ja"))
       .map((c) => ({ id: c.id, label: `${c.grade_label} ${c.name}` }));
     const isLate = orderWindow(picked, now) === "late";
+    const products = (allProducts ?? []).filter((p) => !isLate || p.late_sale);
     form =
-      event && classes.length > 0 && (products ?? []).length > 0 ? (
+      event && classes.length > 0 && products.length > 0 ? (
         <ProxyOrderForm
           key={picked.id}
           action={createProxyOrder.bind(null, picked.id)}
@@ -57,7 +58,7 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
           shippingFee={event.shipping_fee ?? settings.default_shipping_fee}
           systemFeePercent={Number(event.school.system_fee_percent)}
           classes={classes}
-          products={(products ?? []).map((p) => ({
+          products={products.map((p) => ({
             id: p.id,
             label: productLabel(p.name, p.media),
             kind: p.kind as "disc" | "data",

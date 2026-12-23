@@ -51,7 +51,7 @@ export default async function MypagePage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-muted-foreground">{formatJstDate(o.created_at)}　注文番号 {o.order_no}</p>
                   <p className="font-bold">{o.event?.school?.name}　{o.event?.name}</p>
-                  <p className="text-[0.95rem]">{formatYen(o.total)}　{statuses.join("・")}</p>
+                  <p className="text-[0.95rem]">{o.payment_status === "canceled" ? "" : `${formatYen(o.total)}　`}{statuses.join("・")}</p>
                 </div>
                 <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
               </Link>

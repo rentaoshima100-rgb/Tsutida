@@ -115,7 +115,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>
                   <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstCompact(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
                   <td className="text-right">{i.quantity}</td>
-                  <td className="text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? 0)}</span> : formatYen(i.amount)}</td>
+                  <td className="text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? i.amount)}</span> : formatYen(i.amount)}</td>
                   <td className="pl-3"><FulfillmentBadge status={i.canceled_at && !i.fulfillment_status ? "canceled" : i.fulfillment_status} /></td>
                 </tr>
               ))}
@@ -123,7 +123,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               {order.system_fee > 0 ? (
                 <tr className="border-t"><td colSpan={5} className="py-2 text-right">システム利用料（{Number(order.system_fee_percent)}%）</td><td className="text-right">{formatYen(order.system_fee)}</td><td /></tr>
               ) : null}
-              <tr className="border-t font-bold"><td colSpan={5} className="py-2 text-right">合計</td><td className="text-right">{formatYen(order.total)}</td><td /></tr>
+              <tr className="border-t font-bold"><td colSpan={5} className="py-2 text-right">{order.payment_status === "canceled" ? "取り消す前の合計（お支払いなし）" : "合計"}</td><td className={`text-right ${order.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(order.total)}</td><td /></tr>
             </tbody>
           </table>
           {(isPaid && cancellable.length > 0) || order.payment_status === "pending" ? (

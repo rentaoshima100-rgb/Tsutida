@@ -52,15 +52,18 @@ export async function saveBusiness(_prev: FormState, fd: FormData): Promise<Form
 export async function saveOrdering(_prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
   const fee = Number(str(fd, "default_shipping_fee"));
+  const lateAdd = Number(str(fd, "late_price_add"));
   const max = Number(str(fd, "max_accounts_per_child"));
   if (!Number.isInteger(fee) || fee < 0) return { message: "送料は0以上の整数で入力してください" };
   if (fee > SHIPPING_FEE_CHECK && fd.get("default_shipping_feeConfirmed") !== "on") {
     return { message: `送料が ${formatYen(fee)} になっています。合っていれば、送料の下のチェックを入れてから保存してください` };
   }
+  if (str(fd, "late_price_add") === "" || !Number.isInteger(lateAdd) || lateAdd < 0) return { message: "締切後の価格に足す額は、0以上の整数で入力してください" };
   if (!Number.isInteger(max) || max < 1 || max > 10) return { message: "つなげるアカウント数は1〜10にしてください" };
   return save(staff.user_id, [
     ["default_shipping_fee", fee],
     ["payment_methods", { card: fd.get("card") === "on", paypay: fd.get("paypay") === "on", konbini: fd.get("konbini") === "on", bank_transfer: fd.get("bank_transfer") === "on" }],
+    ["late_price_add", lateAdd],
     ["max_accounts_per_child", max],
     ["delivery_note_default", str(fd, "delivery_note_default")],
     ["late_delivery_note_default", str(fd, "late_delivery_note_default")],

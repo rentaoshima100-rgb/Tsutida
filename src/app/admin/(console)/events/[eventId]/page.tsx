@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/admin/action-form";
 import { EventFields } from "@/components/admin/event-form";
-import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
+import { ProductFields } from "@/components/admin/product-fields";
+import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
@@ -96,6 +97,10 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
       </div>
 
       <Panel title="商品と価格（税込）">
+        <p className="mb-3 text-xs text-muted-foreground">
+          「締切のあと」を「再販売する」にすると、締切を過ぎた時点で自動で再販売に切り替わります（郵送のみ・締切後の価格）。「販売しない」にすると、締切のあとは保護者に見えなくなります。
+          {event.late_enabled ? "" : "この行事は、上の「締切後の注文を受け付ける」がオフなので、すべての商品が締切で終わります。"}
+        </p>
         <div className="space-y-3">
           {(products ?? []).map((p) => (
             <div key={p.id} className="rounded-lg border p-3">
@@ -103,15 +108,14 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
                 <p className="text-sm"><span className="font-bold">{p.name}</span>（{MEDIA_LABEL[p.media as "dvd" | "bluray"]}）{formatYen(p.price)}　<span className="font-bold text-danger">販売中止</span></p>
               ) : (
                 <>
-                  <ActionForm action={saveProduct.bind(null, event.id, p.id)} className="grid items-end gap-2 text-sm sm:grid-cols-3 xl:grid-cols-[6rem_1fr_6rem_6rem_6rem_4rem_auto]">
-                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">種類</span><select name="media" defaultValue={p.media} className={`${selectClass} w-full`}><option value="dvd">DVD</option><option value="bluray">Blu-ray</option></select></label>
-                    <label className="space-y-1 sm:col-span-2 xl:col-span-1"><span className="block text-xs text-muted-foreground">商品名</span><input name="name" defaultValue={p.name} className={`${inputClass} w-full`} /></label>
-                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">価格</span><input name="price" inputMode="numeric" defaultValue={p.price} className={`${inputClass} w-full`} /></label>
-                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">2枚目以降</span><input name="secondPrice" inputMode="numeric" defaultValue={p.second_price ?? ""} className={`${inputClass} w-full`} /></label>
-                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">締切後</span><input name="latePrice" inputMode="numeric" defaultValue={p.late_price ?? ""} className={`${inputClass} w-full`} /></label>
-                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">並び</span><input name="sortOrder" inputMode="numeric" defaultValue={p.sort_order} className={`${inputClass} w-full`} /></label>
+                  <ActionForm action={saveProduct.bind(null, event.id, p.id)} className="grid items-end gap-2 text-sm sm:grid-cols-3 xl:grid-cols-[6rem_1fr_5.5rem_5.5rem_8rem_6rem_3.5rem_auto]">
+                    <ProductFields
+                      product={{ media: p.media, name: p.name, price: p.price, secondPrice: p.second_price, latePrice: p.late_price, lateSale: p.late_sale, sortOrder: p.sort_order }}
+                      sortOrder={p.sort_order}
+                      latePriceAdd={settings.late_price_add}
+                    />
                     <SubmitButton size="sm" variant="outline">保存</SubmitButton>
-                    <details className="text-xs sm:col-span-3 xl:col-span-7">
+                    <details className="text-xs sm:col-span-3 xl:col-span-8">
                       <summary className="cursor-pointer text-muted-foreground">この商品の対象を一部のクラスに絞る（空なら行事の対象と同じ）</summary>
                       <div className="mt-1 flex flex-wrap gap-3">
                         {(classes ?? []).filter((c) => targetSet.has(c.id)).map((c) => (
@@ -134,13 +138,8 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
             </div>
           ))}
           {!canceled ? (
-            <ActionForm action={saveProduct.bind(null, event.id, null)} className="grid items-end gap-2 rounded-lg border border-dashed p-3 text-sm sm:grid-cols-3 xl:grid-cols-[6rem_1fr_6rem_6rem_6rem_4rem_auto]">
-              <label className="space-y-1"><span className="block text-xs text-muted-foreground">種類</span><select name="media" className={`${selectClass} w-full`}><option value="dvd">DVD</option><option value="bluray">Blu-ray</option></select></label>
-              <label className="space-y-1 sm:col-span-2 xl:col-span-1"><span className="block text-xs text-muted-foreground">商品名</span><input name="name" placeholder="例：運動会 DVD" className={`${inputClass} w-full`} /></label>
-              <label className="space-y-1"><span className="block text-xs text-muted-foreground">価格</span><input name="price" inputMode="numeric" className={`${inputClass} w-full`} /></label>
-              <label className="space-y-1"><span className="block text-xs text-muted-foreground">2枚目以降</span><input name="secondPrice" inputMode="numeric" className={`${inputClass} w-full`} /></label>
-              <label className="space-y-1"><span className="block text-xs text-muted-foreground">締切後</span><input name="latePrice" inputMode="numeric" className={`${inputClass} w-full`} /></label>
-              <label className="space-y-1"><span className="block text-xs text-muted-foreground">並び</span><input name="sortOrder" inputMode="numeric" defaultValue={(products?.length ?? 0) + 1} className={`${inputClass} w-full`} /></label>
+            <ActionForm action={saveProduct.bind(null, event.id, null)} className="grid items-end gap-2 rounded-lg border border-dashed p-3 text-sm sm:grid-cols-3 xl:grid-cols-[6rem_1fr_5.5rem_5.5rem_8rem_6rem_3.5rem_auto]">
+              <ProductFields sortOrder={(products?.length ?? 0) + 1} latePriceAdd={settings.late_price_add} />
               <SubmitButton size="sm">追加</SubmitButton>
             </ActionForm>
           ) : null}

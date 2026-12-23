@@ -20,6 +20,14 @@ export function orderWindow(event: EventTiming, now: Date = new Date()): OrderWi
   return "closed";
 }
 
+/**
+ * 商品も見た受付の状態：締切後に再販売する商品が1つもなければ、締切で受付終了にする
+ */
+export function saleWindow(event: EventTiming, products: { status: string; late_sale: boolean }[], now: Date = new Date()): OrderWindow {
+  const window = orderWindow(event, now);
+  return window === "late" && !products.some((p) => p.status === "on_sale" && p.late_sale) ? "closed" : window;
+}
+
 /** その注文の締切（締切後の注文は受付期限） */
 export function orderDeadline(event: EventTiming, isLate: boolean): Date {
   if (isLate) {

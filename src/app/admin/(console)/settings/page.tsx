@@ -62,6 +62,7 @@ export default async function SettingsAdminPage() {
       <Panel title="注文と支払い">
         <ActionForm action={saveOrdering} className="grid gap-3 text-sm sm:grid-cols-2">
           <ShippingFeeField name="default_shipping_fee" label="送料の初期値（円・全国一律）" defaultValue={s.default_shipping_fee} />
+          <F label="締切後の価格に足す額（円。商品を追加するときに自動で入ります）" name="late_price_add" value={s.late_price_add} />
           <F label="1人のお子さまにつなげるアカウント数" name="max_accounts_per_child" value={s.max_accounts_per_child} />
           <fieldset className="space-y-1 sm:col-span-2">
             <legend className="text-xs text-muted-foreground">使える支払い方法（コンビニ払い・PayPay は Stripe の審査・申し込みのあとで有効にする）</legend>

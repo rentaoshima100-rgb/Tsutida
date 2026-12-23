@@ -37,6 +37,7 @@ export function LateFields({ enabled, until, note, noteHint }: { enabled: boolea
         <input ref={enabledRef} type="checkbox" name="lateEnabled" defaultChecked={enabled} onChange={(e) => { if (e.target.checked) fill.current(); }} className="size-4" />
         締切後の注文を受け付ける（郵送のみ・締切後の価格）
       </label>
+      <p className="text-xs text-muted-foreground">締切を過ぎると、自動で再販売に切り替わります。商品ごとに「販売しない」も選べます（商品の欄の「締切のあと」）</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">締切後の受付期限（日本時間）</span>

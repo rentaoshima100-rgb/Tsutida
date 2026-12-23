@@ -53,7 +53,7 @@ export async function signupMember(page: Page, opts: { email: string; name: stri
   await page.getByLabel("お名前（保護者・ご家族）").fill(opts.name);
   await page.getByLabel("ふりがな").fill(opts.kana);
   await page.getByLabel("電話番号").fill("090-1234-5678");
-  await page.getByText("に同意します（必須）").click();
+  await page.locator('input[name="terms"]').check();
   if (opts.marketing) await page.locator('input[name="marketing"]').check();
   await page.getByRole("button", { name: "確認番号を送る" }).click();
   await expect(page).toHaveURL(/\/verify/);

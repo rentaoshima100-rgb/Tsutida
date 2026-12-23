@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, PaymentBadge, inputClass, selectClass } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
+import { EventOptions } from "@/components/admin/event-options";
+import { eventOptions } from "@/lib/server/event-options";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
@@ -20,9 +22,9 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), q: get("q").trim(), page: Number(get("page") || 1) };
   const admin = createAdminClient();
 
-  const [{ data: schools }, { data: events }] = await Promise.all([
+  const [{ data: schools }, events] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
-    admin.from("events").select("id, name, school_id, fiscal_year").order("sale_starts_at", { ascending: false }).limit(200),
+    eventOptions({ includeDraft: true }),
   ]);
   const { data: classes } = f.event
     ? await admin.from("event_targets").select("class:classes!inner(id, grade_label, name, grade_order)").eq("event_id", f.event)
@@ -80,7 +82,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
           <select name="school" defaultValue={f.school} className={selectClass}><option value="">すべて</option>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">行事</span>
-          <select name="event" defaultValue={f.event} className={`${selectClass} max-w-64`}><option value="">すべて</option>{(events ?? []).filter((e) => !f.school || e.school_id === f.school).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+          <select name="event" defaultValue={f.event} className={`${selectClass} max-w-64`}><option value="">すべて</option><EventOptions events={events.filter((e) => !f.school || e.schoolId === f.school)} withSchool={!f.school} /></select>
         </label>
         {f.event ? (
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">クラス</span>
@@ -121,7 +123,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                 <td className="py-2">{o.member?.full_name ?? o.buyer_name}</td>
                 <td className="py-2">{[...new Set(o.items.map((i) => i.child?.full_name))].join("、")}</td>
                 <td className="py-2">{PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}<br /><span className="text-xs text-muted-foreground">{o.delivery_method === "mail" ? "郵送" : "学校・園"}</span></td>
-                <td className="py-2 text-right">{formatYen(o.total)}</td>
+                <td className={`py-2 text-right ${o.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(o.total)}</td>
                 <td className="px-3 py-2"><PaymentBadge status={o.payment_status} /></td>
               </tr>
             ))}

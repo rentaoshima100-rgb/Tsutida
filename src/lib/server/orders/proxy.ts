@@ -62,7 +62,8 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
   }
 
   const { data: products } = await admin.from("products").select("*, product_targets(class_id)").eq("event_id", event.id).eq("status", "on_sale").order("sort_order");
-  const all = products ?? [];
+  // 締切のあとは、再販売する商品だけ
+  const all = (products ?? []).filter((p) => !isLate || p.late_sale);
   const usable = all.filter((p) => p.product_targets.length === 0 || p.product_targets.some((t) => t.class_id === input.classId));
   const notForClass = all.find((p) => (input.quantities[p.id] ?? 0) > 0 && !usable.includes(p));
   if (notForClass) return { ok: false, error: `「${productLabel(notForClass.name, notForClass.media)}」は、このクラスでは買えません` };

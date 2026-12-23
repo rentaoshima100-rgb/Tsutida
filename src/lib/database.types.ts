@@ -407,14 +407,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "canceled_at": string | null,"created_at": string,"event_id": string,"id": string,"kind": string,"late_price": number | null,"media": string,"name": string,"price": number,"second_price": number | null,"sort_order": number,"status": string,"updated_at": string
+                    "canceled_at": string | null,"created_at": string,"event_id": string,"id": string,"kind": string,"late_price": number | null,"late_sale": boolean,"media": string,"name": string,"price": number,"second_price": number | null,"sort_order": number,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canceled_at"?: string | null,"created_at"?: string,"event_id": string,"id"?: string,"kind": string,"late_price"?: number | null,"media": string,"name": string,"price": number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"created_at"?: string,"event_id": string,"id"?: string,"kind": string,"late_price"?: number | null,"late_sale"?: boolean,"media": string,"name": string,"price": number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "canceled_at"?: string | null,"created_at"?: string,"event_id"?: string,"id"?: string,"kind"?: string,"late_price"?: number | null,"media"?: string,"name"?: string,"price"?: number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"created_at"?: string,"event_id"?: string,"id"?: string,"kind"?: string,"late_price"?: number | null,"late_sale"?: boolean,"media"?: string,"name"?: string,"price"?: number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

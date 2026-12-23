@@ -38,6 +38,8 @@ const KEY_LABEL: Record<string, string> = {
   price: "価格",
   second_price: "2枚目以降の価格",
   late_price: "締切後の価格",
+  late_sale: "締切後の再販売",
+  late_price_add: "締切後の価格に足す額",
   sort_order: "並び順",
   // 学校・園、クラス
   address: "住所",
@@ -150,7 +152,7 @@ const VALUE_LABEL: Record<string, Record<string, string>> = {
   email_status: { ok: "届く", bounced: "届かない", complained: "迷惑メールの申告あり" },
 };
 
-const MONEY_KEYS = new Set(["price", "second_price", "late_price", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
+const MONEY_KEYS = new Set(["price", "second_price", "late_price", "late_price_add", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
 const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -169,6 +171,7 @@ export function collectIds(value: unknown, out: Set<string> = new Set()): Set<st
 
 function scalar(key: string, value: string | number | boolean, names: NameMap): string {
   if (typeof value === "boolean") {
+    if (key === "late_sale") return value ? "する" : "しない";
     if (key === "late_enabled") return value ? "受け付ける" : "受け付けない";
     if (key === "active") return value ? "使用中" : "停止";
     if (key === "notify") return value ? "送る" : "送らない";

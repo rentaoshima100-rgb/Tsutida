@@ -131,6 +131,7 @@ const productSchema = z.object({
   name: z.string().min(1, "商品名を入力してください").max(60),
   price: z.coerce.number().int().positive("価格を入力してください"),
   secondPrice: z.string().regex(/^(\d+)?$/),
+  lateSale: z.enum(["yes", "no"]),
   latePrice: z.string().regex(/^(\d+)?$/),
   sortOrder: z.coerce.number().int().min(0).max(99),
 });
@@ -142,6 +143,7 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
     name: str(fd, "name"),
     price: str(fd, "price"),
     secondPrice: str(fd, "secondPrice"),
+    lateSale: str(fd, "lateSale") || "yes",
     latePrice: str(fd, "latePrice"),
     sortOrder: str(fd, "sortOrder") || "0",
   });
@@ -154,7 +156,9 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
     name: v.name,
     price: v.price,
     second_price: v.secondPrice ? Number(v.secondPrice) : null,
-    late_price: v.latePrice ? Number(v.latePrice) : null,
+    late_sale: v.lateSale === "yes",
+    // 空のままだと通常の価格で売れてしまうので、決まった額を足した価格を入れる
+    late_price: v.latePrice ? Number(v.latePrice) : v.price + (await getSettings()).late_price_add,
     sort_order: v.sortOrder,
   };
   const admin = createAdminClient();
@@ -297,7 +301,7 @@ export async function copyEvent(eventId: string): Promise<FormState> {
   if (error || !created) return { message: "コピーできませんでした" };
   const products = (src.products ?? []).filter((p) => p.status === "on_sale");
   if (products.length) {
-    await admin.from("products").insert(products.map((p) => ({ event_id: created.id, kind: p.kind, media: p.media, name: p.name, price: p.price, second_price: p.second_price, late_price: p.late_price, sort_order: p.sort_order })));
+    await admin.from("products").insert(products.map((p) => ({ event_id: created.id, kind: p.kind, media: p.media, name: p.name, price: p.price, second_price: p.second_price, late_price: p.late_price, late_sale: p.late_sale, sort_order: p.sort_order })));
   }
   const { data: newClasses } = await admin.from("classes").select("id, grade_label, name").eq("school_id", src.school_id).eq("fiscal_year", year);
   const targets = (src.event_targets ?? [])

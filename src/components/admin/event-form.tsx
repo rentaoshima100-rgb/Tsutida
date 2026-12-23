@@ -67,7 +67,7 @@ export function EventFields({
         </>
       ))}
       <LateFields
-        enabled={event?.late_enabled ?? false}
+        enabled={event?.late_enabled ?? true}
         until={event?.late_until ? toJstLocalInput(event.late_until) : ""}
         note={event?.late_delivery_note ?? defaultLateNote}
         noteHint={noteHint}

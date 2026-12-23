@@ -68,7 +68,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
                 <td className="py-2"><Link href={`/admin/orders/${o.order_no}`} className="font-mono text-brand underline">{o.order_no}</Link></td>
                 <td>{formatJstCompact(o.created_at)}</td>
                 <td>{o.event.name}</td>
-                <td className="text-right">{formatYen(o.total)}</td>
+                <td className={`text-right ${o.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(o.total)}</td>
                 <td className="pl-3"><PaymentBadge status={o.payment_status} /></td>
               </tr>
             ))}

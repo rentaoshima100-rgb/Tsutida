@@ -36,7 +36,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
   const [{ data: event }, settings] = await Promise.all([
     admin
       .from("events")
-      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, status, sort_order)")
+      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, late_sale, status, sort_order)")
       .eq("id", eventId)
       .neq("status", "draft")
       .maybeSingle(),
@@ -51,7 +51,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     heldOn: event.held_on,
     contents: event.contents,
     deadlineAt: event.deadline_at,
-    lateUntil: event.late_enabled ? event.late_until : null,
+    lateUntil: event.late_enabled && event.products.some((p) => p.status === "on_sale" && p.late_sale) ? event.late_until : null,
     deliveryMethod: event.delivery_method as FlyerData["deliveryMethod"],
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
     systemFeePercent: Number(event.school.system_fee_percent),
@@ -59,7 +59,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     products: event.products
       .filter((p) => p.status === "on_sale")
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((p) => ({ id: p.id, name: productLabel(p.name, p.media), price: p.price, secondPrice: p.second_price, latePrice: p.late_price })),
+      .map((p) => ({ id: p.id, name: productLabel(p.name, p.media), price: p.price, secondPrice: p.second_price, latePrice: p.late_sale ? p.late_price : null })),
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),

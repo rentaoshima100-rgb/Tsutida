@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
-import { orderWindow, type OrderWindow } from "@/lib/domain/deadlines";
+import { saleWindow, type OrderWindow } from "@/lib/domain/deadlines";
 import { getSettings } from "@/lib/server/settings";
 import type { PaymentMethod } from "@/lib/domain/status";
 import type { EventRow, ProductRow, SchoolRow } from "./load";
@@ -76,7 +76,10 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
           .eq("fiscal_year", event.fiscal_year)
       : { data: [] };
 
-  const onSale = (products ?? []).filter((p) => p.status === "on_sale");
+  const window = saleWindow(event, products ?? [], now);
+  const isLate = window === "late";
+  // 締切のあとは、再販売する商品だけ
+  const onSale = (products ?? []).filter((p) => p.status === "on_sale" && (!isLate || p.late_sale));
   const children: EligibleChild[] = [];
   for (const link of links ?? []) {
     const enr = (enrollments ?? []).find((e) => e.child_id === link.child_id);
@@ -99,8 +102,6 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
   children.sort((a, b) => a.fullNameKana.localeCompare(b.fullNameKana, "ja"));
 
   const settings = await getSettings();
-  const window = orderWindow(event, now);
-  const isLate = window === "late";
   const deliveryOptions: ("school" | "mail")[] = isLate
     ? ["mail"]
     : event.delivery_method === "either"
@@ -156,7 +157,7 @@ export async function listMemberEvents(memberId: string, now = new Date()) {
 
   const { data: targets } = await admin
     .from("event_targets")
-    .select("event_id, class_id, event:events!inner(*, school:schools!inner(name))")
+    .select("event_id, class_id, event:events!inner(*, school:schools!inner(name), products(status, late_sale))")
     .in("class_id", classIds)
     .eq("event.status", "published");
 
@@ -182,7 +183,7 @@ export async function listMemberEvents(memberId: string, now = new Date()) {
       deadlineAt: ev.deadline_at,
       lateUntil: ev.late_enabled ? ev.late_until : null,
       deliveryMethod: ev.delivery_method as "school" | "mail" | "either",
-      window: orderWindow(ev, now),
+      window: saleWindow(ev, ev.products, now),
       childNames,
     });
   }

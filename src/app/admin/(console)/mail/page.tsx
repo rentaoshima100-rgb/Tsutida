@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
 import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { EventOptions } from "@/components/admin/event-options";
+import { eventOptions } from "@/lib/server/event-options";
 import { requireStaff } from "@/lib/server/auth";
 import { placeholders } from "@/lib/server/mail/render";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -114,12 +116,12 @@ export default async function MailPage(props: PageProps<"/admin/mail">) {
       })() : null}
 
       {tab === "send" ? await (async () => {
-        const { data: events } = await admin.from("events").select("id, name, school:schools!inner(name)").eq("status", "published").order("deadline_at", { ascending: false }).limit(100);
+        const events = await eventOptions({ publishedOnly: true });
         return (
           <Panel title="個別のお知らせを送る">
             <ActionForm action={sendAdminMessage} className="space-y-3 text-sm">
               <label className="block space-y-1"><span className="text-xs text-muted-foreground">宛先：行事の対象の会員（お知らせに同意した会員）</span>
-                <select name="eventId" className={`${selectClass} w-full`} defaultValue=""><option value="">選ばない</option>{(events ?? []).map((e) => <option key={e.id} value={e.id}>{e.school.name}　{e.name}</option>)}</select>
+                <select name="eventId" className={`${selectClass} w-full`} defaultValue=""><option value="">選ばない</option><EventOptions events={events} /></select>
               </label>
               <label className="block space-y-1"><span className="text-xs text-muted-foreground">または、会員のメールアドレス（複数は改行か「,」で区切る）</span><textarea name="emails" rows={3} className="w-full rounded-md border border-input bg-white p-2 text-sm" /></label>
               <label className="block space-y-1"><span className="text-xs text-muted-foreground">件名</span><input name="subject" className={`${inputClass} w-full`} /></label>

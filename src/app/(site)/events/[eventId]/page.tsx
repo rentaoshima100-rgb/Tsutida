@@ -18,6 +18,17 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
   const member = await requireMember(`/events/${eventId}`);
   const ctx = await loadOrderContext(member.id, eventId);
   if (!ctx) notFound();
+  // 締切のあとに再販売しない行事は、商品も画像も見られないようにする
+  if (ctx.window === "closed") {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm font-bold text-muted-foreground">{ctx.event.school.name}</p>
+        <h1 className="text-2xl font-bold">{ctx.event.name}</h1>
+        <Notice tone="info" title="受付終了">この行事のご注文の受付は終わりました。ご注文の内容は、マイページの注文履歴で確認できます。</Notice>
+        <Link href="/events" className="font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
+      </div>
+    );
+  }
   const [data, settings] = await Promise.all([eventViewData(ctx), getSettings()]);
   return (
     <EventView data={data} playbackNote={settings.playback_note}>
@@ -35,7 +46,7 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
       ) : ctx.window === "before_sale" ? (
         <Notice tone="info" title="受付前です">{formatJstDateTime(ctx.event.sale_starts_at)}から注文できます。</Notice>
       ) : (
-        <Notice tone="info" title="受付終了">この行事のご注文の受付は終わりました。ご注文の内容は、マイページの注文履歴で確認できます。</Notice>
+        <Notice tone="info">いま注文できる商品はありません。</Notice>
       )}
     </EventView>
   );

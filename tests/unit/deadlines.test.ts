@@ -8,6 +8,7 @@ import {
   paymentReminderDue,
   productionFixAt,
   saleStartSendAt,
+  saleWindow,
 } from "@/lib/domain/deadlines";
 import { fiscalYearOf, formatJstDateTime, fromJstLocalInput, jstDate, toJstLocalInput } from "@/lib/domain/time";
 
@@ -81,6 +82,14 @@ describe("受付の状態（9.1）", () => {
   });
   it("締切後の注文は時期では止めない（制作に入ったかどうかで決める）", () => {
     expect(canMemberCancel(event, true, jst("2030-01-01T00:00:00"))).toBe(true);
+  });
+  it("再販売する商品が1つもなければ、締切で受付終了にする", () => {
+    const after = jst("2026-11-21T00:00:00");
+    const p = (late_sale: boolean, status = "on_sale") => ({ status, late_sale });
+    expect(saleWindow(event, [p(true), p(false)], after)).toBe("late");
+    expect(saleWindow(event, [p(false)], after)).toBe("closed");
+    expect(saleWindow(event, [p(true, "canceled")], after)).toBe("closed");
+    expect(saleWindow(event, [p(false)], jst("2026-11-20T10:00:00"))).toBe("open");
   });
   it("締切後の受付期限の初期値は、締切の3年後の同じ日時", () => {
     expect(defaultLateUntil("2027-02-10T19:00")).toBe("2030-02-10T19:00");
