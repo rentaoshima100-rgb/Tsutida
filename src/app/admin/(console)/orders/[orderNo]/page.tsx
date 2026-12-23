@@ -11,7 +11,7 @@ import { loadOrderByNo } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveMemo } from "./actions";
 
@@ -102,7 +102,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
       </div>
 
       <Panel title="明細">
-        <ActionForm action={cancelItems.bind(null, order.order_no)} confirm="選んだ明細を取り消して、差額を返金します。よろしいですか？" className="space-y-3">
+        <ActionForm action={cancelItems.bind(null, order.order_no)} confirm="選んだ商品を取り消して、差額を返金します。よろしいですか？" className="space-y-3">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr><th className="w-8"></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="text-right">金額</th><th className="pl-3">お届け</th></tr>
@@ -110,16 +110,19 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
             <tbody>
               {order.items.map((i) => (
                 <tr key={i.id} className="border-t align-top">
-                  <td className="py-2">{cancellable.some((c) => c.id === i.id) && isPaid ? <input type="checkbox" name="item" value={i.id} className="size-4" aria-label={`${i.child.full_name}の${i.product_name_snapshot}を取り消す`} /> : null}</td>
+                  <td className="py-2">{cancellable.some((c) => c.id === i.id) && isPaid ? <input type="checkbox" name="item" value={i.id} className="size-4" aria-label={`${i.child.full_name}の${productLabel(i.product_name_snapshot, i.media_snapshot)}を取り消す`} /> : null}</td>
                   <td className="py-2">{i.child.full_name}<span className="block text-xs text-muted-foreground">{i.child.full_name_kana}</span></td>
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>
-                  <td>{i.product_name_snapshot}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstCompact(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
+                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstCompact(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
                   <td className="text-right">{i.quantity}</td>
                   <td className="text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? 0)}</span> : formatYen(i.amount)}</td>
                   <td className="pl-3"><FulfillmentBadge status={i.canceled_at && !i.fulfillment_status ? "canceled" : i.fulfillment_status} /></td>
                 </tr>
               ))}
               <tr className="border-t"><td colSpan={5} className="py-2 text-right">送料</td><td className="text-right">{formatYen(order.shipping_fee)}</td><td /></tr>
+              {order.system_fee > 0 ? (
+                <tr className="border-t"><td colSpan={5} className="py-2 text-right">システム利用料（{Number(order.system_fee_percent)}%）</td><td className="text-right">{formatYen(order.system_fee)}</td><td /></tr>
+              ) : null}
               <tr className="border-t font-bold"><td colSpan={5} className="py-2 text-right">合計</td><td className="text-right">{formatYen(order.total)}</td><td /></tr>
             </tbody>
           </table>
@@ -129,7 +132,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               {order.payment_status === "pending" ? (
                 <><input type="hidden" name="all" value="1" /><SubmitButton variant="destructive">注文ごと取り消す</SubmitButton></>
               ) : (
-                <SubmitButton variant="destructive">選んだ明細を取り消して返金する</SubmitButton>
+                <SubmitButton variant="destructive">選んだ商品を取り消して返金する</SubmitButton>
               )}
             </div>
           ) : null}

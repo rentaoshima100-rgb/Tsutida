@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
+import { SCHOOL_KIND_LABEL, SCHOOL_KINDS, type SchoolKind } from "@/lib/domain/status";
 import { jstParts } from "@/lib/domain/time";
 
 // A15 売上：その年度の行事の、支払われた注文（paid・partially_refunded・refunded）を集計する。
@@ -18,11 +19,12 @@ export type SalesOrder = {
   total: number;
   paid_amount: number | null;
   shipping_fee: number;
+  system_fee: number;
   event_id: string;
-  items: { child_id: string; product_name_snapshot: string; quantity: number; amount: number; canceled_amount: number | null; canceled_at: string | null }[];
+  items: { child_id: string; product_name_snapshot: string; media_snapshot: string; quantity: number; amount: number; canceled_amount: number | null; canceled_at: string | null }[];
 };
 
-export type SalesEvent = { id: string; name: string; school_id: string; school_name: string; capacity: number };
+export type SalesEvent = { id: string; name: string; school_id: string; school_name: string; school_kind: SchoolKind; capacity: number };
 
 export type SalesSummary = {
   label: string;
@@ -41,7 +43,7 @@ export async function salesDataset(fiscalYear: number): Promise<{ events: SalesE
   const admin = createAdminClient();
   const { data: evs, error } = await admin
     .from("events")
-    .select("id, name, school_id, school:schools!inner(name), targets:event_targets(class:classes!inner(capacity))")
+    .select("id, name, school_id, school:schools!inner(name, kind), targets:event_targets(class:classes!inner(capacity))")
     .eq("fiscal_year", fiscalYear)
     .neq("status", "draft")
     .order("deadline_at");
@@ -51,6 +53,7 @@ export async function salesDataset(fiscalYear: number): Promise<{ events: SalesE
     name: e.name,
     school_id: e.school_id,
     school_name: e.school.name,
+    school_kind: e.school.kind as SchoolKind,
     capacity: e.targets.reduce((s, t) => s + t.class.capacity, 0),
   }));
   const orders: SalesOrder[] = [];
@@ -59,7 +62,7 @@ export async function salesDataset(fiscalYear: number): Promise<{ events: SalesE
       const { data, error: e2 } = await admin
         .from("orders")
         .select(
-          "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, event_id, items:order_items(child_id, product_name_snapshot, quantity, amount, canceled_amount, canceled_at)",
+          "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, system_fee, event_id, items:order_items(child_id, product_name_snapshot, media_snapshot, quantity, amount, canceled_amount, canceled_at)",
         )
         .in("event_id", events.map((e) => e.id))
         .in("payment_status", PAID)
@@ -104,6 +107,16 @@ export function bySchool(events: SalesEvent[], orders: SalesOrder[]): SalesSumma
       return summarize(name, orders.filter((o) => ids.has(o.event_id)), `行事 ${ids.size} 件`);
     })
     .sort((a, b) => b.revenue - a.revenue);
+}
+
+/** 種別ごと（幼稚園・小学校・中学校・一般）。注文のない種別も0件で出す */
+export function byKind(events: SalesEvent[], orders: SalesOrder[]): SalesSummary[] {
+  return SCHOOL_KINDS.map((kind) => {
+    const evs = events.filter((e) => e.school_kind === kind);
+    const ids = new Set(evs.map((e) => e.id));
+    const schools = new Set(evs.map((e) => e.school_id));
+    return summarize(SCHOOL_KIND_LABEL[kind], orders.filter((o) => ids.has(o.event_id)), `学校・園など ${schools.size} 件、行事 ${ids.size} 件`);
+  });
 }
 
 /** 月別（支払い日の月。日本時間） */

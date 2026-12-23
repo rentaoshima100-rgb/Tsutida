@@ -1,5 +1,5 @@
 // 金額の計算（9.2 calcOrder）。画面・Checkout・取り消し・代理注文のすべてでこの関数だけを使う。
-// 金額は税込の整数（円）。割り算をせず、端数を出さない。
+// 金額は税込の整数（円）。割り算はシステム利用料だけで、1円未満は切り捨てる。
 
 export type PricingProduct = {
   id: string;
@@ -24,6 +24,8 @@ export type PricingInput = {
   deliveryMethod: "school" | "mail";
   /** 郵送のときの送料（行事の shipping_fee、なければ設定の初期値） */
   shippingFee: number;
+  /** システム利用料の料率（%。学校ごとの設定。小数第1位まで）。商品代金の合計にかけ、送料にはかけない */
+  systemFeePercent: number;
 };
 
 export type PricedLine = {
@@ -39,6 +41,7 @@ export type PricingResult = {
   lines: PricedLine[];
   subtotal: number;
   shippingFee: number;
+  systemFee: number;
   total: number;
 };
 
@@ -52,6 +55,15 @@ function getProduct(products: PricingInput["products"], id: string): PricingProd
 
 function assertYen(value: number, label: string) {
   if (!Number.isInteger(value) || value < 0) throw new PricingError(`${label} must be a non-negative integer`);
+}
+
+/** システム利用料（商品代金の合計 × 料率。1円未満は切り捨て） */
+export function calcSystemFee(subtotal: number, percent: number): number {
+  const tenths = Math.round(percent * 10);
+  if (!(percent >= 0 && percent <= 100) || Math.abs(percent * 10 - tenths) > 1e-6) {
+    throw new PricingError("systemFeePercent must be between 0 and 100 with at most one decimal");
+  }
+  return Math.floor((subtotal * tenths) / 1000);
 }
 
 export function calcOrder(input: PricingInput): PricingResult {
@@ -96,13 +108,17 @@ export function calcOrder(input: PricingInput): PricingResult {
   const subtotal = lines.reduce((sum, l) => sum + l.amount, 0);
   const hasDisc = lines.some((l) => getProduct(input.products, l.productId).kind === "disc");
   const shippingFee = input.deliveryMethod === "mail" && hasDisc ? input.shippingFee : 0;
-  return { lines, subtotal, shippingFee, total: subtotal + shippingFee };
+  const systemFee = calcSystemFee(subtotal, input.systemFeePercent);
+  return { lines, subtotal, shippingFee, systemFee, total: subtotal + shippingFee + systemFee };
 }
 
 /** 3,000円 */
 export function formatYen(value: number): string {
   return `${value.toLocaleString("ja-JP")}円`;
 }
+
+/** これより高い送料は、打ち間違いでないかを管理画面で確かめる（円） */
+export const SHIPPING_FEE_CHECK = 2_000;
 
 /** Stripe のコンビニ払いで受け付けられる金額（120円以上30万円以下。9.1） */
 export const KONBINI_MIN = 120;

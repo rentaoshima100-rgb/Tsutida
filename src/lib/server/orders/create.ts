@@ -4,6 +4,7 @@ import { appUrl } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { calcOrder, KONBINI_MAX, KONBINI_MIN, type PricingResult } from "@/lib/domain/pricing";
 import { orderDeadline, paymentDue } from "@/lib/domain/deadlines";
+import { productLabel } from "@/lib/domain/status";
 import type { Json } from "@/lib/database.types";
 import { getGateway } from "@/lib/server/payments";
 import type { OnlineMethod } from "@/lib/server/payments/types";
@@ -121,6 +122,7 @@ export async function prepareWebOrder(member: MemberRow, input: Cart, now = new 
     isLate: ctx.isLate,
     deliveryMethod: cart.deliveryMethod,
     shippingFee: ctx.shippingFee,
+    systemFeePercent: ctx.systemFeePercent,
   });
   if (pricing.total <= 0) return { ok: false, error: "合計金額が正しくありません" };
   if (cart.paymentMethod === "konbini" && (pricing.total < KONBINI_MIN || pricing.total > KONBINI_MAX)) {
@@ -152,6 +154,8 @@ function orderPayload(p: PreparedOrder, extra: Record<string, unknown>) {
     payment_method: p.cart.paymentMethod,
     subtotal: p.pricing.subtotal,
     shipping_fee: p.pricing.shippingFee,
+    system_fee_percent: p.ctx.systemFeePercent,
+    system_fee: p.pricing.systemFee,
     total: p.pricing.total,
     payment_due_at: p.paymentDue?.dueAt.toISOString() ?? null,
     ...extra,
@@ -171,9 +175,14 @@ function itemsPayload(p: PreparedOrder) {
 }
 
 /** 決済画面に出す明細（お子さまの名前は渡さない：14章） */
-export function checkoutLineItems(p: { lines: { product: { name: string }; quantity: number; amount: number }[]; shippingFee: number }) {
-  const items = p.lines.map((l) => ({ name: `${l.product.name}（${l.quantity}枚）`, amount: l.amount }));
+export function checkoutLineItems(p: {
+  lines: { product: { name: string; media: string }; quantity: number; amount: number }[];
+  shippingFee: number;
+  systemFee: number;
+}) {
+  const items = p.lines.map((l) => ({ name: `${productLabel(l.product.name, l.product.media)}（${l.quantity}枚）`, amount: l.amount }));
   if (p.shippingFee > 0) items.push({ name: "送料", amount: p.shippingFee });
+  if (p.systemFee > 0) items.push({ name: "システム利用料", amount: p.systemFee });
   return items;
 }
 
@@ -228,7 +237,7 @@ export async function placeWebOrder(member: MemberRow, cart: Cart): Promise<{ ok
       orderId,
       orderNo,
       method: p.cart.paymentMethod as OnlineMethod,
-      lineItems: checkoutLineItems({ lines: p.lines, shippingFee: p.pricing.shippingFee }),
+      lineItems: checkoutLineItems({ lines: p.lines, shippingFee: p.pricing.shippingFee, systemFee: p.pricing.systemFee }),
       customerEmail: member.email,
       customerId,
       konbiniDays: p.paymentDue?.days,

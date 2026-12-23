@@ -28,6 +28,8 @@ export type OrderContext = {
   children: EligibleChild[];
   deliveryOptions: ("school" | "mail")[];
   shippingFee: number;
+  /** システム利用料の料率（%。学校ごと） */
+  systemFeePercent: number;
   paymentMethods: Exclude<PaymentMethod, "cash">[];
   /** この会員に支払い待ちの銀行振込の注文がある（銀行振込は1会員1件まで） */
   hasPendingBankTransfer: boolean;
@@ -123,6 +125,7 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
     children,
     deliveryOptions,
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
+    systemFeePercent: Number(event.school.system_fee_percent),
     paymentMethods,
     hasPendingBankTransfer: (count ?? 0) > 0,
   };

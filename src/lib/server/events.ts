@@ -34,6 +34,7 @@ export async function eventViewData(ctx: OrderContext): Promise<EventViewData> {
         latePrice: p.late_price,
         canceled: p.status === "canceled",
       })),
+    systemFeePercent: ctx.systemFeePercent,
     childNames: ctx.children.map((c) => c.fullName),
   };
 }

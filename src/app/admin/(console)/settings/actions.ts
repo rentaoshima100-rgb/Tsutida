@@ -6,6 +6,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
 import { settingsSchema, type SettingKey } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
+import { formatYen, SHIPPING_FEE_CHECK } from "@/lib/domain/pricing";
 import { str, type FormState } from "@/lib/form";
 import type { Json } from "@/lib/database.types";
 
@@ -53,6 +54,9 @@ export async function saveOrdering(_prev: FormState, fd: FormData): Promise<Form
   const fee = Number(str(fd, "default_shipping_fee"));
   const max = Number(str(fd, "max_accounts_per_child"));
   if (!Number.isInteger(fee) || fee < 0) return { message: "送料は0以上の整数で入力してください" };
+  if (fee > SHIPPING_FEE_CHECK && fd.get("default_shipping_feeConfirmed") !== "on") {
+    return { message: `送料が ${formatYen(fee)} になっています。合っていれば、送料の下のチェックを入れてから保存してください` };
+  }
   if (!Number.isInteger(max) || max < 1 || max > 10) return { message: "つなげるアカウント数は1〜10にしてください" };
   return save(staff.user_id, [
     ["default_shipping_fee", fee],

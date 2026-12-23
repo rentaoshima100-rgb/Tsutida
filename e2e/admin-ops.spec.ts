@@ -36,8 +36,8 @@ test("A09 代理注文：コンビニ払い（メールあり）→ 払込票の
   await expect(page.getByRole("heading", { name: "代理注文" })).toBeVisible();
   const email = uniqueEmail("proxy-konbini");
   await fillProxy(page, { klass: "年少 もも組", child: "電話 はなこ", kana: "でんわ はなこ", qty: { "運動会 DVD": 2 }, buyer: "電話 花子", phone: "090-0000-1111", email, method: /コンビニ払い/ });
-  // 2枚目は2枚目からの価格（3,000円＋2,500円）
-  await expect(page.locator('aside[aria-label="金額"]')).toContainText("5,500円");
+  // 2枚目は2枚目からの価格（3,000円＋2,500円）、システム利用料5%（275円）
+  await expect(page.locator('aside[aria-label="金額"]')).toContainText("5,775円");
   await page.screenshot({ path: "test-results/shots/a09-proxy-form.png", fullPage: true });
   await page.getByRole("button", { name: "注文を作る" }).click();
   await expect(page).toHaveURL(/\/admin\/orders\/T\d{7}\/slip$/);
@@ -50,7 +50,7 @@ test("A09 代理注文：コンビニ払い（メールあり）→ 払込票の
   // メールはキューに入り、S1（5分ごとの送信）で送られる
   await page.request.get("/api/cron/send", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
   const mail = await latestMail(email, "お支払いのご案内");
-  expect(mail.text).toContain("5,500円");
+  expect(mail.text).toContain("5,775円");
 });
 
 test("A09 代理注文：銀行振込（メールなし）→ 振込先", async () => {
@@ -59,7 +59,7 @@ test("A09 代理注文：銀行振込（メールなし）→ 振込先", async 
   await page.getByRole("button", { name: "注文を作る" }).click();
   await expect(page).toHaveURL(/\/slip$/);
   await expect(page.getByText("銀行", { exact: true })).toBeVisible();
-  await expect(page.getByText("3,500円").first()).toBeVisible();
+  await expect(page.getByText("3,675円").first()).toBeVisible();
 });
 
 test("A09 代理注文：コンビニ払いでメールがないと止める（入力は消えない）", async () => {
@@ -103,8 +103,8 @@ test("A09 代理注文：締切後の受付（郵送のみ・締切後の価格�
   await fillProxy(page, { klass: "年少 もも組", child: "現金 さくら", kana: "げんきん さくら", qty: { "夏まつり DVD": 2 }, buyer: "現金 桜", phone: "090-0000-4444", method: /現金/ });
   await page.locator('input[name="shipPostalCode"]').fill("910-0001");
   await page.locator('input[name="shipAddress"]').fill("福井県福井市大手1-1-1");
-  // 締切後の価格 3,500円×2 ＋ 送料600円
-  await expect(page.locator('aside[aria-label="金額"]')).toContainText("7,600円");
+  // 締切後の価格 3,500円×2 ＋ 送料600円 ＋ システム利用料5%（350円）
+  await expect(page.locator('aside[aria-label="金額"]')).toContainText("7,950円");
   await page.getByRole("button", { name: "注文を作る" }).click();
   await expect(page).toHaveURL(/\/slip$/);
   await expect(page.getByRole("heading", { name: "ご注文の控え" })).toBeVisible();

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { Notice } from "@/components/site/notice";
 import { initialFormState, type FormState } from "@/lib/form";
@@ -71,7 +72,7 @@ export function ActionForm({
       }}
       className={className}
     >
-      {state.message ? <Notice tone={state.ok ? "success" : "error"} className="mb-3">{state.message}</Notice> : null}
+      {state.message ? <Notice tone={state.ok ? "success" : "error"} className="col-span-full mb-3">{state.message}{state.link ? <> <Link href={state.link.href} className="font-bold underline">{state.link.label}</Link></> : null}</Notice> : null}
       {children}
     </form>
   );

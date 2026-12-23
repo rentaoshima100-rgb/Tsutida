@@ -52,9 +52,26 @@ export const MEDIA_LABEL: Record<"dvd" | "bluray" | "photo_data", string> = {
   photo_data: "写真データ",
 };
 
-export const SCHOOL_KIND_LABEL: Record<"preschool" | "elementary", string> = {
+/**
+ * 商品名に種類（DVD・Blu-ray）を付けた名前。商品名を出す画面・メール・印刷物では、必ずこれを使う。
+ * 商品名にすでに同じ種類が入っていれば、重ねて付けない
+ */
+export function productLabel(name: string, media: string): string {
+  const label = MEDIA_LABEL[media as keyof typeof MEDIA_LABEL];
+  if (!label) return name;
+  const key = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\-‐－ー]/g, "");
+  const aliases = media === "bluray" ? [label, "ブルーレイ", "ブルーレー"] : [label];
+  return aliases.some((a) => key(name).includes(key(a))) ? name : `${name}（${label}）`;
+}
+
+export const SCHOOL_KINDS = ["preschool", "elementary", "junior_high", "general"] as const;
+export type SchoolKind = (typeof SCHOOL_KINDS)[number];
+
+export const SCHOOL_KIND_LABEL: Record<SchoolKind, string> = {
   preschool: "幼稚園・保育園・こども園",
   elementary: "小学校",
+  junior_high: "中学校",
+  general: "一般（ダンス教室・地域の発表会など）",
 };
 
 export const EVENT_STATUS_LABEL: Record<"draft" | "published" | "canceled", string> = {

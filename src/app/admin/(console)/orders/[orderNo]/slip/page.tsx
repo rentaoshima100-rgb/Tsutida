@@ -10,7 +10,7 @@ import { activeItems, loadOrderByNo } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { getSettings } from "@/lib/server/settings";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "払込票・振込先の印刷" };
@@ -65,13 +65,16 @@ export default async function SlipPage(props: PageProps<"/admin/orders/[orderNo]
               {items.map((i) => (
                 <tr key={i.id} className="border-b">
                   <td className="py-1.5">{i.child.full_name}（{i.grade_label_snapshot} {i.class_name_snapshot}）</td>
-                  <td>{i.product_name_snapshot}</td>
+                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}</td>
                   <td className="text-right">{i.quantity}</td>
                   <td className="whitespace-nowrap text-right">{formatYen(i.amount)}</td>
                 </tr>
               ))}
               {order.shipping_fee > 0 ? (
                 <tr className="border-b"><td className="py-1.5" colSpan={3}>送料</td><td className="text-right">{formatYen(order.shipping_fee)}</td></tr>
+              ) : null}
+              {order.system_fee > 0 ? (
+                <tr className="border-b"><td className="py-1.5" colSpan={3}>システム利用料</td><td className="text-right">{formatYen(order.system_fee)}</td></tr>
               ) : null}
               <tr><td className="py-1.5 font-bold" colSpan={3}>合計（税込）</td><td className="text-right text-lg font-bold">{formatYen(order.total)}</td></tr>
             </tbody>

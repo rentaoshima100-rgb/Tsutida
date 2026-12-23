@@ -65,7 +65,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
 
       <Panel title="行事の項目">
         <ActionForm action={saveEvent.bind(null, event.id)} className="space-y-4">
-          <EventFields event={event} schools={schools ?? []} defaultYear={event.fiscal_year} defaultNote={settings.delivery_note_default} lockDeadline={published} />
+          <EventFields event={event} schools={schools ?? []} defaultYear={event.fiscal_year} defaultNote={settings.delivery_note_default} defaultLateNote={settings.late_delivery_note_default} lockDeadline={published} />
           <SubmitButton variant="outline">保存する</SubmitButton>
         </ActionForm>
       </Panel>

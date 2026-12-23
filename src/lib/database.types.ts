@@ -317,14 +317,14 @@ isOneToOne: false
                   ]
                 },"order_items": {
                   Row: {
-                    "amount": number,"canceled_amount": number | null,"canceled_at": string | null,"child_id": string,"class_id": string,"class_name_snapshot": string,"created_at": string,"exchange_note": string | null,"exchange_shipped_at": string | null,"fulfillment_status": string | null,"grade_label_snapshot": string,"id": string,"late_price_snapshot": number | null,"line_no": number,"order_id": string,"photo_id": string | null,"price_snapshot": number,"product_id": string,"product_name_snapshot": string,"quantity": number,"second_price_snapshot": number | null,"updated_at": string
+                    "amount": number,"canceled_amount": number | null,"canceled_at": string | null,"child_id": string,"class_id": string,"class_name_snapshot": string,"created_at": string,"exchange_note": string | null,"exchange_shipped_at": string | null,"fulfillment_status": string | null,"grade_label_snapshot": string,"id": string,"late_price_snapshot": number | null,"line_no": number,"media_snapshot": string,"order_id": string,"photo_id": string | null,"price_snapshot": number,"product_id": string,"product_name_snapshot": string,"quantity": number,"second_price_snapshot": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"canceled_amount"?: number | null,"canceled_at"?: string | null,"child_id": string,"class_id": string,"class_name_snapshot": string,"created_at"?: string,"exchange_note"?: string | null,"exchange_shipped_at"?: string | null,"fulfillment_status"?: string | null,"grade_label_snapshot": string,"id"?: string,"late_price_snapshot"?: number | null,"line_no": number,"order_id": string,"photo_id"?: string | null,"price_snapshot": number,"product_id": string,"product_name_snapshot": string,"quantity": number,"second_price_snapshot"?: number | null,"updated_at"?: string
+                    "amount": number,"canceled_amount"?: number | null,"canceled_at"?: string | null,"child_id": string,"class_id": string,"class_name_snapshot": string,"created_at"?: string,"exchange_note"?: string | null,"exchange_shipped_at"?: string | null,"fulfillment_status"?: string | null,"grade_label_snapshot": string,"id"?: string,"late_price_snapshot"?: number | null,"line_no": number,"media_snapshot": string,"order_id": string,"photo_id"?: string | null,"price_snapshot": number,"product_id": string,"product_name_snapshot": string,"quantity": number,"second_price_snapshot"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "amount"?: number,"canceled_amount"?: number | null,"canceled_at"?: string | null,"child_id"?: string,"class_id"?: string,"class_name_snapshot"?: string,"created_at"?: string,"exchange_note"?: string | null,"exchange_shipped_at"?: string | null,"fulfillment_status"?: string | null,"grade_label_snapshot"?: string,"id"?: string,"late_price_snapshot"?: number | null,"line_no"?: number,"order_id"?: string,"photo_id"?: string | null,"price_snapshot"?: number,"product_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"second_price_snapshot"?: number | null,"updated_at"?: string
+                    "amount"?: number,"canceled_amount"?: number | null,"canceled_at"?: string | null,"child_id"?: string,"class_id"?: string,"class_name_snapshot"?: string,"created_at"?: string,"exchange_note"?: string | null,"exchange_shipped_at"?: string | null,"fulfillment_status"?: string | null,"grade_label_snapshot"?: string,"id"?: string,"late_price_snapshot"?: number | null,"line_no"?: number,"media_snapshot"?: string,"order_id"?: string,"photo_id"?: string | null,"price_snapshot"?: number,"product_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"second_price_snapshot"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -355,14 +355,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "amount_received": number,"buyer_email": string | null,"buyer_kana": string | null,"buyer_name": string | null,"buyer_phone": string | null,"cancel_reason": string | null,"canceled_at": string | null,"channel": string,"created_at": string,"created_by": string | null,"delivery_method": string,"event_id": string,"id": string,"is_late": boolean,"member_id": string | null,"memo": string | null,"needs_attention": string | null,"order_no": string,"paid_amount": number | null,"paid_at": string | null,"payment_details": Json | null,"payment_due_at": string | null,"payment_method": string,"payment_status": string,"ship_address": string | null,"ship_name": string | null,"ship_phone": string | null,"ship_postal_code": string | null,"shipping_fee": number,"stripe_checkout_session_id": string | null,"stripe_payment_intent_id": string | null,"subtotal": number,"total": number,"updated_at": string
+                    "amount_received": number,"buyer_email": string | null,"buyer_kana": string | null,"buyer_name": string | null,"buyer_phone": string | null,"cancel_reason": string | null,"canceled_at": string | null,"channel": string,"created_at": string,"created_by": string | null,"delivery_method": string,"event_id": string,"id": string,"is_late": boolean,"member_id": string | null,"memo": string | null,"needs_attention": string | null,"order_no": string,"paid_amount": number | null,"paid_at": string | null,"payment_details": Json | null,"payment_due_at": string | null,"payment_method": string,"payment_status": string,"ship_address": string | null,"ship_name": string | null,"ship_phone": string | null,"ship_postal_code": string | null,"shipping_fee": number,"stripe_checkout_session_id": string | null,"stripe_payment_intent_id": string | null,"subtotal": number,"system_fee": number,"system_fee_percent": number,"total": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel": string,"created_at"?: string,"created_by"?: string | null,"delivery_method": string,"event_id": string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method": string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal": number,"total": number,"updated_at"?: string
+                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel": string,"created_at"?: string,"created_by"?: string | null,"delivery_method": string,"event_id": string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method": string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal": number,"system_fee"?: number,"system_fee_percent"?: number,"total": number,"updated_at"?: string
                   }
                   Update: {
-                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"delivery_method"?: string,"event_id"?: string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal"?: number,"total"?: number,"updated_at"?: string
+                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"delivery_method"?: string,"event_id"?: string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal"?: number,"system_fee"?: number,"system_fee_percent"?: number,"total"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -479,14 +479,14 @@ isOneToOne: false
                   ]
                 },"schools": {
                   Row: {
-                    "address": string | null,"created_at": string,"id": string,"kind": string,"memo": string | null,"name": string,"updated_at": string
+                    "address": string | null,"created_at": string,"id": string,"kind": string,"memo": string | null,"name": string,"system_fee_percent": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"memo"?: string | null,"name": string,"updated_at"?: string
+                    "address"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"memo"?: string | null,"name": string,"system_fee_percent"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"memo"?: string | null,"name"?: string,"updated_at"?: string
+                    "address"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"memo"?: string | null,"name"?: string,"system_fee_percent"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -563,7 +563,7 @@ isOneToOne: false
 { Args: { "p_holder": string,"p_name": string,"p_ttl": string }; Returns: boolean
                            },
 "apply_paid_cancellation":
-{ Args: { "p_actor": string,"p_expected_total": number,"p_item_ids": (string)[],"p_lines": Json,"p_method": string,"p_order_id": string,"p_reason": string,"p_shipping_fee": number,"p_subtotal": number }; Returns: string
+{ Args: { "p_actor": string,"p_expected_total": number,"p_item_ids": (string)[],"p_lines": Json,"p_method": string,"p_order_id": string,"p_reason": string,"p_shipping_fee": number,"p_subtotal": number,"p_system_fee": number }; Returns: string
                            },
 "can_read_event":
 { Args: { "p_event_id": string }; Returns: boolean

@@ -9,28 +9,28 @@ import { enqueueUnorderedReminder } from "@/lib/server/jobs";
 import { cancelEventOrProduct } from "@/lib/server/orders/cancel";
 import { getSettings } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
+import { defaultLateUntil } from "@/lib/domain/deadlines";
+import { formatYen, SHIPPING_FEE_CHECK } from "@/lib/domain/pricing";
 import { fromJstLocalInput } from "@/lib/domain/time";
 import { str, type FormState } from "@/lib/form";
 
 // A05 行事・商品
 
-const eventSchema = z
-  .object({
-    schoolId: z.string().uuid("学校・園を選んでください"),
-    fiscalYear: z.coerce.number().int().min(2000).max(2100),
-    name: z.string().min(1, "行事名を入力してください").max(80),
-    heldOn: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
-    saleStartsAt: z.string().min(1, "販売開始の日時を入力してください"),
-    deadlineAt: z.string().min(1, "締切の日時を入力してください"),
-    deliveryMethod: z.enum(["school", "mail", "either"]),
-    shippingFee: z.string().regex(/^(\d+)?$/, "送料は数字で入力してください"),
-    deliveryNote: z.string().max(200),
-    lateEnabled: z.boolean(),
-    lateUntil: z.string(),
-    lateDeliveryNote: z.string().max(200),
-    contents: z.string().max(4000),
-  })
-  .refine((v) => !v.lateEnabled || v.lateUntil, { message: "締切後の受付期限を入力してください", path: ["lateUntil"] });
+const eventSchema = z.object({
+  schoolId: z.string().uuid("学校・園を選んでください"),
+  fiscalYear: z.coerce.number().int().min(2000).max(2100),
+  name: z.string().min(1, "行事名を入力してください").max(80),
+  heldOn: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
+  saleStartsAt: z.string().min(1, "販売開始の日時を入力してください"),
+  deadlineAt: z.string().min(1, "締切の日時を入力してください"),
+  deliveryMethod: z.enum(["school", "mail", "either"]),
+  shippingFee: z.string().regex(/^(\d+)?$/, "送料は数字で入力してください"),
+  deliveryNote: z.string().max(200),
+  lateEnabled: z.boolean(),
+  lateUntil: z.string(),
+  lateDeliveryNote: z.string().max(200),
+  contents: z.string().max(4000),
+});
 
 function readEvent(fd: FormData) {
   return {
@@ -59,12 +59,16 @@ export async function saveEvent(eventId: string | null, _prev: FormState, fd: Fo
   try {
     sale = fromJstLocalInput(v.saleStartsAt);
     deadline = fromJstLocalInput(v.deadlineAt);
-    lateUntil = v.lateEnabled ? fromJstLocalInput(v.lateUntil) : null;
+    // 受付期限が空なら、締切の3年後にする
+    lateUntil = v.lateEnabled ? fromJstLocalInput(v.lateUntil || defaultLateUntil(v.deadlineAt)) : null;
   } catch {
     return { message: "日時の形式が正しくありません" };
   }
   if (deadline <= sale) return { message: "締切は販売開始より後にしてください" };
   if (lateUntil && lateUntil <= deadline) return { message: "締切後の受付期限は、締切より後にしてください" };
+  if (Number(v.shippingFee) > SHIPPING_FEE_CHECK && fd.get("shippingFeeConfirmed") !== "on") {
+    return { message: `送料が ${formatYen(Number(v.shippingFee))} になっています。合っていれば、送料の下のチェックを入れてから保存してください` };
+  }
 
   const admin = createAdminClient();
   const row = {

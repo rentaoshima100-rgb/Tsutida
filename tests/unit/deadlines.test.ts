@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canMemberCancel,
+  defaultLateUntil,
   dueDeadlineReminder,
   orderWindow,
   paymentDue,
@@ -77,6 +78,14 @@ describe("受付の状態（9.1）", () => {
     expect(canMemberCancel(event, false, jst("2026-11-20T23:59:00"))).toBe(true);
     expect(canMemberCancel(event, false, jst("2026-11-21T00:00:00"))).toBe(false);
     expect(canMemberCancel(event, true, jst("2026-11-25T00:00:00"))).toBe(true);
+  });
+  it("締切後の注文は時期では止めない（制作に入ったかどうかで決める）", () => {
+    expect(canMemberCancel(event, true, jst("2030-01-01T00:00:00"))).toBe(true);
+  });
+  it("締切後の受付期限の初期値は、締切の3年後の同じ日時", () => {
+    expect(defaultLateUntil("2027-02-10T19:00")).toBe("2030-02-10T19:00");
+    expect(defaultLateUntil("2028-02-29T19:00")).toBe("2031-02-28T19:00");
+    expect(defaultLateUntil("")).toBe("");
   });
 });
 

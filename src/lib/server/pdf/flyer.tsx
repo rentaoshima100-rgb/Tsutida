@@ -1,7 +1,7 @@
 import "server-only";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { base } from "./base";
-import { deliveryText, type FlyerData } from "@/lib/server/flyers";
+import { deliveryText, systemFeeText, type FlyerData } from "@/lib/server/flyers";
 import { formatYen } from "@/lib/domain/pricing";
 import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
 
@@ -64,7 +64,7 @@ export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string
             {hasLate ? <Text style={{ width: 90, textAlign: "right" }}>締切後</Text> : null}
           </View>
           {d.products.map((p) => (
-            <View key={p.name} style={s.row}>
+            <View key={p.id} style={s.row}>
               <Text style={{ flex: 1 }}>{p.name}</Text>
               <Text style={{ width: 80, textAlign: "right" }}>{formatYen(p.price)}</Text>
               {hasSecond ? <Text style={{ width: 90, textAlign: "right" }}>{p.secondPrice !== null ? formatYen(p.secondPrice) : "—"}</Text> : null}
@@ -72,6 +72,8 @@ export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string
             </View>
           ))}
           {hasSecond ? <Text style={[base.small, { marginTop: 3 }]}>「2枚目から」は、同じ商品を同じご注文で2枚以上お求めのときの、2枚目からの価格です。</Text> : null}
+
+          {d.systemFeePercent > 0 ? <Text style={[base.small, { marginTop: 3 }]}>{systemFeeText(d)}（1円未満は切り捨て）。</Text> : null}
 
           <View style={s.deadline}>
             <Text style={s.deadlineLabel}>ご注文の締切</Text>

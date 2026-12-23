@@ -5,7 +5,7 @@ import { Notice } from "@/components/site/notice";
 import { requireMember } from "@/lib/server/auth";
 import { prepareWebOrder } from "@/lib/server/orders/create";
 import { formatYen } from "@/lib/domain/pricing";
-import { PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
+import { PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { orderDeadline } from "@/lib/domain/deadlines";
 import { readCart } from "../actions";
@@ -59,7 +59,7 @@ export default async function ConfirmPage(props: PageProps<"/events/[eventId]/or
             <li key={l.lineNo} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
               <span>
                 <span className="block font-bold">{l.child.fullName}さん（{l.child.gradeLabel} {l.child.className}）</span>
-                <span className="text-[0.95rem]">{l.product.name} × {l.quantity}枚</span>
+                <span className="text-[0.95rem]">{productLabel(l.product.name, l.product.media)} × {l.quantity}枚</span>
                 <span className="block text-sm text-muted-foreground">単価 {l.unitPrices.map(formatYen).join("・")}</span>
               </span>
               <span className="font-bold">{formatYen(l.amount)}</span>
@@ -69,6 +69,12 @@ export default async function ConfirmPage(props: PageProps<"/events/[eventId]/or
             <span>送料</span>
             <span>{formatYen(p.pricing.shippingFee)}</span>
           </li>
+          {p.pricing.systemFee > 0 ? (
+            <li className="flex justify-between px-4 py-3">
+              <span>システム利用料<span className="block text-sm text-muted-foreground">商品代金の{p.ctx.systemFeePercent}%</span></span>
+              <span>{formatYen(p.pricing.systemFee)}</span>
+            </li>
+          ) : null}
           <li className="flex justify-between bg-surface px-4 py-4 text-lg font-bold">
             <span>合計（税込）</span>
             <span>{formatYen(p.pricing.total)}</span>
@@ -98,7 +104,9 @@ export default async function ConfirmPage(props: PageProps<"/events/[eventId]/or
         <Row label="お届けの時期">{deliveryNote || "行事のページのお届け予定のとおり"}</Row>
         <Row label="申込みの期限">{formatJstDateTime(deadline)}</Row>
         <Row label="キャンセル・返品">
-          {formatJstDateTime(deadline)}まで、マイページから取り消せます。受注生産のため、締切を過ぎると取り消せず、お客様のご都合による返品もお受けできません。
+          {p.ctx.isLate
+            ? "制作に入るまで、マイページから取り消せます。受注生産のため、制作に入ると取り消せず、お客様のご都合による返品もお受けできません。"
+            : `${formatJstDateTime(deadline)}まで、マイページから取り消せます。受注生産のため、締切を過ぎると取り消せず、お客様のご都合による返品もお受けできません。`}
           <Link href="/legal/cancel" target="_blank" className="block font-bold text-brand underline underline-offset-4">キャンセル・交換について</Link>
         </Row>
       </dl>

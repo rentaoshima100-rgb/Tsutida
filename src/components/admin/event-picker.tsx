@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { selectClass } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/server";
 
@@ -14,14 +14,13 @@ export async function EventPicker({ value }: { value: string }) {
     <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
       <label className="space-y-1">
         <span className="block text-xs text-muted-foreground">行事</span>
-        <select name="event" defaultValue={value} className={`${selectClass} min-w-80`}>
+        <AutoSubmitSelect name="event" defaultValue={value} className={`${selectClass} min-w-80`}>
           <option value="" disabled>選ぶ</option>
           {(events ?? []).map((e) => (
             <option key={e.id} value={e.id}>{e.school.name}　{e.name}</option>
           ))}
-        </select>
+        </AutoSubmitSelect>
       </label>
-      <Button type="submit" variant="outline">表示</Button>
     </form>
   );
 }

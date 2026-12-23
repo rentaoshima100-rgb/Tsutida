@@ -27,6 +27,8 @@ export type EventViewData = {
     canceled: boolean;
   }[];
   childNames: string[];
+  /** システム利用料の料率（%） */
+  systemFeePercent: number;
 };
 
 export function EventView({ data, playbackNote, children }: { data: EventViewData; playbackNote: string; children?: React.ReactNode }) {
@@ -111,6 +113,11 @@ export function EventView({ data, playbackNote, children }: { data: EventViewDat
             </li>
           ))}
         </ul>
+        {data.systemFeePercent > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            このほかに、システム利用料として商品代金の{data.systemFeePercent}%がかかります（1円未満は切り捨て）。金額は、ご注文を確定する前の画面に出ます。
+          </p>
+        ) : null}
       </section>
 
       {playbackNote ? <Notice tone="warning" title="再生できる機器について">{playbackNote}</Notice> : null}

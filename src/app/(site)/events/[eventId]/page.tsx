@@ -25,7 +25,7 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
         <div className="space-y-3 rounded-2xl bg-surface p-5">
           {ctx.isLate ? (
             <Notice tone="warning" title="締切後のご注文です">
-              締切後の価格になり、お届けはご自宅への郵送だけです（{ctx.event.late_delivery_note ?? "受付期限のあとにまとめて制作します"}）。
+              締切後の価格になり、お届けはご自宅への郵送だけです（{ctx.event.late_delivery_note ?? "ご入金を確認したご注文を、毎月まとめて発送します"}）。
             </Notice>
           ) : null}
           <Button asChild size="xl" className="w-full">

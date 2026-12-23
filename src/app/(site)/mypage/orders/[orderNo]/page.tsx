@@ -5,11 +5,12 @@ import { OrderLines } from "@/components/orders/order-lines";
 import { PaymentInstructions } from "@/components/orders/payment-instructions";
 import { Notice } from "@/components/site/notice";
 import { requireMember } from "@/lib/server/auth";
+import { recalcInput } from "@/lib/server/orders/cancel";
 import { loadMemberOrder } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { canMemberCancel, orderDeadline } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { CancelForm } from "./cancel-form";
 
@@ -25,7 +26,7 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
   if (!order) notFound();
 
   const cancellable = canMemberCancel(order.event, order.is_late);
-  const deadline = orderDeadline(order.event, order.is_late);
+  const cancelUntil = order.is_late ? "制作に入るまで取り消せます。" : `${formatJstDateTime(orderDeadline(order.event, false))}まで取り消せます。`;
   const cancelItems = order.items.filter((i) => !i.canceled_at && i.fulfillment_status === "accepted");
   const paidLike = order.payment_status === "paid" || order.payment_status === "partially_refunded";
 
@@ -97,18 +98,25 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
       ) : null}
 
       {cancellable && order.payment_status === "pending" ? (
-        <CancelForm orderNo={order.order_no} mode="order" items={[]} deadlineLabel={formatJstDateTime(deadline)} />
+        <CancelForm orderNo={order.order_no} mode="order" items={[]} untilLabel={cancelUntil} />
       ) : null}
       {cancellable && paidLike && cancelItems.length > 0 ? (
         <CancelForm
           orderNo={order.order_no}
           mode="items"
-          deadlineLabel={formatJstDateTime(deadline)}
+          untilLabel={cancelUntil}
+          total={order.total}
+          recalc={recalcInput(order)}
           items={cancelItems.map((i) => ({
             id: i.id,
-            label: `${i.child.full_name}さん　${i.product_name_snapshot} × ${i.quantity}枚`,
+            childName: `${i.child.full_name}さん`,
+            product: `${productLabel(i.product_name_snapshot, i.media_snapshot)} × ${i.quantity}枚`,
+            amount: i.amount,
           }))}
         />
+      ) : null}
+      {order.is_late && paidLike && cancelItems.length === 0 && order.items.some((i) => !i.canceled_at) ? (
+        <p className="text-[0.95rem] text-muted-foreground">制作に入ったため、このご注文は取り消せません（受注生産のため）。</p>
       ) : null}
       {!cancellable && (order.payment_status === "pending" || paidLike) ? (
         <p className="text-[0.95rem] text-muted-foreground">締切を過ぎたため、このご注文は取り消せません（受注生産のため）。</p>

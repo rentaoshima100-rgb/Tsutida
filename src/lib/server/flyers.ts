@@ -3,12 +3,13 @@ import { appUrl } from "@/lib/env";
 import { getSettings, type BusinessInfo } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
-import { PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
+import { PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDate, formatJstDateTime, formatJstMonthDayTime } from "@/lib/domain/time";
 
 // A06 案内チラシ・告知文（13章）。お子さまの写真が写りうるジャケット画像は載せない（会員ページだけで出す）
 
-export type FlyerProduct = { name: string; price: number; secondPrice: number | null; latePrice: number | null };
+/** name は、種類（DVD・Blu-ray）を付けた名前 */
+export type FlyerProduct = { id: string; name: string; price: number; secondPrice: number | null; latePrice: number | null };
 
 export type FlyerData = {
   eventId: string;
@@ -20,6 +21,7 @@ export type FlyerData = {
   lateUntil: string | null;
   deliveryMethod: "school" | "mail" | "either";
   shippingFee: number;
+  systemFeePercent: number;
   deliveryNote: string | null;
   products: FlyerProduct[];
   paymentMethods: string[];
@@ -34,7 +36,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
   const [{ data: event }, settings] = await Promise.all([
     admin
       .from("events")
-      .select("*, school:schools!inner(name), products(name, price, second_price, late_price, status, sort_order)")
+      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, status, sort_order)")
       .eq("id", eventId)
       .neq("status", "draft")
       .maybeSingle(),
@@ -52,11 +54,12 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     lateUntil: event.late_enabled ? event.late_until : null,
     deliveryMethod: event.delivery_method as FlyerData["deliveryMethod"],
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
+    systemFeePercent: Number(event.school.system_fee_percent),
     deliveryNote: event.delivery_note,
     products: event.products
       .filter((p) => p.status === "on_sale")
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((p) => ({ name: p.name, price: p.price, secondPrice: p.second_price, latePrice: p.late_price })),
+      .map((p) => ({ id: p.id, name: productLabel(p.name, p.media), price: p.price, secondPrice: p.second_price, latePrice: p.late_price })),
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),
@@ -68,6 +71,10 @@ export function deliveryText(d: FlyerData): string {
   if (d.deliveryMethod === "school") return "学校・園でお渡しします";
   if (d.deliveryMethod === "mail") return `ご自宅へ郵送します（${ship}）`;
   return `学校・園でのお渡し、またはご自宅への郵送を選べます（${ship}）`;
+}
+
+export function systemFeeText(d: FlyerData): string {
+  return `※このほかに、システム利用料として商品代金の${d.systemFeePercent}%がかかります`;
 }
 
 /** 学校・園の連絡アプリに貼る文（販売開始・締切前の2つ） */
@@ -87,6 +94,7 @@ export function announcementTexts(d: FlyerData): { key: string; label: string; t
         "",
         "■ 商品と価格（税込）",
         prices,
+        ...(d.systemFeePercent > 0 ? [systemFeeText(d)] : []),
         "",
         `■ ご注文の締切：${formatJstDateTime(d.deadlineAt)}`,
         `■ お届け：${deliveryText(d)}`,

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { PageHeader, Panel, selectClass } from "@/components/admin/ui";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { getSettings } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
+import { productLabel } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 import { createProxyOrder } from "./actions";
 import { ProxyOrderForm } from "./proxy-form";
@@ -35,9 +37,9 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
   let form: React.ReactNode = null;
   if (picked) {
     const [{ data: event }, { data: targets }, { data: products }, settings] = await Promise.all([
-      admin.from("events").select("*").eq("id", picked.id).single(),
+      admin.from("events").select("*, school:schools!inner(system_fee_percent)").eq("id", picked.id).single(),
       admin.from("event_targets").select("class:classes!inner(id, grade_label, grade_order, name)").eq("event_id", picked.id),
-      admin.from("products").select("id, name, kind, price, second_price, late_price, sort_order, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
+      admin.from("products").select("id, name, kind, media, price, second_price, late_price, sort_order, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
       getSettings(),
     ]);
     const classes = (targets ?? [])
@@ -53,10 +55,11 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
           isLate={isLate}
           deliveryMethod={event.delivery_method as "school" | "mail" | "either"}
           shippingFee={event.shipping_fee ?? settings.default_shipping_fee}
+          systemFeePercent={Number(event.school.system_fee_percent)}
           classes={classes}
           products={(products ?? []).map((p) => ({
             id: p.id,
-            name: p.name,
+            label: productLabel(p.name, p.media),
             kind: p.kind as "disc" | "data",
             price: p.price,
             secondPrice: p.second_price,
@@ -66,7 +69,7 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
           methods={{ konbini: settings.payment_methods.konbini, bank_transfer: settings.payment_methods.bank_transfer }}
         />
       ) : (
-        <Notice tone="warning">この行事には、対象のクラスか販売中の商品がありません。行事の設定（A05）を確認してください。</Notice>
+        <Notice tone="warning">この行事には、対象のクラスか販売中の商品がありません。行事の設定を確認してください。</Notice>
       );
   }
 
@@ -80,16 +83,15 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">行事（受付中のもの）</span>
-          <select name="event" defaultValue={picked?.id ?? ""} className={`${selectClass} min-w-80`}>
+          <AutoSubmitSelect name="event" defaultValue={picked?.id ?? ""} className={`${selectClass} min-w-80`}>
             <option value="" disabled>選ぶ</option>
             {selling.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.school.name}　{e.name}{orderWindow(e, now) === "late" ? "（締切後の受付中）" : ""}
               </option>
             ))}
-          </select>
+          </AutoSubmitSelect>
         </label>
-        <Button type="submit" variant="outline">選ぶ</Button>
       </form>
       {selling.length === 0 ? <Notice tone="info">受付中の行事がありません。</Notice> : null}
       {picked ? (

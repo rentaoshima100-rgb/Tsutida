@@ -18,7 +18,7 @@ async function createOrder(
   c: PoolClient,
   memberId: string,
   childId: string,
-  opts: { method?: string; status?: string; items?: { product: string; qty: number; amount: number }[] } = {},
+  opts: { method?: string; status?: string; feePercent?: number; items?: { product: string; qty: number; amount: number }[] } = {},
 ) {
   const items = opts.items ?? [{ product: IDS.undokaiDvd, qty: 1, amount: 3000 }];
   const subtotal = items.reduce((s, i) => s + i.amount, 0);
@@ -32,7 +32,9 @@ async function createOrder(
       payment_status: opts.status ?? "draft",
       subtotal,
       shipping_fee: 0,
-      total: subtotal,
+      system_fee_percent: opts.feePercent ?? 0,
+      system_fee: Math.floor((subtotal * (opts.feePercent ?? 0)) / 100),
+      total: subtotal + Math.floor((subtotal * (opts.feePercent ?? 0)) / 100),
     },
     JSON.stringify(
       items.map((i) => ({
@@ -157,6 +159,7 @@ describe("注文と状態の遷移（8章・9.5）", () => {
       const { a, childA } = await setupFamily(c);
       await asService(c);
       const o = await createOrder(c, a.id, childA, {
+        feePercent: 5,
         items: [
           { product: IDS.undokaiDvd, qty: 1, amount: 3000 },
           { product: IDS.undokaiBd, qty: 1, amount: 3500 },
@@ -165,13 +168,13 @@ describe("注文と状態の遷移（8章・9.5）", () => {
       await c.query("select public.mark_order_paid($1, array['draft'])", [o.order_id]);
       const items = await c.query("select id, line_no from order_items where order_id = $1 order by line_no", [o.order_id]);
       const r = await c.query(
-        "select public.apply_paid_cancellation($1, $2, $3, $4, $5, $6, $7, $8, $9) refund_id",
-        [o.order_id, [items.rows[0].id], JSON.stringify([{ id: items.rows[1].id, amount: 3500 }]), 3500, 0, 6500, "会員の取り消し", "stripe", a.id],
+        "select public.apply_paid_cancellation($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) refund_id",
+        [o.order_id, [items.rows[0].id], JSON.stringify([{ id: items.rows[1].id, amount: 3500 }]), 3500, 0, 175, 6825, "会員の取り消し", "stripe", a.id],
       );
       const refund = await c.query("select amount, status, item_ids from refunds where id = $1", [r.rows[0].refund_id]);
-      expect(refund.rows[0]).toEqual({ amount: 3000, status: "pending", item_ids: [items.rows[0].id] });
-      const order = await c.query("select payment_status, subtotal, total, paid_amount from orders where id = $1", [o.order_id]);
-      expect(order.rows[0]).toEqual({ payment_status: "partially_refunded", subtotal: 3500, total: 3500, paid_amount: 6500 });
+      expect(refund.rows[0]).toEqual({ amount: 3150, status: "pending", item_ids: [items.rows[0].id] });
+      const order = await c.query("select payment_status, subtotal, system_fee, system_fee_percent, total, paid_amount from orders where id = $1", [o.order_id]);
+      expect(order.rows[0]).toEqual({ payment_status: "partially_refunded", subtotal: 3500, system_fee: 175, system_fee_percent: "5.0", total: 3675, paid_amount: 6825 });
       const canceled = await c.query("select amount, canceled_amount, fulfillment_status from order_items where id = $1", [
         items.rows[0].id,
       ]);
@@ -180,7 +183,7 @@ describe("注文と状態の遷移（8章・9.5）", () => {
       // 計算した時点から合計が変わっていたら止める
       await c.query("savepoint s");
       await expect(
-        c.query("select public.apply_paid_cancellation($1, $2, '[]', 0, 0, 6500, 'x', 'stripe', null)", [
+        c.query("select public.apply_paid_cancellation($1, $2, '[]', 0, 0, 0, 6825, 'x', 'stripe', null)", [
           o.order_id,
           [items.rows[1].id],
         ]),
@@ -188,7 +191,7 @@ describe("注文と状態の遷移（8章・9.5）", () => {
       await c.query("rollback to savepoint s");
 
       // 残りを全部取り消すと返金済み
-      await c.query("select public.apply_paid_cancellation($1, $2, '[]', 0, 0, 3500, 'x', 'manual', null)", [
+      await c.query("select public.apply_paid_cancellation($1, $2, '[]', 0, 0, 0, 3675, 'x', 'manual', null)", [
         o.order_id,
         [items.rows[1].id],
       ]);
@@ -249,5 +252,47 @@ describe("本数の確定（fix_production_counts）", () => {
       expect(r.rows).toEqual([{ event_id: IDS.natsumatsuri, kind: "normal" }]);
       const again = await c.query("select event_id from public.fix_production_counts()");
       expect(again.rows).toEqual([]);
+    }));
+
+  it("システム利用料を足した合計だけを受け付け、商品の種類を明細に残す", () =>
+    inTx(async (c) => {
+      const { a, childA } = await setupFamily(c);
+      await asService(c);
+      const o = await createOrder(c, a.id, childA, { items: [{ product: IDS.undokaiBd, qty: 1, amount: 3500 }], feePercent: 5 });
+      const item = await c.query("select product_name_snapshot, media_snapshot from order_items where order_id = $1", [o.order_id]);
+      expect(item.rows[0]).toEqual({ product_name_snapshot: "運動会 Blu-ray", media_snapshot: "bluray" });
+      await c.query("savepoint s");
+      await expect(c.query("update orders set system_fee = 0 where id = $1", [o.order_id])).rejects.toThrow(/orders_total_sum_check/);
+      await c.query("rollback to savepoint s");
+    }));
+});
+
+describe("学校・園（④⑥）", () => {
+  const insert = (c: Parameters<typeof asService>[0], name: string, kind = "elementary") =>
+    c.query("insert into schools (name, kind) values ($1, $2) returning id, system_fee_percent", [name, kind]);
+
+  it("種別に中学校・一般を使え、システム利用料の初期値は5%", () =>
+    inTx(async (c) => {
+      await asService(c);
+      expect((await insert(c, "テスト中学校", "junior_high")).rows[0].system_fee_percent).toBe("5.0");
+      await insert(c, "テストダンス教室", "general");
+      await expect(insert(c, "テスト高校", "high")).rejects.toThrow(/schools_kind_check/);
+    }));
+
+  it("同じ名前（空白・全角半角の違いだけ）の登録と名前の変更を止める", () =>
+    inTx(async (c) => {
+      await asService(c);
+      await insert(c, "テスト１小学校");
+      const other = await insert(c, "テスト１小学校（安中市）");
+      for (const name of ["テスト１小学校", "テスト1小学校", "テスト１ 小学校", "テスト１　小学校"]) {
+        await c.query("savepoint s");
+        await expect(insert(c, name)).rejects.toThrow(/already exists/);
+        await c.query("rollback to savepoint s");
+      }
+      await c.query("savepoint s");
+      await expect(c.query("update schools set name = 'テスト1小学校' where id = $1", [other.rows[0].id])).rejects.toThrow(/already exists/);
+      await c.query("rollback to savepoint s");
+      // 名前を変えない保存は止めない
+      await c.query("update schools set name = 'テスト1小学校（安中市）', address = '安中市' where id = $1", [other.rows[0].id]);
     }));
 });

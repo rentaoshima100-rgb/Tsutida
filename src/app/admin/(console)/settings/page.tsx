@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ActionForm } from "@/components/admin/action-form";
 import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
+import { ShippingFeeField } from "@/components/admin/shipping-fee-field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { isDemo } from "@/lib/demo";
 import { requireStaff } from "@/lib/server/auth";
@@ -57,9 +58,10 @@ export default async function SettingsAdminPage() {
         </ActionForm>
       </Panel>
 
+      <div id="ordering" className="scroll-mt-4" />
       <Panel title="注文と支払い">
         <ActionForm action={saveOrdering} className="grid gap-3 text-sm sm:grid-cols-2">
-          <F label="送料の初期値（円・全国一律）" name="default_shipping_fee" value={s.default_shipping_fee} />
+          <ShippingFeeField name="default_shipping_fee" label="送料の初期値（円・全国一律）" defaultValue={s.default_shipping_fee} />
           <F label="1人のお子さまにつなげるアカウント数" name="max_accounts_per_child" value={s.max_accounts_per_child} />
           <fieldset className="space-y-1 sm:col-span-2">
             <legend className="text-xs text-muted-foreground">使える支払い方法（コンビニ払い・PayPay は Stripe の審査・申し込みのあとで有効にする）</legend>

@@ -22,7 +22,7 @@ export default async function NewEventPage() {
       <PageHeader title="行事を作る" description="作ったあとで、対象のクラスと商品を登録して公開します" />
       <Panel>
         <ActionForm action={saveEvent.bind(null, null)} className="space-y-4">
-          <EventFields schools={schools ?? []} defaultYear={fiscalYearOf(new Date())} defaultNote={settings.delivery_note_default} />
+          <EventFields schools={schools ?? []} defaultYear={fiscalYearOf(new Date())} defaultNote={settings.delivery_note_default} defaultLateNote={settings.late_delivery_note_default} />
           <SubmitButton size="lg">作る（非公開）</SubmitButton>
         </ActionForm>
       </Panel>

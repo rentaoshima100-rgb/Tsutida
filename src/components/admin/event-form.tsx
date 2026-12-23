@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { inputClass, selectClass } from "@/components/admin/ui";
+import { LateFields } from "@/components/admin/late-fields";
+import { ShippingFeeField } from "@/components/admin/shipping-fee-field";
 import { toJstLocalInput } from "@/lib/domain/time";
 import type { EventRow } from "@/lib/server/orders/load";
 
@@ -8,12 +11,16 @@ export function EventFields({
   schools,
   defaultYear,
   defaultNote,
+  defaultLateNote,
   lockDeadline,
 }: {
   event?: EventRow | null;
   schools: { id: string; name: string }[];
   defaultYear: number;
+  /** 設定の「お届け予定の初期値」 */
   defaultNote: string;
+  /** 設定の「締切後の注文のお届け予定の初期値」 */
+  defaultLateNote: string;
   lockDeadline?: boolean;
 }) {
   const L = (label: string, child: React.ReactNode, span = "") => (
@@ -21,6 +28,11 @@ export function EventFields({
       <span className="block text-xs text-muted-foreground">{label}</span>
       {child}
     </label>
+  );
+  const noteHint = (
+    <span className="block text-xs text-muted-foreground">
+      最初に入る文は、<Link href="/admin/settings#ordering" target="_blank" className="text-brand underline">設定の「注文と支払い」</Link>で変えられます
+    </span>
   );
   return (
     <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -47,15 +59,19 @@ export function EventFields({
           <input name="deadlineAt" type="datetime-local" defaultValue={event ? toJstLocalInput(event.deadline_at) : ""} className={`${inputClass} w-full`} readOnly={lockDeadline} />
         </>
       ))}
-      {L("送料（空なら設定の初期値）", <input name="shippingFee" inputMode="numeric" defaultValue={event?.shipping_fee ?? ""} className={`${inputClass} w-full`} />)}
-      {L("お届け予定", <input name="deliveryNote" defaultValue={event?.delivery_note ?? defaultNote} className={`${inputClass} w-full`} />)}
-      <div className="space-y-2 rounded-lg bg-surface p-3 sm:col-span-2">
-        <label className="flex items-center gap-2 font-bold"><input type="checkbox" name="lateEnabled" defaultChecked={event?.late_enabled ?? false} className="size-4" />締切後の注文を受け付ける（郵送のみ・締切後の価格）</label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {L("締切後の受付期限（日本時間）", <input name="lateUntil" type="datetime-local" defaultValue={event?.late_until ? toJstLocalInput(event.late_until) : ""} className={`${inputClass} w-full`} />)}
-          {L("締切後の注文のお届け予定", <input name="lateDeliveryNote" defaultValue={event?.late_delivery_note ?? "受付期限から約2週間後に発送します"} className={`${inputClass} w-full`} />)}
-        </div>
-      </div>
+      <ShippingFeeField name="shippingFee" label="送料（空なら設定の初期値）" defaultValue={event?.shipping_fee ?? ""} />
+      {L("お届け予定", (
+        <>
+          <input name="deliveryNote" defaultValue={event?.delivery_note ?? defaultNote} className={`${inputClass} w-full`} />
+          {noteHint}
+        </>
+      ))}
+      <LateFields
+        enabled={event?.late_enabled ?? false}
+        until={event?.late_until ? toJstLocalInput(event.late_until) : ""}
+        note={event?.late_delivery_note ?? defaultLateNote}
+        noteHint={noteHint}
+      />
       {L("収録内容（演目・収録時間）", <textarea name="contents" rows={4} defaultValue={event?.contents ?? ""} className="w-full rounded-md border border-input bg-white p-2.5 text-sm" />, "sm:col-span-2")}
     </div>
   );

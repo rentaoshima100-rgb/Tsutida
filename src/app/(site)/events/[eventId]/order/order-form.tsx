@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { calcOrder, formatYen } from "@/lib/domain/pricing";
+import { productLabel } from "@/lib/domain/status";
 import { initialFormState } from "@/lib/form";
 import { reviewOrder } from "./actions";
 
@@ -14,9 +15,10 @@ export type OrderFormProps = {
   eventId: string;
   isLate: boolean;
   children: { childId: string; label: string; productIds: string[] }[];
-  products: { id: string; name: string; kind: "disc" | "data"; price: number; secondPrice: number | null; latePrice: number | null }[];
+  products: { id: string; name: string; media: string; kind: "disc" | "data"; price: number; secondPrice: number | null; latePrice: number | null }[];
   deliveryOptions: ("school" | "mail")[];
   shippingFee: number;
+  systemFeePercent: number;
   paymentMethods: { method: "card" | "paypay" | "konbini" | "bank_transfer"; label: string; note: string; disabledReason: string | null }[];
   initial: {
     quantities: Record<string, number>;
@@ -54,8 +56,9 @@ export function OrderForm(props: OrderFormProps) {
       isLate: props.isLate,
       deliveryMethod: delivery,
       shippingFee: props.shippingFee,
+      systemFeePercent: props.systemFeePercent,
     });
-  }, [lines, props.products, props.isLate, delivery, props.shippingFee]);
+  }, [lines, props.products, props.isLate, delivery, props.shippingFee, props.systemFeePercent]);
 
   const cart = JSON.stringify({
     lines,
@@ -83,13 +86,13 @@ export function OrderForm(props: OrderFormProps) {
                 return (
                   <li key={p.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
-                      <p className="font-bold">{p.name}</p>
+                      <p className="font-bold">{productLabel(p.name, p.media)}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatYen(unit)}
                         {!props.isLate && p.secondPrice && p.secondPrice !== p.price ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1" role="group" aria-label={`${c.label}の${p.name}の枚数`}>
+                    <div className="flex items-center gap-1" role="group" aria-label={`${c.label}の${productLabel(p.name, p.media)}の枚数`}>
                       <button type="button" className="flex size-12 items-center justify-center rounded-xl border border-input disabled:opacity-40" onClick={() => setQty({ ...qty, [k]: Math.max(0, q - 1) })} disabled={q === 0} aria-label="1枚減らす">
                         <Minus className="size-5" aria-hidden />
                       </button>
@@ -165,8 +168,17 @@ export function OrderForm(props: OrderFormProps) {
       <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-white/95 backdrop-blur">
         <div className="flex items-center justify-between gap-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           <div aria-live="polite">
-            <p className="text-sm text-muted-foreground">合計（税込{preview && preview.shippingFee > 0 ? "・送料込み" : ""}）</p>
+            <p className="text-sm text-muted-foreground">合計（税込）</p>
             <p className="text-xl font-bold">{preview ? formatYen(preview.total) : "—"}</p>
+            {preview && (preview.systemFee > 0 || preview.shippingFee > 0) ? (
+              <p className="text-xs text-muted-foreground">
+                {[
+                  `商品 ${formatYen(preview.subtotal)}`,
+                  preview.systemFee > 0 ? `システム利用料 ${formatYen(preview.systemFee)}` : "",
+                  preview.shippingFee > 0 ? `送料 ${formatYen(preview.shippingFee)}` : "",
+                ].filter(Boolean).join("＋")}
+              </p>
+            ) : null}
           </div>
           <SubmitButton size="xl" disabled={!preview || !method} pendingLabel="確かめています…">
             確認へ進む

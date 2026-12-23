@@ -16,6 +16,8 @@ const KEY_LABEL: Record<string, string> = {
   deadline_at: "締切",
   delivery_method: "受け取り方法",
   shipping_fee: "送料",
+  system_fee: "システム利用料",
+  system_fee_percent: "システム利用料（%）",
   delivery_note: "お届け予定",
   late_enabled: "締切後の注文",
   late_until: "締切後の受付期限",
@@ -148,7 +150,7 @@ const VALUE_LABEL: Record<string, Record<string, string>> = {
   email_status: { ok: "届く", bounced: "届かない", complained: "迷惑メールの申告あり" },
 };
 
-const MONEY_KEYS = new Set(["price", "second_price", "late_price", "shipping_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
+const MONEY_KEYS = new Set(["price", "second_price", "late_price", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
 const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;

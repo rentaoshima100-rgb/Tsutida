@@ -1,7 +1,7 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { enqueueMail, type MailVars } from "@/lib/server/mail/queue";
 import type { PaymentDetails } from "@/lib/server/payments/types";
@@ -10,7 +10,7 @@ import { activeItems, buyerOf, type FullOrder, type FullOrderItem } from "./load
 // 注文のメール（11章）の差し込み
 
 export function itemLine(i: FullOrderItem, amount = i.amount): string {
-  return `・${i.child.full_name}さん（${i.grade_label_snapshot} ${i.class_name_snapshot}）${i.product_name_snapshot} × ${i.quantity}枚　${formatYen(amount)}`;
+  return `・${i.child.full_name}さん（${i.grade_label_snapshot} ${i.class_name_snapshot}）${productLabel(i.product_name_snapshot, i.media_snapshot)} × ${i.quantity}枚　${formatYen(amount)}`;
 }
 
 export function paymentInstructionsText(details: PaymentDetails | null, method: string): string {
@@ -70,6 +70,7 @@ export function orderVars(order: FullOrder): MailVars {
     event_name: order.event.name,
     order_lines: items.length > 0 ? items.map((i) => itemLine(i)).join("\n") : "（なし）",
     shipping_fee: formatYen(order.shipping_fee),
+    system_fee: formatYen(order.system_fee),
     total: formatYen(order.total),
     payment_method: PAYMENT_METHOD_LABEL[order.payment_method as keyof typeof PAYMENT_METHOD_LABEL],
     payment_due: order.payment_due_at ? formatJstDateTime(order.payment_due_at) : "",

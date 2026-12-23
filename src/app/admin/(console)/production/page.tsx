@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
 import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
-import { productionSummary, type ProductionRow } from "@/lib/server/fulfillment";
+import { lateWaitingEvents, productionSummary, type ProductionRow } from "@/lib/server/fulfillment";
 import { productionFixAt } from "@/lib/domain/deadlines";
 import { formatJstCompact } from "@/lib/domain/time";
 import { toInProduction } from "./actions";
@@ -40,9 +41,10 @@ export default async function ProductionPage(props: PageProps<"/admin/production
   const eventId = typeof sp.event === "string" ? sp.event : "";
   const event = eventId ? await pickedEvent(eventId) : null;
   const summary = event ? await productionSummary(event.id) : null;
+  const waiting = event ? [] : await lateWaitingEvents();
   return (
     <div className="space-y-4">
-      <PageHeader title="集計・制作" description="本数は、締切日の2日後の23:59（支払い期限が出そろった時点）に確定します" />
+      <PageHeader title="集計・制作" description="本数は、締切日の2日後の23:59（支払い期限が出そろった時点）に確定します。締切後の注文は、支払い済みならいつでも制作できます" />
       <EventPicker value={eventId} />
       {event && summary ? (
         <>
@@ -54,21 +56,20 @@ export default async function ProductionPage(props: PageProps<"/admin/production
             )}
             <SummaryTable rows={summary.normal} />
             {event.production_fixed_at && summary.normal.some((r) => r.accepted > 0) ? (
-              <ActionForm action={toInProduction.bind(null, event.id, false)} confirm="受付済みの明細を「制作中」に変えます。よろしいですか？" className="mt-3">
+              <ActionForm action={toInProduction.bind(null, event.id, false)} confirm="受付済みの分を「制作中」に変えます。よろしいですか？" className="mt-3">
                 <SubmitButton>受付済みを「制作中」にする</SubmitButton>
               </ActionForm>
             ) : null}
           </Panel>
-          {event.late_enabled ? (
+          {event.late_enabled || summary.late.length > 0 ? (
             <Panel title="締切後の注文（追加制作）">
-              {event.late_production_fixed_at ? (
-                <Notice tone="success" title={`本数が確定しました（${formatJstCompact(event.late_production_fixed_at)}）`} className="mb-3" />
-              ) : event.late_until ? (
-                <Notice tone="info" title={`本数の確定：${formatJstCompact(productionFixAt(event.late_until))}`} className="mb-3" />
-              ) : null}
+              <Notice tone="info" title="受付期限を待たずに制作できます" className="mb-3">
+                支払い済みの注文だけが「受付済み」に入ります。「制作中」にすると、お客様はその注文を取り消せなくなります。
+                {event.late_until ? `受付期限：${formatJstCompact(event.late_until)}` : ""}
+              </Notice>
               <SummaryTable rows={summary.late} />
-              {event.late_production_fixed_at && summary.late.some((r) => r.accepted > 0) ? (
-                <ActionForm action={toInProduction.bind(null, event.id, true)} confirm="締切後の注文の受付済みの明細を「制作中」に変えます" className="mt-3">
+              {summary.late.some((r) => r.accepted > 0) ? (
+                <ActionForm action={toInProduction.bind(null, event.id, true)} confirm="締切後の注文の受付済みの分を「制作中」に変えます。お客様は取り消せなくなります。よろしいですか？" className="mt-3">
                   <SubmitButton>締切後の注文を「制作中」にする</SubmitButton>
                 </ActionForm>
               ) : null}
@@ -76,7 +77,32 @@ export default async function ProductionPage(props: PageProps<"/admin/production
           ) : null}
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">行事を選んでください。</p>
+        <>
+          <p className="text-sm text-muted-foreground">行事を選んでください。</p>
+          <Panel title="締切後の注文で、これから制作・発送するもの（すべての行事）">
+            {waiting.length === 0 ? (
+              <p className="text-sm text-muted-foreground">支払い済みで、まだ発送していない締切後の注文はありません。</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">学校・園</th><th>行事</th><th className="text-right">受付済み（これから制作）</th><th className="text-right">制作中（これから発送）</th><th className="pl-4">次の作業</th></tr></thead>
+                <tbody>
+                  {waiting.map((w) => (
+                    <tr key={w.eventId} className="border-t">
+                      <td className="py-2">{w.schoolName}</td>
+                      <td className="font-bold">{w.eventName}</td>
+                      <td className="text-right">{w.accepted} 本</td>
+                      <td className="text-right">{w.inProduction} 本</td>
+                      <td className="space-x-3 pl-4">
+                        <Link href={`/admin/production?event=${w.eventId}`} className="font-bold text-brand underline">制作</Link>
+                        <Link href={`/admin/shipping?event=${w.eventId}`} className="font-bold text-brand underline">発送</Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </>
       )}
     </div>
   );

@@ -32,7 +32,7 @@ export default async function FlyersPage(props: PageProps<"/admin/flyers">) {
               <Button asChild size="lg"><a href={`/api/admin/flyers/${d.eventId}`} target="_blank" rel="noopener">チラシを開く（PDF）</a></Button>
               <Button asChild size="lg" variant="outline"><a href={`/api/admin/flyers/${d.eventId}?phone=1`} target="_blank" rel="noopener">電話注文の案内つきで開く</a></Button>
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">チラシに載せる事項は、弁護士の確認が終わるまで変わることがあります（仕様書17章）。</p>
+            <p className="mt-3 text-xs text-muted-foreground">チラシに載せる事項は、弁護士の確認が終わるまで変わることがあります。</p>
           </Panel>
           {announcementTexts(d).map((a) => (
             <Panel key={a.key} title={`告知文：${a.label}`} actions={<CopyButton text={a.text} />}>

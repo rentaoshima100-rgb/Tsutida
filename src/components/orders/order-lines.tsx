@@ -1,6 +1,6 @@
 import { Ban, CircleCheck, Hourglass, PackageCheck } from "lucide-react";
 import { formatYen } from "@/lib/domain/pricing";
-import { memberItemStatus, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
+import { memberItemStatus, productLabel, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
 import type { FullOrder } from "@/lib/server/orders/load";
 
 const ICON = { waiting: Hourglass, progress: CircleCheck, done: PackageCheck, canceled: Ban } as const;
@@ -27,7 +27,7 @@ export function OrderLines({ order, showStatus = true }: { order: FullOrder; sho
                 {formatYen(i.canceled_at ? (i.canceled_amount ?? 0) : i.amount)}
               </span>
             </div>
-            <p className="text-[0.95rem]">{i.product_name_snapshot} × {i.quantity}枚</p>
+            <p className="text-[0.95rem]">{productLabel(i.product_name_snapshot, i.media_snapshot)} × {i.quantity}枚</p>
             {showStatus ? (
               <p className="flex items-center gap-1.5 text-sm font-bold">
                 <Icon className="size-4" aria-hidden />
@@ -41,6 +41,12 @@ export function OrderLines({ order, showStatus = true }: { order: FullOrder; sho
         <span>送料</span>
         <span>{formatYen(order.shipping_fee)}</span>
       </li>
+      {order.system_fee > 0 ? (
+        <li className="flex justify-between px-4 py-3">
+          <span>システム利用料</span>
+          <span>{formatYen(order.system_fee)}</span>
+        </li>
+      ) : null}
       <li className="flex justify-between bg-surface px-4 py-3 text-lg font-bold">
         <span>合計（税込）</span>
         <span>{formatYen(order.total)}</span>

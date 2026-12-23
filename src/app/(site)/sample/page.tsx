@@ -38,6 +38,7 @@ export default async function SamplePage() {
             { id: "bd", name: "運動会 Blu-ray", media: "bluray", price: 3500, secondPrice: 3000, latePrice: null, canceled: false },
           ],
           childNames: [],
+          systemFeePercent: 5,
         }}
       >
         <div className="rounded-2xl bg-surface p-5">

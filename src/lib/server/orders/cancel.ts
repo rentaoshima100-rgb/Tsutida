@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
-import { calcOrder } from "@/lib/domain/pricing";
+import { recalcRemaining, type RecalcItem, type RecalcOrder } from "@/lib/domain/recalc";
 import { canMemberCancel } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
 import { getGateway } from "@/lib/server/payments";
@@ -14,39 +14,32 @@ export type CancelResult = { ok: true; refundAmount: number } | { ok: false; err
 
 type Actor = { id: string | null; type: "member" | "staff" | "system" };
 
-/** 取り消したあとの内容で計算し直す（注文時点の価格で計算する） */
-export function recalcAfterCancel(order: FullOrder, cancelIds: Set<string>) {
-  const remaining = activeItems(order).filter((i) => !cancelIds.has(i.id));
-  const products = new Map(
-    order.items.map((i) => [
-      i.id,
-      {
-        id: i.id,
-        kind: i.product.kind as "disc" | "data",
-        price: i.price_snapshot,
-        secondPrice: i.second_price_snapshot,
-        latePrice: i.late_price_snapshot,
-      },
-    ]),
-  );
-  // 2枚目以降の価格は「同じ商品」で数えるので、明細の商品ごとに価格をまとめて渡す
-  const byProduct = new Map<string, string>();
-  for (const i of order.items) if (!byProduct.has(i.product_id)) byProduct.set(i.product_id, i.id);
-  const pricing = calcOrder({
-    lines: remaining.map((i) => ({ lineNo: i.line_no, productId: byProduct.get(i.product_id)!, quantity: i.quantity })),
-    products,
-    isLate: order.is_late,
-    deliveryMethod: order.delivery_method as "school" | "mail",
-    // 送料は注文のときの額（郵送でディスクが残れば同じ額、なければ0円）
-    shippingFee: order.shipping_fee > 0 ? order.shipping_fee : 0,
-  });
+/** 計算に使う、注文したときの条件と明細（マイページの返金額の表示にも使う） */
+export function recalcInput(order: FullOrder): { order: RecalcOrder; items: RecalcItem[] } {
   return {
-    remaining,
-    lines: remaining.map((i) => ({ id: i.id, amount: pricing.lines.find((l) => l.lineNo === i.line_no)!.amount })),
-    subtotal: pricing.subtotal,
-    shippingFee: pricing.shippingFee,
-    total: pricing.total,
+    order: {
+      isLate: order.is_late,
+      deliveryMethod: order.delivery_method as "school" | "mail",
+      shippingFee: order.shipping_fee,
+      systemFeePercent: Number(order.system_fee_percent),
+    },
+    items: activeItems(order).map((i) => ({
+      id: i.id,
+      lineNo: i.line_no,
+      productId: i.product_id,
+      kind: i.product.kind as "disc" | "data",
+      quantity: i.quantity,
+      price: i.price_snapshot,
+      secondPrice: i.second_price_snapshot,
+      latePrice: i.late_price_snapshot,
+    })),
   };
+}
+
+/** 取り消したあとの内容で計算し直す（注文時点の価格と料率で計算する） */
+export function recalcAfterCancel(order: FullOrder, cancelIds: Set<string>) {
+  const input = recalcInput(order);
+  return recalcRemaining(input.order, input.items.filter((i) => !cancelIds.has(i.id)));
 }
 
 /**
@@ -71,6 +64,7 @@ async function cancelPaidItems(params: {
     p_lines: re.lines,
     p_subtotal: re.subtotal,
     p_shipping_fee: re.shippingFee,
+    p_system_fee: re.systemFee,
     p_expected_total: order.total,
     p_reason: reason,
     p_method: method,
@@ -78,7 +72,7 @@ async function cancelPaidItems(params: {
   });
   if (error) {
     if (error.code === "40001") return { ok: false, error: "ほかの操作と重なりました。画面を読み込み直してください" };
-    return { ok: false, error: "この明細は取り消せません" };
+    return { ok: false, error: "この商品は取り消せません" };
   }
   const refundAmount = order.total - re.total;
 
@@ -172,7 +166,7 @@ async function cancelPendingOrder(params: {
   return { ok: true, refundAmount: 0 };
 }
 
-/** 会員の取り消し（M07）。締切まで（締切後の注文は受付期限まで） */
+/** 会員の取り消し（M07）。締切まで。締切後の注文は、制作に入るまで（商品の状態で確かめる） */
 export async function memberCancel(memberId: string, orderId: string, itemIds: string[] | "all"): Promise<CancelResult> {
   const order = await loadOrderById(orderId);
   if (!order || order.member_id !== memberId) return { ok: false, error: "注文が見つかりません" };
@@ -189,7 +183,7 @@ export async function memberCancel(memberId: string, orderId: string, itemIds: s
   const targets =
     itemIds === "all" ? activeItems(order) : activeItems(order).filter((i) => itemIds.includes(i.id));
   if (targets.length === 0 || targets.some((i) => i.fulfillment_status !== "accepted")) {
-    return { ok: false, error: "取り消せる明細を選んでください" };
+    return { ok: false, error: "取り消す商品を選んでください" };
   }
   return cancelPaidItems({ order, items: targets, reason: "会員の取り消し", actor, mailTemplate: "order_canceled" });
 }
@@ -208,7 +202,7 @@ export async function staffCancel(staffId: string, orderId: string, itemIds: str
   const targets = itemIds === "all" ? activeItems(order) : activeItems(order).filter((i) => itemIds.includes(i.id));
   const cancellable = targets.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? ""));
   if (cancellable.length === 0 || cancellable.length !== targets.length) {
-    return { ok: false, error: "納品・発送が済んだ明細は取り消せません（交換は「交換対応」で記録してください）" };
+    return { ok: false, error: "納品・発送が済んだ商品は取り消せません（交換は「交換対応」で記録してください）" };
   }
   return cancelPaidItems({ order, items: cancellable, reason, actor, mailTemplate: "order_canceled" });
 }

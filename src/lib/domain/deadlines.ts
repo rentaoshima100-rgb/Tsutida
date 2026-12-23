@@ -45,8 +45,22 @@ export function productionFixAt(deadline: Date | string): Date {
   return jstEndOfDay(addDays(jstDate(deadline), 2));
 }
 
-/** 会員が取り消せるか（9.5）：締切まで（締切後の注文は受付期限まで） */
+/**
+ * 締切後の受付期限の初期値：締切の3年後の同じ日時（管理画面の入力欄の形 YYYY-MM-DDTHH:mm）。
+ * 締切が2月29日なら、2月28日にする
+ */
+export function defaultLateUntil(deadline: string): string {
+  const m = /^(\d{4})-(\d{2}-\d{2})(T\d{2}:\d{2})/.exec(deadline);
+  if (!m) return "";
+  return `${String(Number(m[1]) + 3).padStart(4, "0")}-${m[2] === "02-29" ? "02-28" : m[2]}${m[3]}`;
+}
+
+/**
+ * 会員が取り消せる時期か（9.5）：通常の注文は締切まで。
+ * 締切後の注文は受付期限を待たずに制作するので、時期では止めず、制作に入ったかどうかで決める
+ */
 export function canMemberCancel(event: EventTiming, isLate: boolean, now: Date = new Date()): boolean {
+  if (isLate) return true;
   return now.getTime() <= orderDeadline(event, isLate).getTime();
 }
 

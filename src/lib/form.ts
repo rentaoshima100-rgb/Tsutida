@@ -3,6 +3,8 @@
 export type FormState = {
   ok?: boolean;
   message?: string;
+  /** 文言のあとに出すリンク */
+  link?: { href: string; label: string };
   errors?: Record<string, string>;
   values?: Record<string, string>;
 };

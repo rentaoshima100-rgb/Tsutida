@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/server";
 import { calcOrder, formatYen, KONBINI_MAX, KONBINI_MIN } from "@/lib/domain/pricing";
 import { orderDeadline, orderWindow, paymentDue } from "@/lib/domain/deadlines";
+import { productLabel } from "@/lib/domain/status";
 import { isKana, tidyKana } from "@/lib/domain/kana";
 import type { Json } from "@/lib/database.types";
 import { getGateway } from "@/lib/server/payments";
@@ -33,7 +34,7 @@ export type ProxyInput = z.infer<typeof proxySchema>;
 
 export async function placeProxyOrder(staffId: string, input: ProxyInput): Promise<{ ok: true; orderNo: string } | { ok: false; error: string }> {
   const admin = createAdminClient();
-  const { data: event } = await admin.from("events").select("*").eq("id", input.eventId).eq("status", "published").maybeSingle();
+  const { data: event } = await admin.from("events").select("*, school:schools!inner(system_fee_percent)").eq("id", input.eventId).eq("status", "published").maybeSingle();
   if (!event) return { ok: false, error: "公開中の行事を選んでください" };
   const { data: target } = await admin
     .from("event_targets")
@@ -54,7 +55,7 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
   if (delivery === "mail" && (!input.shipPostalCode || !input.shipAddress)) return { ok: false, error: "郵送の場合は、郵便番号と住所を入力してください" };
   const settings = await getSettings();
   if (input.paymentMethod !== "cash" && !settings.payment_methods[input.paymentMethod]) {
-    return { ok: false, error: "この支払い方法は、設定でオフになっています（A16 設定）" };
+    return { ok: false, error: "この支払い方法は、設定でオフになっています" };
   }
   if (input.paymentMethod === "konbini" && !input.buyerEmail) {
     return { ok: false, error: "コンビニ払いには注文者のメールアドレスが必要です（Stripe の決まり）。ない場合は銀行振込か現金にしてください" };
@@ -64,15 +65,17 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
   const all = products ?? [];
   const usable = all.filter((p) => p.product_targets.length === 0 || p.product_targets.some((t) => t.class_id === input.classId));
   const notForClass = all.find((p) => (input.quantities[p.id] ?? 0) > 0 && !usable.includes(p));
-  if (notForClass) return { ok: false, error: `「${notForClass.name}」は、このクラスでは買えません` };
+  if (notForClass) return { ok: false, error: `「${productLabel(notForClass.name, notForClass.media)}」は、このクラスでは買えません` };
   const lines = usable.filter((p) => (input.quantities[p.id] ?? 0) > 0).map((p, i) => ({ lineNo: i + 1, product: p, quantity: input.quantities[p.id] }));
   if (lines.length === 0) return { ok: false, error: "商品と枚数を入力してください" };
+  const systemFeePercent = Number(event.school.system_fee_percent);
   const pricing = calcOrder({
     lines: lines.map((l) => ({ lineNo: l.lineNo, productId: l.product.id, quantity: l.quantity })),
     products: new Map(usable.map((p) => [p.id, { id: p.id, kind: p.kind as "disc" | "data", price: p.price, secondPrice: p.second_price, latePrice: p.late_price }])),
     isLate,
     deliveryMethod: delivery,
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
+    systemFeePercent,
   });
   if (input.paymentMethod === "konbini" && (pricing.total < KONBINI_MIN || pricing.total > KONBINI_MAX)) {
     return { ok: false, error: `コンビニ払いは ${formatYen(KONBINI_MIN)}〜${formatYen(KONBINI_MAX)} の注文だけです` };
@@ -105,6 +108,8 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
       payment_status: input.paymentMethod === "cash" ? "pending" : "draft",
       subtotal: pricing.subtotal,
       shipping_fee: pricing.shippingFee,
+      system_fee_percent: systemFeePercent,
+      system_fee: pricing.systemFee,
       total: pricing.total,
       payment_due_at: due?.dueAt.toISOString() ?? null,
       created_by: staffId,

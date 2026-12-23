@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { calcOrder, formatYen, type PricingProduct } from "@/lib/domain/pricing";
 import { initialFormState, type FormState } from "@/lib/form";
 
-type Product = PricingProduct & { name: string; classIds: string[] };
+type Product = PricingProduct & { label: string; classIds: string[] };
 type Method = "konbini" | "bank_transfer" | "cash";
 
 const METHOD_LABEL: Record<Method, string> = {
@@ -36,6 +36,7 @@ export function ProxyOrderForm({
   isLate,
   deliveryMethod,
   shippingFee,
+  systemFeePercent,
   classes,
   products,
   methods,
@@ -44,6 +45,7 @@ export function ProxyOrderForm({
   isLate: boolean;
   deliveryMethod: "school" | "mail" | "either";
   shippingFee: number;
+  systemFeePercent: number;
   classes: { id: string; label: string }[];
   products: Product[];
   methods: { konbini: boolean; bank_transfer: boolean };
@@ -67,11 +69,11 @@ export function ProxyOrderForm({
     const lines = usable.filter((p) => (qty[p.id] ?? 0) > 0).map((p, i) => ({ lineNo: i + 1, productId: p.id, quantity: qty[p.id] }));
     if (lines.length === 0) return null;
     try {
-      return calcOrder({ lines, products: new Map(usable.map((p) => [p.id, p])), isLate, deliveryMethod: delivery, shippingFee });
+      return calcOrder({ lines, products: new Map(usable.map((p) => [p.id, p])), isLate, deliveryMethod: delivery, shippingFee, systemFeePercent });
     } catch {
       return null;
     }
-  }, [usable, qty, isLate, delivery, shippingFee]);
+  }, [usable, qty, isLate, delivery, shippingFee, systemFeePercent]);
 
   const effectiveDelivery = fixedDelivery ?? delivery;
 
@@ -106,7 +108,7 @@ export function ProxyOrderForm({
               return (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <div>
-                    <p className="font-bold">{p.name}</p>
+                    <p className="font-bold">{p.label}</p>
                     <p className="text-muted-foreground">
                       {formatYen(unit)}
                       {!isLate && p.secondPrice !== null ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}
@@ -114,7 +116,7 @@ export function ProxyOrderForm({
                     </p>
                   </div>
                   <label className="flex items-center gap-2">
-                    <span className="sr-only">{p.name}の枚数</span>
+                    <span className="sr-only">{p.label}の枚数</span>
                     <input
                       type="number"
                       name={`qty:${p.id}`}
@@ -181,7 +183,7 @@ export function ProxyOrderForm({
             </label>
           ))}
           {!methods.konbini || !methods.bank_transfer ? (
-            <p className="text-xs text-muted-foreground">設定（A16）でオフの支払い方法は出していません。</p>
+            <p className="text-xs text-muted-foreground">設定でオフの支払い方法は出していません。</p>
           ) : null}
           {method === "konbini" && !email ? (
             <Notice tone="warning">コンビニ払いには注文者のメールアドレスが必要です。メールがない方は、銀行振込か現金にしてください。</Notice>
@@ -201,7 +203,7 @@ export function ProxyOrderForm({
               const p = usable.find((x) => x.id === l.productId)!;
               return (
                 <div key={l.lineNo} className="flex justify-between gap-2">
-                  <dt>{p.name} ×{l.quantity}</dt>
+                  <dt>{p.label} ×{l.quantity}</dt>
                   <dd className="whitespace-nowrap">{formatYen(l.amount)}</dd>
                 </div>
               );
@@ -210,6 +212,12 @@ export function ProxyOrderForm({
               <dt>送料</dt>
               <dd>{formatYen(pricing.shippingFee)}</dd>
             </div>
+            {systemFeePercent > 0 ? (
+              <div className="flex justify-between gap-2">
+                <dt>システム利用料（{systemFeePercent}%）</dt>
+                <dd>{formatYen(pricing.systemFee)}</dd>
+              </div>
+            ) : null}
             <div className="flex justify-between gap-2 text-base font-bold">
               <dt>合計</dt>
               <dd>{formatYen(pricing.total)}</dd>

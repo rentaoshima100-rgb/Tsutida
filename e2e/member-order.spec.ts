@@ -29,13 +29,13 @@ test("会員登録 → コードの入力 → 注文 → カードで支払い�
   await page.getByRole("group", { name: /運動会 Blu-rayの枚数/ }).getByRole("button", { name: "1枚増やす" }).click();
   await page.getByText("学校・園で受け取る").click();
   await page.getByText("クレジットカード").first().click();
-  await expect(page.getByText("9,000円")).toBeVisible(); // 3,000 + 2,500 + 3,500
+  await expect(page.getByText("9,450円", { exact: true })).toBeVisible(); // 3,000 + 2,500 + 3,500 ＋ システム利用料5%（450）
   await page.screenshot({ path: "test-results/shots/m03-order.png", fullPage: true });
   await page.getByRole("button", { name: "確認へ進む" }).click();
 
   await expect(page).toHaveURL(/\/order\/confirm/);
   await expect(page.getByText("申込みの期限")).toBeVisible();
-  await expect(page.getByText("9,000円").last()).toBeVisible();
+  await expect(page.getByText("9,450円").last()).toBeVisible();
   await page.screenshot({ path: "test-results/shots/m04-confirm.png", fullPage: true });
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
 
@@ -43,7 +43,7 @@ test("会員登録 → コードの入力 → 注文 → カードで支払い�
   await expect(page).toHaveURL(/\/dev\/fake-checkout/);
   await page.getByRole("link", { name: "戻る（決済をやめる）" }).click();
   await expect(page).toHaveURL(/\/order\/confirm/);
-  await expect(page.getByText("9,000円").last()).toBeVisible();
+  await expect(page.getByText("9,450円").last()).toBeVisible();
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
 
   await expect(page).toHaveURL(/\/dev\/fake-checkout/);
@@ -61,13 +61,17 @@ test("会員登録 → コードの入力 → 注文 → カードで支払い�
   const mail = await latestMail(email, "ご注文ありがとうございます");
   expect(mail.text).toContain(orderNo);
   expect(mail.text).toContain("山田 さくらさん");
+  expect(mail.text).toContain("システム利用料：450円");
 
-  // 明細ごとのキャンセル（Blu-ray だけ）→ 差額の返金
+  // 商品ごとのキャンセル（Blu-ray だけ）→ 差額の返金
   await page.goto(`/mypage/orders/${orderNo}`);
   page.once("dialog", (d) => d.accept());
   await page.getByLabel(/運動会 Blu-ray/).check();
-  await page.getByRole("button", { name: "選んだ明細を取り消す" }).click();
-  await expect(page.getByText("3,500円を返金します")).toBeVisible();
+  // 種類・金額と、システム利用料を含む返金額（3,500 + 175）を、取り消す前に出す
+  await expect(page.getByText("返金額").locator("..")).toContainText("3,675円");
+  await page.screenshot({ path: "test-results/shots/m07-cancel.png", fullPage: true });
+  await page.getByRole("button", { name: "選んだ注文を取り消す" }).click();
+  await expect(page.getByText("3,675円を返金します")).toBeVisible();
   await page.reload();
   await expect(page.getByText("取り消し（返金済み）")).toBeVisible();
   await page.screenshot({ path: "test-results/shots/m07-detail.png", fullPage: true });

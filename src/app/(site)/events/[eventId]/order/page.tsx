@@ -40,9 +40,10 @@ export default async function OrderPage(props: PageProps<"/events/[eventId]/orde
     children: ctx.children.map((c) => ({ childId: c.childId, label: `${c.fullName}さん（${c.gradeLabel} ${c.className}）`, productIds: c.productIds })),
     products: ctx.products
       .filter((p) => p.status === "on_sale")
-      .map((p) => ({ id: p.id, name: p.name, kind: p.kind as "disc" | "data", price: p.price, secondPrice: p.second_price, latePrice: p.late_price })),
+      .map((p) => ({ id: p.id, name: p.name, media: p.media, kind: p.kind as "disc" | "data", price: p.price, secondPrice: p.second_price, latePrice: p.late_price })),
     deliveryOptions: ctx.deliveryOptions,
     shippingFee: ctx.shippingFee,
+    systemFeePercent: ctx.systemFeePercent,
     paymentMethods: ctx.paymentMethods.map((m) => ({
       method: m,
       label: PAYMENT_METHOD_LABEL[m],

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
+import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
@@ -22,9 +23,12 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
   const sp = await props.searchParams;
   const admin = createAdminClient();
   const settings = await getSettings();
-  const year = Number(sp.year ?? fiscalYearOf(new Date()));
+  const current = fiscalYearOf(new Date());
+  const year = Number(sp.year ?? current) || current;
+  const years = [...new Set([current + 1, current, current - 1, current - 2, current - 3, year])].sort((a, b) => b - a);
   const { data: schools } = await admin.from("schools").select("id, name").order("name");
   const schoolId = typeof sp.school === "string" ? sp.school : (schools?.[0]?.id ?? "");
+  const school = (schools ?? []).find((s) => s.id === schoolId) ?? null;
   const { data: classes } = schoolId
     ? await admin.from("classes").select("id, grade_label, name, grade_order, capacity").eq("school_id", schoolId).eq("fiscal_year", year).order("grade_order").order("name")
     : { data: [] };
@@ -47,13 +51,21 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
       <PageHeader title="登録コード" description="カードにお子さまの名前は印字しません。コードを無効にしても、すでにつながった会員はそのままです。" />
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
-          <select name="school" defaultValue={schoolId} className={selectClass}>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <AutoSubmitSelect name="school" defaultValue={schoolId} className={selectClass}>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect>
         </label>
-        <label className="space-y-1"><span className="block text-xs text-muted-foreground">年度</span><input name="year" type="number" defaultValue={year} className={`${inputClass} w-24`} /></label>
-        <Button type="submit" variant="outline">表示</Button>
+        <label className="space-y-1"><span className="block text-xs text-muted-foreground">年度</span>
+          <AutoSubmitSelect name="year" defaultValue={year} className={selectClass}>{years.map((y) => <option key={y} value={y}>{y}年度</option>)}</AutoSubmitSelect>
+        </label>
       </form>
       {(classes ?? []).length === 0 ? (
-        <p className="text-sm text-muted-foreground">この年度のクラスがありません。<Link href={`/admin/schools/${schoolId}?year=${year}`} className="text-brand underline">学校・園の画面</Link>でクラスを作ってください。</p>
+        school ? (
+          <div className="space-y-3 rounded-xl border bg-white p-5 text-sm">
+            <p>「{school.name}」には、{year}年度のクラスがまだありません。登録コードは、クラスを作ると発行できます。</p>
+            <Button asChild><Link href={`/admin/schools/${school.id}?year=${year}&from=codes#classes`}>「{school.name}」の{year}年度のクラスを作る</Link></Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">学校・園がまだありません。<Link href="/admin/schools" className="text-brand underline">学校・園を登録する</Link></p>
+        )
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {(classes ?? []).map((c) => (
