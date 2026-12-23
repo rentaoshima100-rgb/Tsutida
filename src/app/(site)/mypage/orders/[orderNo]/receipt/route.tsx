@@ -3,6 +3,7 @@ import { loadMemberOrder } from "@/lib/server/orders/load";
 import { pdfResponse, renderPdf } from "@/lib/server/pdf/base";
 import { ReceiptDocument } from "@/lib/server/pdf/receipt";
 import { getSettings } from "@/lib/server/settings";
+import { includedTax } from "@/lib/domain/invoice";
 import { formatYen } from "@/lib/domain/pricing";
 import { formatJstDate } from "@/lib/domain/time";
 
@@ -28,6 +29,7 @@ export async function GET(request: Request, ctx: RouteContext<"/mypage/orders/[o
       orderNo={order.order_no}
       business={{ name: b.name, postalCode: b.postal_code, address: b.address, phone: b.phone }}
       lines={[`${order.event.name}`]}
+      invoice={b.invoice_number ? { number: b.invoice_number, taxable: formatYen(order.total), tax: formatYen(includedTax(order.total)) } : null}
     />,
   );
   return pdfResponse(pdf, `領収書_${order.order_no}.pdf`);

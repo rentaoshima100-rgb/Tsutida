@@ -48,6 +48,7 @@ export default async function SettingsAdminPage() {
           <F label="メールアドレス（公開）" name="email" value={b.email} />
           <F label="お問い合わせの受付時間" name="hours" value={b.hours} />
           <F label="ホームページ" name="url" value={b.url} />
+          <F label="インボイスの登録番号（任意）" name="invoice_number" value={b.invoice_number} hint="T と13桁の数字。入れると、領収書に登録番号と消費税額が載ります" />
           <F label="お問い合わせの受信アドレス" name="contact_inbox" value={s.contact_inbox} hint="お問い合わせフォームと、チャージバックなどの知らせが届きます" />
           <F label="保守担当への知らせの宛先" name="maintainer_email" value={s.maintainer_email} />
           <F label="メールの差出人名" name="from_name" value={s.mail_sender.from_name} />

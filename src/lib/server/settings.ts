@@ -14,6 +14,8 @@ const businessInfo = z.object({
   email: z.string().default(""),
   hours: z.string().default(""),
   url: z.string().default(""),
+  /** 適格請求書発行事業者の登録番号（T＋13桁）。空なら、領収書には載せない */
+  invoice_number: z.string().default(""),
 });
 
 const paymentMethods = z.object({

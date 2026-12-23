@@ -6,6 +6,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
 import { settingsSchema, type SettingKey } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
+import { normalizeInvoiceNumber } from "@/lib/domain/invoice";
 import { formatYen, SHIPPING_FEE_CHECK } from "@/lib/domain/pricing";
 import { str, type FormState } from "@/lib/form";
 import type { Json } from "@/lib/database.types";
@@ -37,10 +38,13 @@ async function save(staffId: string, entries: [string, unknown][]): Promise<Form
 
 export async function saveBusiness(_prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
+  const invoiceInput = str(fd, "invoice_number");
+  const invoiceNumber = invoiceInput ? normalizeInvoiceNumber(invoiceInput) : "";
+  if (invoiceNumber === null) return { message: "インボイスの登録番号が正しくありません。T と13桁の数字を、もう一度確かめてください" };
   return save(staff.user_id, [
     ["business_info", {
       name: str(fd, "name"), representative: str(fd, "representative"), postal_code: str(fd, "postal_code"), address: str(fd, "address"),
-      phone: str(fd, "phone"), email: str(fd, "email"), hours: str(fd, "hours"), url: str(fd, "url"),
+      phone: str(fd, "phone"), email: str(fd, "email"), hours: str(fd, "hours"), url: str(fd, "url"), invoice_number: invoiceNumber,
     }],
     ["contact_inbox", str(fd, "contact_inbox")],
     ["maintainer_email", str(fd, "maintainer_email")],

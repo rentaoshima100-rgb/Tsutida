@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Clock, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CouponBanner } from "@/components/site/coupon-banner";
 import { requireMember } from "@/lib/server/auth";
 import { listMemberEvents } from "@/lib/server/orders/context";
 import { DELIVERY_METHOD_LABEL } from "@/lib/domain/status";
@@ -22,7 +21,6 @@ export default async function EventsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">販売中の行事</h1>
-      <CouponBanner />
       {visible.length === 0 ? (
         <div className="space-y-3 rounded-xl bg-surface p-5">
           <p>いま注文できる行事はありません。販売が始まると、メールでお知らせします（お知らせの受け取りに同意した場合）。</p>

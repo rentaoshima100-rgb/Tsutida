@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CodeCardSample } from "@/components/site/code-card";
-import { CouponBanner } from "@/components/site/coupon-banner";
 import { Notice } from "@/components/site/notice";
 import { getMember } from "@/lib/server/auth";
 import { fillText, getPublicSettings, textVariables } from "@/lib/server/settings";
@@ -52,8 +51,6 @@ export default async function TopPage(props: PageProps<"/">) {
         </div>
         <CodeCardSample />
       </section>
-
-      <CouponBanner className="mx-auto max-w-3xl" />
 
       {s.page_top.notice ? <Notice tone="warning">{fillText(s.page_top.notice, vars)}</Notice> : null}
 
