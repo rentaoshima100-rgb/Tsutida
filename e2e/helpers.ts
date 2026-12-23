@@ -63,9 +63,22 @@ export async function signupMember(page: Page, opts: { email: string; name: stri
   await expect(page).toHaveURL(/\/mypage\/children/);
 }
 
-export async function registerChild(page: Page, code: string, name: string, kana: string) {
+/** 学校・園と年度で共通の登録コード（seed.sql）：さくら幼稚園 2026年度 */
+export const SAKURA_CODE = "SAKVRA26";
+
+/** 実行のたびに違うふりがな（共通コードでは、同じクラス・同じふりがなは同じお子さまになるため） */
+export function uniqueKana(): string {
+  const k = "あいうえおかきくけこさしすせそたちつてとなにぬねの";
+  return [...String(Date.now() % 1e9)].map((d, i) => k[(Number(d) + i * 3) % k.length]).join("");
+}
+
+/** 登録コードを入れて、お子さまを登録する。classLabel は共通コード（8文字）のときに選ぶクラス */
+export async function registerChild(page: Page, code: string, name: string, kana: string, classLabel?: string) {
   await page.goto("/mypage/children");
-  await page.getByLabel("登録コード（12文字）").fill(code);
+  await page.getByLabel("登録コード（8文字）").fill(code);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect(page.getByRole("button", { name: "コードを入れ直す" })).toBeVisible();
+  if (classLabel) await page.locator("#classId").selectOption({ label: classLabel });
   const newChild = page.getByText("はじめて登録するお子さま");
   if (await newChild.count()) await newChild.click();
   await page.getByLabel("お子さまのお名前").fill(name);

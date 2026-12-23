@@ -1,16 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { latestMail, registerChild, resetCodeLinks, signupMember, uniqueEmail } from "./helpers";
+import { latestMail, registerChild, SAKURA_CODE, signupMember, uniqueEmail, uniqueKana } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
 test("会員登録 → コードの入力 → 注文 → カードで支払い（擬似決済）", async ({ page }) => {
-  await resetCodeLinks("TEST0M000001");
   const email = uniqueEmail("hanako");
   await signupMember(page, { email, name: "山田 花子", kana: "やまだ はなこ", marketing: true });
   await expect(page.getByText("会員登録が終わりました")).toBeVisible();
   await page.screenshot({ path: "test-results/shots/m08-welcome.png", fullPage: true });
 
-  await registerChild(page, "test-0m00-0001", "山田 さくら", "やまだ さくら");
+  await registerChild(page, "sakv-ra26", "山田 さくら", `やまだ ${uniqueKana()}`, "年少 もも組");
   await expect(page.getByText("お子さまを登録しました")).toBeVisible();
   await expect(page.getByText("つながっているアカウント 1／3")).toBeVisible();
 
@@ -78,10 +77,9 @@ test("会員登録 → コードの入力 → 注文 → カードで支払い�
 });
 
 test("コンビニ払い：払込票の発行 → 入金で支払い済み", async ({ page }) => {
-  await resetCodeLinks("TEST0K000001");
   const email = uniqueEmail("konbini");
   await signupMember(page, { email, name: "佐藤 一郎", kana: "さとう いちろう" });
-  await registerChild(page, "TEST0K000001", "佐藤 そら", "さとう そら");
+  await registerChild(page, SAKURA_CODE, "佐藤 そら", `さとう ${uniqueKana()}`, "年長 きりん組");
   // 登録が終わる前に次のページへ移ると、登録後の画面の更新に戻されることがある
   await expect(page.getByText("お子さまを登録しました")).toBeVisible();
   await page.goto("/events");
@@ -110,13 +108,13 @@ test("コンビニ払い：払込票の発行 → 入金で支払い済み", asy
 });
 
 test("QR コードから：コードを読み取って会員登録 → お子さまの登録でコードが入力済み", async ({ page }) => {
-  await page.goto("/r?openExternalBrowser=1#TEST0M000002");
+  await page.goto("/r?openExternalBrowser=1#SAKVRA26");
   await expect(page).toHaveURL(/\/signup/);
   await expect(page.getByText("登録コードを読み取りました")).toBeVisible();
   // アドレスにコードを残さない
-  expect(page.url()).not.toContain("TEST0M000002");
+  expect(page.url()).not.toContain(SAKURA_CODE);
   await signupMember(page, { email: uniqueEmail("qr"), name: "読取 太郎", kana: "よみとり たろう" });
-  await expect(page.getByLabel("登録コード（12文字）")).toHaveValue("TEST0M000002");
+  await expect(page.getByLabel("登録コード（8文字）")).toHaveValue(SAKURA_CODE);
 });
 
 test("退会：手続きのあと、トップに「退会の手続きが終わりました」と出る", async ({ page }) => {

@@ -1,22 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { CODE_ALPHABET, formatCode, generateCode, normalizeCode, registrationUrl } from "@/lib/domain/codes";
+import { CODE_ALPHABET, formatCode, generateSchoolCode, isSchoolCode, normalizeCode, registrationUrl } from "@/lib/domain/codes";
 import { isKana, nameKey } from "@/lib/domain/kana";
 import { memberItemStatus } from "@/lib/domain/status";
 
 describe("登録コード（9.8）", () => {
-  it("12文字の Crockford Base32 を作る", () => {
+  it("共通コードは8文字の Crockford Base32", () => {
+    const seen = new Set<string>();
     for (let i = 0; i < 200; i++) {
-      const code = generateCode();
-      expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{12}$/);
+      const code = generateSchoolCode();
+      expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
+      expect(normalizeCode(code)).toBe(code);
+      seen.add(code);
     }
+    expect(seen.size).toBe(200);
     expect(CODE_ALPHABET).toHaveLength(32);
     expect(CODE_ALPHABET).not.toMatch(/[ILOU]/);
   });
   it("乱数から決まった値を作る（ビットの使い方の確認）", () => {
-    expect(generateCode(() => new Uint8Array(8))).toBe("000000000000");
-    expect(generateCode(() => new Uint8Array(8).fill(255))).toBe("ZZZZZZZZZZZZ");
+    expect(generateSchoolCode(() => new Uint8Array(5))).toBe("00000000");
+    expect(generateSchoolCode(() => new Uint8Array(5).fill(255))).toBe("ZZZZZZZZ");
   });
   it("入力の揺れを吸収する", () => {
+    expect(normalizeCode("sakv-ra26")).toBe("SAKVRA26");
+    expect(normalizeCode("ｓａｋｖ－ｒａ２６")).toBe("SAKVRA26");
+    expect(normalizeCode("hikar126")).toBe("H1KAR126"); // I → 1
+    expect(normalizeCode("SAKVRA2")).toBeNull(); // 7文字
+    expect(normalizeCode("SAKVRA266")).toBeNull(); // 9文字
+    expect(isSchoolCode("SAKVRA26")).toBe(true);
+    expect(isSchoolCode("TEST0M000001")).toBe(false);
+    // 以前の12文字のコードも受け付ける
     expect(normalizeCode("test-0m00-0001")).toBe("TEST0M000001");
     expect(normalizeCode("ＴＥＳＴ　０Ｍ００　０００１")).toBe("TEST0M000001");
     expect(normalizeCode("TESTOMOOOOO1")).toBe("TEST0M000001"); // O → 0
@@ -26,7 +38,9 @@ describe("登録コード（9.8）", () => {
     expect(normalizeCode("TEST0M00000U")).toBeNull(); // U は使わない
   });
   it("カードの表記とQRのURL", () => {
+    expect(formatCode("SAKVRA26")).toBe("SAKV-RA26");
     expect(formatCode("TEST0M000001")).toBe("TEST-0M00-0001");
+    expect(registrationUrl("https://order.t-eizou.com", "SAKVRA26", "abc")).toBe("https://order.t-eizou.com/r?openExternalBrowser=1&event=abc#SAKVRA26");
     expect(registrationUrl("https://order.t-eizou.com/", "TEST0M000001")).toBe(
       "https://order.t-eizou.com/r?openExternalBrowser=1#TEST0M000001",
     );

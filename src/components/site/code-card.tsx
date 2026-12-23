@@ -1,5 +1,5 @@
 // トップの「登録コードのカード」の見本。実際に学校・園で配るカード（A03 の PDF）と同じ並びにする。
-// 学校・園の名前やお子さまの名前は出さない（公開ページの決まり：仕様書3章）
+// 学校・園の名前は出さない（公開ページの決まり：仕様書3章）
 
 function FakeQr() {
   // QR コードに見えるだけの模様（読み取れない）
@@ -39,17 +39,17 @@ export function CodeCardSample() {
           <div className="min-w-0 space-y-1">
             <p className="text-xs font-bold text-muted-foreground">DVD・Blu-ray ネット注文</p>
             <p className="text-lg font-bold">登録コード</p>
-            <p className="text-sm text-muted-foreground">○○園　年長　○○組</p>
+            <p className="text-sm text-muted-foreground">○○園</p>
             <p className="text-sm text-muted-foreground">2026年度</p>
           </div>
           <FakeQr />
         </div>
         <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-center font-mono text-xl font-bold tracking-[0.12em]">
-          ABCD-EFGH-JKMN
+          ABCD-EFGH
         </p>
       </div>
       <figcaption className="mt-5 text-center text-sm text-muted-foreground">
-        学校・園からお子さま1人に1枚お配りします
+        学校・園ごと、年度ごとに1つのコードです
       </figcaption>
     </figure>
   );

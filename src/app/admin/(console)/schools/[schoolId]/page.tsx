@@ -56,7 +56,7 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
           <p className="mb-3 text-sm text-muted-foreground">クラスのない団体（ダンス教室など）は、「参加者」「全員」のように1つだけ登録してください。</p>
         ) : null}
         <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">学年</th><th>並び順</th><th>クラス名</th><th>人数（コードの発行数）</th><th /></tr></thead>
+          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">学年</th><th>並び順</th><th>クラス名</th><th>人数</th><th /></tr></thead>
           <tbody>
             {(classes ?? []).map((c) => (
               <tr key={c.id} className="border-t">

@@ -1,7 +1,9 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
+import { activeSchoolCode } from "@/lib/server/codes";
 import { getSettings, type BusinessInfo } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
+import { formatCode, registrationUrl } from "@/lib/domain/codes";
 import { formatYen } from "@/lib/domain/pricing";
 import { PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDate, formatJstDateTime, formatJstMonthDayTime } from "@/lib/domain/time";
@@ -28,6 +30,12 @@ export type FlyerData = {
   business: BusinessInfo;
   /** チラシ・告知文に載せる注文サイトのURL。LINE で開いたときに外のブラウザで開く（4章） */
   orderUrl: string;
+  schoolId: string;
+  fiscalYear: number;
+  /** 学校・園と年度で共通の登録コード（4文字ずつハイフンで区切った形）。まだ発行していなければ null */
+  code: string | null;
+  /** 登録コード入りのURL。登録が済んでいる会員は、この行事のページへ直接進む */
+  codeUrl: string | null;
 };
 
 export async function flyerData(eventId: string): Promise<FlyerData | null> {
@@ -43,6 +51,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     getSettings(),
   ]);
   if (!event) return null;
+  const current = await activeSchoolCode(event.school_id, event.fiscal_year);
   const methods = (["card", "paypay", "konbini", "bank_transfer"] as const).filter((m) => settings.payment_methods[m]).map((m) => PAYMENT_METHOD_LABEL[m]);
   return {
     eventId: event.id,
@@ -63,6 +72,10 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),
+    schoolId: event.school_id,
+    fiscalYear: event.fiscal_year,
+    code: current ? formatCode(current.code) : null,
+    codeUrl: current ? registrationUrl(appUrl("/"), current.code, event.id) : null,
   };
 }
 
@@ -81,7 +94,14 @@ export function systemFeeText(d: FlyerData): string {
 export function announcementTexts(d: FlyerData): { key: string; label: string; text: string }[] {
   const contact = [d.business.name, d.business.phone ? `電話 ${d.business.phone}` : "", d.business.hours ? `（${d.business.hours}）` : ""].filter(Boolean).join("　");
   const prices = d.products.map((p) => `・${p.name} ${formatYen(p.price)}${p.secondPrice !== null ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}`).join("\n");
-  const firstTime = "はじめての方は、会員登録と、お配りした登録コード（カード）の入力をお願いします。";
+  const firstTime = d.code
+    ? [
+        `■ 登録コード：${d.code}（${d.schoolName} ${d.fiscalYear}年度・皆さん共通）`,
+        "はじめての方は、会員登録のあとに登録コードを入力し、お子さまのクラスとお名前を登録してください。",
+        "お子さまの映像を扱うため、登録コードをご家族以外の方に教えないでください。",
+      ].join("\n")
+    : "はじめての方は、会員登録と、お配りした登録コードの入力をお願いします。";
+  const url = d.codeUrl ?? d.orderUrl;
   const held = d.heldOn ? `${formatJstDate(d.heldOn)}の` : "";
   return [
     {
@@ -99,7 +119,7 @@ export function announcementTexts(d: FlyerData): { key: string; label: string; t
         `■ ご注文の締切：${formatJstDateTime(d.deadlineAt)}`,
         `■ お届け：${deliveryText(d)}`,
         "■ ご注文はこちらから",
-        d.orderUrl,
+        url,
         firstTime,
         "",
         `お問い合わせ：${contact}`,
@@ -113,7 +133,7 @@ export function announcementTexts(d: FlyerData): { key: string; label: string; t
         "",
         "ご注文がまだの方は、締切までにお願いいたします。",
         "■ ご注文はこちらから",
-        d.orderUrl,
+        url,
         firstTime,
         "",
         `お問い合わせ：${contact}`,

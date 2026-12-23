@@ -61,6 +61,7 @@ test("締切を過ぎると、再販売する商品だけが郵送で買え、�
   await db.from("events").update({ status: "published", deadline_at: new Date(Date.now() - 86_400_000).toISOString() }).eq("id", eventId);
   await resetCodeLinks("TEST0M000003");
   await signupMember(page, { email, name: "名簿 花子", kana: "めいぼ はなこ" });
+  // 以前の、お子さま1人に1枚の登録コード（12文字）も、そのまま使える
   await registerChild(page, "TEST0M000003", "名簿 つばさ", "めいぼ つばさ");
   await expect(page.getByText("お子さまを登録しました")).toBeVisible();
 

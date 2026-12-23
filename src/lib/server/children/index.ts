@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { headers } from "next/headers";
 import { env } from "@/lib/env";
-import { createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient, createUserClient } from "@/lib/supabase/server";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { enqueueMails } from "@/lib/server/mail/queue";
 
@@ -109,4 +109,10 @@ export async function notifyAccountLinked(params: {
       },
     })),
   );
+}
+
+/** いまログインしている会員が、その行事を見られるか（G08 の行き先を決めるためだけに使う） */
+export async function canOpenEvent(eventId: string): Promise<boolean> {
+  const { data } = await (await createUserClient()).rpc("can_view_event", { p_event_id: eventId });
+  return data === true;
 }

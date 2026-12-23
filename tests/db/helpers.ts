@@ -26,6 +26,8 @@ const PRISTINE = `
   delete from public.child_enrollments;
   delete from public.registration_codes where code !~ '^(TEST|REVW)';
   update public.registration_codes set status = 'unused', child_id = null, revoked_at = null, replaced_by = null;
+  delete from public.school_codes where code not in ('SAKVRA26', 'H1KAR126');
+  update public.school_codes set status = 'active', revoked_at = null;
   delete from public.children;
   delete from public.marketing_consents;
   delete from public.members;
@@ -99,6 +101,32 @@ export const IDS = {
   undokaiDvd: "00000000-0000-4000-8000-000000002001",
   undokaiBd: "00000000-0000-4000-8000-000000002002",
 };
+
+export type SchoolRegisterArgs = {
+  memberId: string;
+  classId: string | null;
+  fullName?: string | null;
+  kana?: string | null;
+  code?: string;
+  targetChildId?: string | null;
+  ipHash?: string | null;
+  maxAccounts?: number;
+};
+
+/** 学校・園と年度で共通のコード（初期値：さくら幼稚園 2026年度）で登録する */
+export async function registerSchoolCode(c: PoolClient, a: SchoolRegisterArgs) {
+  const r = await c.query("select public.register_school_code($1, $2, $3, $4, $5, $6, $7, $8) as r", [
+    a.memberId, a.code ?? "SAKVRA26", a.classId, a.fullName ?? null, a.kana ?? null, a.targetChildId ?? null, a.ipHash ?? null, a.maxAccounts ?? 3,
+  ]);
+  return r.rows[0].r as {
+    result: string;
+    child_id?: string;
+    fiscal_year?: number;
+    class_label?: string;
+    notify_member_ids?: string[];
+    created_child?: boolean;
+  };
+}
 
 export type RegisterArgs = {
   memberId: string;

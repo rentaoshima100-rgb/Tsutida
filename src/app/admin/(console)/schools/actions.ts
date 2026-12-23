@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
+import { ensureSchoolCode } from "@/lib/server/codes";
 import { createAdminClient } from "@/lib/supabase/server";
 import { SCHOOL_KINDS } from "@/lib/domain/status";
 import { schoolNameKey } from "@/lib/domain/schools";
@@ -91,6 +92,10 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   const { error } = classId ? await admin.from("classes").update(row).eq("id", classId) : await admin.from("classes").insert(row);
   if (error) return { message: error.code === "23505" ? "同じ年度・学年・クラス名のクラスがあります" : "保存できませんでした" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.save", targetType: "school", targetId: schoolId, detail: row });
+  // その年度の最初のクラスを作ったら、全員共通の登録コードも発行する
+  if (!classId && (await ensureSchoolCode(schoolId, row.fiscal_year, staff.user_id))) {
+    await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "code.issue", targetType: "school", targetId: schoolId, detail: { year: row.fiscal_year } });
+  }
   revalidatePath(`/admin/schools/${schoolId}`);
   return { ok: true, message: "保存しました" };
 }

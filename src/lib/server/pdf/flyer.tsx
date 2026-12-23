@@ -10,18 +10,22 @@ const BRAND = "#b8501c";
 const CAP = "#f0c58a";
 
 const s = StyleSheet.create({
-  page: { ...base.page, padding: 0, fontSize: 10.5 },
-  band: { backgroundColor: BRAND, color: "#ffffff", paddingHorizontal: 36, paddingTop: 22, paddingBottom: 16 },
+  // 下の連絡先と本文が重ならないよう、下の余白はページで取る（入りきらないときは2枚目に送る）
+  page: { ...base.page, padding: 0, paddingBottom: 88, fontSize: 10.5 },
+  band: { backgroundColor: BRAND, color: "#ffffff", paddingHorizontal: 36, paddingTop: 18, paddingBottom: 12 },
   bandSchool: { fontSize: 12, marginBottom: 4 },
   bandTitle: { fontSize: 24, fontWeight: "bold", lineHeight: 1.25 },
   bandLead: { fontSize: 13, marginTop: 4 },
-  body: { paddingHorizontal: 36, paddingTop: 14, paddingBottom: 84 },
+  body: { paddingHorizontal: 36, paddingTop: 11 },
   top: { flexDirection: "row", gap: 16, marginBottom: 4 },
   qrBox: { width: 136, alignItems: "center", borderWidth: 1.5, borderColor: INK, borderRadius: 6, padding: 8 },
   qrCaption: { fontSize: 8.5, textAlign: "center", marginTop: 4, fontWeight: "bold" },
-  h: { fontSize: 12, fontWeight: "bold", marginTop: 9, marginBottom: 4, paddingBottom: 2, borderBottomWidth: 1, borderColor: INK },
+  codeBox: { marginTop: 8, borderWidth: 1.5, borderColor: BRAND, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  codeLabel: { fontSize: 10, fontWeight: "bold" },
+  codeValue: { fontSize: 26, fontWeight: "bold", letterSpacing: 2.5, lineHeight: 1.3, marginBottom: 3 },
+  h: { fontSize: 12, fontWeight: "bold", marginTop: 7, marginBottom: 3, paddingBottom: 2, borderBottomWidth: 1, borderColor: INK },
   row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#a89c90", paddingVertical: 4 },
-  deadline: { marginTop: 10, backgroundColor: CAP, borderRadius: 6, padding: 10, flexDirection: "row", alignItems: "center", gap: 12 },
+  deadline: { marginTop: 8, backgroundColor: CAP, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 12 },
   deadlineLabel: { fontSize: 11, fontWeight: "bold" },
   deadlineValue: { fontSize: 17, fontWeight: "bold" },
   step: { flexDirection: "row", gap: 8, marginBottom: 3 },
@@ -29,8 +33,8 @@ const s = StyleSheet.create({
   footer: { position: "absolute", left: 36, right: 36, bottom: 24, borderTopWidth: 1.5, borderColor: INK, paddingTop: 8, fontSize: 9.5 },
 });
 
-/** 行事の案内チラシ（A4・1枚） */
-export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string; phoneOrders: boolean }) {
+/** 行事の案内チラシ（A4・1枚）。登録コードを載せると、全員に同じチラシを配るだけで登録まで進める */
+export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; qr: string; phoneOrders: boolean; withCode: boolean }) {
   const hasSecond = d.products.some((p) => p.secondPrice !== null);
   const hasLate = d.lateUntil !== null && d.products.some((p) => p.latePrice !== null);
   const b = d.business;
@@ -48,6 +52,13 @@ export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string
             <View style={{ flex: 1 }}>
               <Text style={[s.h, { marginTop: 0 }]}>収録内容</Text>
               <Text>{d.contents?.trim() || `${d.eventName}の様子を収録しています。`}</Text>
+              {withCode && d.code ? (
+                <View style={s.codeBox} wrap={false}>
+                  <Text style={s.codeLabel}>登録コード（{d.schoolName} {d.fiscalYear}年度・皆さん共通）</Text>
+                  <Text style={s.codeValue}>{d.code}</Text>
+                  <Text style={base.small}>QR コードから開くと入力済みになります。お子さまの映像を扱うため、ご家族以外の方に教えないでください。</Text>
+                </View>
+              ) : null}
             </View>
             <View style={s.qrBox}>
               {/* eslint-disable-next-line jsx-a11y/alt-text */}
@@ -91,7 +102,7 @@ export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string
           {[
             "上の QR コードを読み取るか、下のアドレスを開きます",
             "はじめての方は、メールアドレスで会員登録をします",
-            "お配りした登録コード（カード）を入力して、お子さまを登録します",
+            withCode && d.code ? "上の登録コードを入力し、お子さまのクラスとお名前を登録します（年度に1回だけ）" : "お配りした登録コードを入力して、お子さまを登録します（年度に1回だけ）",
             "商品と枚数を選んで、お支払いをします",
           ].map((t, i) => (
             <View key={t} style={s.step}>
@@ -105,7 +116,7 @@ export function FlyerDocument({ d, qr, phoneOrders }: { d: FlyerData; qr: string
           <Text>{d.paymentMethods.join("・")}</Text>
           <Text style={[base.small, { marginTop: 2 }]}>ご注文の取り消しは、締切までマイページからできます。くわしくは注文サイトの「キャンセル・交換について」をご覧ください。</Text>
           {phoneOrders && b.phone ? (
-            <Text style={{ marginTop: 6 }}>スマートフォンをお持ちでない方は、お電話でもご注文いただけます（{b.phone}）。</Text>
+            <Text style={{ marginTop: 3 }}>スマートフォンをお持ちでない方は、お電話でもご注文いただけます（{b.phone}）。</Text>
           ) : null}
         </View>
 

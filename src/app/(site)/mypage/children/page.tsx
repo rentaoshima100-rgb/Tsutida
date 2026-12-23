@@ -62,12 +62,13 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
       <section className="space-y-4 rounded-2xl border-2 border-ink p-5">
         <h2 className="text-lg font-bold">登録コードを入力する</h2>
         <p className="text-[0.95rem] leading-7 text-muted-foreground">
-          兄弟姉妹は、お子さまごとのコードを入力してください。毎年4月に、新年度のコードが学校・園から配られます。
+          コードを入力したあと、お子さまのクラスとお名前を登録します。同じ学校・園のきょうだいは、同じコードで1人ずつ登録してください。コードは毎年4月に新しくなります。
         </p>
         <CodeForm
           childOptions={children.map((c) => ({
             id: c.childId,
             label: `${c.fullName}さん`,
+            years: c.years.map((y) => y.fiscalYear),
           }))}
         />
       </section>

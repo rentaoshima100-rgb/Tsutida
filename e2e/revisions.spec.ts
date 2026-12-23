@@ -61,7 +61,9 @@ test("⑤ 登録コードの画面は、学校を選ぶとすぐ切り替わり�
   await page.getByRole("link", { name: /登録コードの画面に戻る/ }).click();
   await expect(page.locator('select[name="school"]')).toHaveValue(/.+/);
   await expect(page.locator('select[name="school"] option:checked')).toHaveText(dance);
-  await expect(page.getByText("クラスの人数 12人")).toBeVisible();
+  // クラスを作ると、その年度の共通コードが自動で発行されている（⑧）
+  await expect(page.getByText("クラスの人数の合計 12人")).toBeVisible();
+  await expect(page.locator("p.font-mono")).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
 });
 
 test("⑦ 売上を種別ごとに見られる", async () => {

@@ -2,17 +2,15 @@ import "server-only";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { base } from "./base";
 
-// 登録コードのカード（A03）：A4 に 2列×5段（1枚 91×55mm）。お子さまの名前は印字しない（13章）
+// 登録コードのカード（A03）：A4 に 2列×5段（1枚 91×55mm）。全員共通のコードなので、10枚とも同じ内容。
+// 必要な枚数だけ印刷して、切って配る
 
 export type CardData = {
-  serialNo: number;
   code: string; // 4文字ずつハイフンで区切った形
   qr: string; // data URL
   schoolName: string;
-  classLabel: string;
   fiscalYear: number;
   siteUrl: string;
-  purpose: string;
 };
 
 const MM = 72 / 25.4;
@@ -31,40 +29,35 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between" },
   title: { fontSize: 7, color: "#6b625b" },
   heading: { fontSize: 11, fontWeight: "bold" },
-  meta: { fontSize: 8 },
-  code: { fontSize: 15, fontWeight: "bold", letterSpacing: 1.5, textAlign: "center", backgroundColor: "#f7f4ef", paddingVertical: 2 },
+  meta: { fontSize: 8.5 },
+  code: { fontSize: 22, fontWeight: "bold", letterSpacing: 2, textAlign: "center", backgroundColor: "#f7f4ef", paddingVertical: 1 },
   how: { fontSize: 6.3, color: "#6b625b", lineHeight: 1.35 },
-  qr: { width: 24 * MM, height: 24 * MM },
+  qr: { width: 22 * MM, height: 22 * MM },
 });
 
-export function CodeCardsDocument({ cards }: { cards: CardData[] }) {
-  const pages: CardData[][] = [];
-  for (let i = 0; i < cards.length; i += 10) pages.push(cards.slice(i, i + 10));
+export function CodeCardsDocument({ card }: { card: CardData }) {
   return (
     <Document title="登録コードのカード" author="ツチダ映像">
-      {pages.map((group, pi) => (
-        <Page key={pi} size="A4" style={s.page}>
-          {group.map((c) => (
-            <View key={c.serialNo} style={s.card} wrap={false}>
-              <View style={s.row}>
-                <View style={{ flex: 1, paddingRight: 4 }}>
-                  <Text style={s.title}>ツチダ映像 DVD・Blu-ray ネット注文</Text>
-                  <Text style={s.heading}>登録コード{c.purpose === "spare" ? "（予備）" : ""}</Text>
-                  <Text style={s.meta}>{c.schoolName}</Text>
-                  <Text style={s.meta}>{c.classLabel}</Text>
-                  <Text style={s.meta}>{c.fiscalYear}年度　No.{String(c.serialNo).padStart(6, "0")}</Text>
-                </View>
-                {/* eslint-disable-next-line jsx-a11y/alt-text */}
-                <Image src={c.qr} style={s.qr} />
+      <Page size="A4" style={s.page}>
+        {Array.from({ length: 10 }, (_, i) => (
+          <View key={i} style={s.card} wrap={false}>
+            <View style={s.row}>
+              <View style={{ flex: 1, paddingRight: 4 }}>
+                <Text style={s.title}>ツチダ映像 DVD・Blu-ray ネット注文</Text>
+                <Text style={s.heading}>登録コード</Text>
+                <Text style={s.meta}>{card.schoolName}</Text>
+                <Text style={s.meta}>{card.fiscalYear}年度</Text>
               </View>
-              <Text style={s.code}>{c.code}</Text>
-              <Text style={s.how}>
-                QRコードを読み取るか、{c.siteUrl} を開き、会員登録のあと「お子さまの登録」でこのコードとお子さまのお名前・ふりがなを入力してください。ご家族も同じコードで登録できます。
-              </Text>
+              {/* eslint-disable-next-line jsx-a11y/alt-text */}
+              <Image src={card.qr} style={s.qr} />
             </View>
-          ))}
-        </Page>
-      ))}
+            <Text style={s.code}>{card.code}</Text>
+            <Text style={s.how}>
+              QRコードを読み取るか、{card.siteUrl} を開き、会員登録のあと「お子さまの登録」でこのコードを入力してください。ご家族もごきょうだいも、同じコードで登録できます。ほかの方には教えないでください。
+            </Text>
+          </View>
+        ))}
+      </Page>
     </Document>
   );
 }

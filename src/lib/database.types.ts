@@ -271,14 +271,14 @@ isOneToOne: false
                   ]
                 },"member_children": {
                   Row: {
-                    "child_id": string,"fiscal_year": number,"id": string,"linked_at": string,"member_id": string,"registration_code_id": string | null,"revoked_at": string | null,"revoked_by": string | null
+                    "child_id": string,"fiscal_year": number,"id": string,"linked_at": string,"member_id": string,"registration_code_id": string | null,"revoked_at": string | null,"revoked_by": string | null,"school_code_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "child_id": string,"fiscal_year": number,"id"?: string,"linked_at"?: string,"member_id": string,"registration_code_id"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null
+                    "child_id": string,"fiscal_year": number,"id"?: string,"linked_at"?: string,"member_id": string,"registration_code_id"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null,"school_code_id"?: string | null
                   }
                   Update: {
-                    "child_id"?: string,"fiscal_year"?: number,"id"?: string,"linked_at"?: string,"member_id"?: string,"registration_code_id"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null
+                    "child_id"?: string,"fiscal_year"?: number,"id"?: string,"linked_at"?: string,"member_id"?: string,"registration_code_id"?: string | null,"revoked_at"?: string | null,"revoked_by"?: string | null,"school_code_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -298,6 +298,12 @@ isOneToOne: false
       columns: ["registration_code_id"]
 isOneToOne: false
       referencedRelation: "registration_codes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "member_children_school_code_id_fkey"
+      columns: ["school_code_id"]
+isOneToOne: false
+      referencedRelation: "school_codes"
       referencedColumns: ["id"]
     }
                   ]
@@ -474,6 +480,26 @@ isOneToOne: false
       columns: ["replaced_by"]
 isOneToOne: false
       referencedRelation: "registration_codes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"school_codes": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"fiscal_year": number,"id": string,"issued_at": string,"revoked_at": string | null,"school_id": string,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"fiscal_year": number,"id"?: string,"issued_at"?: string,"revoked_at"?: string | null,"school_id": string,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"fiscal_year"?: number,"id"?: string,"issued_at"?: string,"revoked_at"?: string | null,"school_id"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "school_codes_school_id_fkey"
+      columns: ["school_id"]
+isOneToOne: false
+      referencedRelation: "schools"
       referencedColumns: ["id"]
     }
                   ]
@@ -654,6 +680,18 @@ isOneToOne: false
                            },
 "mark_order_pending":
 { Args: { "p_details": Json,"p_order_id": string,"p_payment_intent_id": string }; Returns: boolean
+                           },
+"check_school_code":
+{ Args: { "p_code": string,"p_ip_hash": string,"p_max_failures"?: number,"p_member_id": string,"p_window"?: string }; Returns: Json
+                           },
+"correct_child":
+{ Args: { "p_child_id": string,"p_class_id": string,"p_fiscal_year": number,"p_full_name": string,"p_full_name_kana": string }; Returns: number
+                           },
+"register_school_code":
+{ Args: { "p_class_id": string,"p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
+                           },
+"replace_school_code":
+{ Args: { "p_fiscal_year": number,"p_new_code": string,"p_school_id": string,"p_staff_id": string }; Returns: string
                            },
 "register_code":
 { Args: { "p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
