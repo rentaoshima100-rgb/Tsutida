@@ -25,12 +25,18 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
       {event ? (
         <>
           <Panel title="印刷・書き出し">
-            <div className="flex flex-wrap gap-2">
-              <Button asChild variant="outline"><a href={`${base}?doc=list`} target="_blank" rel="noopener">仕分けリスト（PDF）</a></Button>
-              <Button asChild variant="outline"><a href={`${base}?doc=csv`}>仕分けリスト（CSV）</a></Button>
-              <Button asChild variant="outline"><a href={`${base}?doc=labels`} target="_blank" rel="noopener">お届けラベル（PDF）</a></Button>
-              <Button asChild variant="outline"><a href={`${base}?doc=delivery`} target="_blank" rel="noopener">納品書（PDF）</a></Button>
-            </div>
+            {classes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                この行事には、学校・園で受け取る注文（受付済み・制作中）がまだないため、出せる書類がありません。注文が入ると、ここに仕分けリスト・お届けラベル・納品書のボタンが出ます。
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline"><a href={`${base}?doc=list`} target="_blank" rel="noopener">仕分けリスト（PDF）</a></Button>
+                <Button asChild variant="outline"><a href={`${base}?doc=csv`}>仕分けリスト（CSV）</a></Button>
+                <Button asChild variant="outline"><a href={`${base}?doc=labels`} target="_blank" rel="noopener">お届けラベル（PDF）</a></Button>
+                <Button asChild variant="outline"><a href={`${base}?doc=delivery`} target="_blank" rel="noopener">納品書（PDF）</a></Button>
+              </div>
+            )}
           </Panel>
           <Panel title="クラスごとの人数と、納品済みへの変更">
             {classes.length === 0 ? <p className="text-sm text-muted-foreground">受付済み・制作中の、学校・園で受け取る分はありません。</p> : (

@@ -5,9 +5,9 @@ import { deliveryText, type FlyerData } from "@/lib/server/flyers";
 import { formatYen } from "@/lib/domain/pricing";
 import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
 
-const INK = "#1d2a44";
-const BRAND = "#23417a";
-const CAP = "#f3c33c";
+const INK = "#2b2724";
+const BRAND = "#b8501c";
+const CAP = "#f0c58a";
 
 const s = StyleSheet.create({
   page: { ...base.page, padding: 0, fontSize: 10.5 },
@@ -20,7 +20,7 @@ const s = StyleSheet.create({
   qrBox: { width: 136, alignItems: "center", borderWidth: 1.5, borderColor: INK, borderRadius: 6, padding: 8 },
   qrCaption: { fontSize: 8.5, textAlign: "center", marginTop: 4, fontWeight: "bold" },
   h: { fontSize: 12, fontWeight: "bold", marginTop: 9, marginBottom: 4, paddingBottom: 2, borderBottomWidth: 1, borderColor: INK },
-  row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#9aa3b2", paddingVertical: 4 },
+  row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#a89c90", paddingVertical: 4 },
   deadline: { marginTop: 10, backgroundColor: CAP, borderRadius: 6, padding: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   deadlineLabel: { fontSize: 11, fontWeight: "bold" },
   deadlineValue: { fontSize: 17, fontWeight: "bold" },

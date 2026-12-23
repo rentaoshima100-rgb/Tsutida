@@ -4,7 +4,7 @@ import { base } from "./base";
 
 // 領収書（M07）：支払い済みの注文だけ。適格請求書にするかは未決（17章）
 const s = StyleSheet.create({
-  box: { borderWidth: 1, borderColor: "#1d2a44", padding: 16, marginTop: 16 },
+  box: { borderWidth: 1, borderColor: "#2b2724", padding: 16, marginTop: 16 },
   amount: { fontSize: 22, fontWeight: "bold", textAlign: "center", marginVertical: 12 },
 });
 

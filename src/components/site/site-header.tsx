@@ -8,10 +8,10 @@ export async function SiteHeader() {
       {/* スマホ幅（〜393px）でもサイト名とボタンが折り返さないよう、狭いときは余白と文字を少し詰める */}
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-3 py-3 min-[400px]:gap-3 min-[400px]:px-4">
         <Link href={member ? "/events" : "/"} className="flex min-w-0 flex-col leading-tight">
-          <span className="text-[0.8rem] font-bold tracking-wide text-muted-foreground">ツチダ映像</span>
-          {/* いちばん狭い画面（320px）で折り返すときも、語の途中で切れないようにする */}
-          <span className="text-[0.9rem] font-bold text-ink min-[400px]:text-base">
-            <span className="inline-block">DVD・Blu-ray</span> <span className="inline-block">ネット注文</span>
+          <span className="text-[0.7rem] font-bold tracking-wide text-muted-foreground">ツチダ映像</span>
+          {/* サイト名はデザインの指定どおり、丸ゴシックのテラコッタ色。狭い画面（320px）でも1行に収める */}
+          <span className="whitespace-nowrap font-display text-[0.95rem] font-bold tracking-[0.08em] text-brand min-[400px]:text-[1.05rem]">
+            スクールムービーストア
           </span>
         </Link>
         {member ? (

@@ -25,11 +25,13 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
       {event ? (
         <>
           <Panel title={`発送する注文　${rows.length} 件`}>
-            <div className="mb-3 flex flex-wrap gap-2">
-              <Button asChild variant="outline"><a href={`${base}?doc=labels`} target="_blank" rel="noopener">宛名ラベル（PDF）</a></Button>
-              <Button asChild variant="outline"><a href={`${base}?doc=csv`}>宛名CSV（Excel向け）</a></Button>
-              <Button asChild variant="outline"><a href={`${base}?doc=csv&enc=sjis`}>宛名CSV（Shift_JIS）</a></Button>
-            </div>
+            {rows.length > 0 ? (
+              <div className="mb-3 flex flex-wrap gap-2">
+                <Button asChild variant="outline"><a href={`${base}?doc=labels`} target="_blank" rel="noopener">宛名ラベル（PDF）</a></Button>
+                <Button asChild variant="outline"><a href={`${base}?doc=csv`}>宛名CSV（Excel向け）</a></Button>
+                <Button asChild variant="outline"><a href={`${base}?doc=csv&enc=sjis`}>宛名CSV（Shift_JIS）</a></Button>
+              </div>
+            ) : null}
             {rows.length > 0 ? (
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">注文番号</th><th>お届け先</th><th>住所</th><th>内容</th></tr></thead>
@@ -44,7 +46,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                   ))}
                 </tbody>
               </table>
-            ) : <p className="text-sm text-muted-foreground">「制作中」の郵送の注文はありません。</p>}
+            ) : <p className="text-sm text-muted-foreground">この行事には、「制作中」の郵送の注文がまだないため、出せる宛名がありません。「集計・制作」で注文を「制作中」にすると、ここに宛名ラベルと宛名CSVのボタンが出ます。</p>}
           </Panel>
           <Panel title="追跡番号の取り込み">
             <ActionForm action={importTrackingCsv.bind(null, event.id)} className="space-y-2 text-sm">

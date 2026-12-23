@@ -1,6 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import { Noto_Sans_JP, Zen_Maru_Gothic } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
+
+// デザインの指定のフォント。本文は Noto Sans JP、見出しとサイト名は Zen Maru Gothic
+const noto = Noto_Sans_JP({ weight: ["400", "500", "700"], subsets: ["latin"], variable: "--font-noto", display: "swap", preload: false });
+const zenMaru = Zen_Maru_Gothic({ weight: ["500", "700"], subsets: ["latin"], variable: "--font-zen-maru", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: {
@@ -14,12 +19,12 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#23417a",
+  themeColor: "#b8501c",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ja" className="h-full antialiased">
+    <html lang="ja" className={`${noto.variable} ${zenMaru.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         {children}
         <Toaster position="top-center" richColors />

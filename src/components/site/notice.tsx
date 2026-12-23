@@ -4,10 +4,10 @@ import { cn } from "@/lib/utils";
 // お知らせの枠。色だけに頼らず、アイコンと見出しの文字でも種類がわかるようにする
 
 const STYLES = {
-  info: { icon: Info, className: "border-[#b9c7e0] bg-[#eef3fb]", label: "ご案内" },
-  success: { icon: CircleCheck, className: "border-[#a8d0b8] bg-ok-soft", label: "完了" },
-  warning: { icon: TriangleAlert, className: "border-[#ecd18f] bg-warn-soft", label: "ご注意" },
-  error: { icon: CircleAlert, className: "border-[#f1b3ac] bg-danger-soft", label: "エラー" },
+  info: { icon: Info, className: "border-[#f0dcc0] bg-warn-soft", label: "ご案内" },
+  success: { icon: CircleCheck, className: "border-[#cfe3d6] bg-ok-soft", label: "完了" },
+  warning: { icon: TriangleAlert, className: "border-[#e9d9bf] bg-[#fbf3e1]", label: "ご注意" },
+  error: { icon: CircleAlert, className: "border-[#efc7c2] bg-danger-soft", label: "エラー" },
 } as const;
 
 export function Notice({

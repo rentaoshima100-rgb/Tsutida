@@ -111,7 +111,7 @@ export function OrderForm(props: OrderFormProps) {
         {props.deliveryOptions.length > 1 ? (
           <div className="grid gap-2 sm:grid-cols-2">
             {props.deliveryOptions.map((d) => (
-              <label key={d} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#eef3fb]">
+              <label key={d} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#fdf6f1]">
                 <input type="radio" name="delivery" checked={delivery === d} onChange={() => setDelivery(d)} className="mt-1 size-5 accent-[var(--brand)]" />
                 <span>
                   <span className="block font-bold">{d === "school" ? "学校・園で受け取る" : "自宅へ郵送"}</span>
@@ -150,7 +150,7 @@ export function OrderForm(props: OrderFormProps) {
         {e.paymentMethod ? <p className="text-sm font-bold text-danger">{e.paymentMethod}</p> : null}
         <div className="space-y-2">
           {props.paymentMethods.map((m) => (
-            <label key={m.method} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#eef3fb] has-disabled:opacity-60">
+            <label key={m.method} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#fdf6f1] has-disabled:opacity-60">
               <input type="radio" name="method" checked={method === m.method} disabled={Boolean(m.disabledReason)} onChange={() => setMethod(m.method)} className="mt-1 size-5 accent-[var(--brand)]" />
               <span>
                 <span className="block font-bold">{m.label}</span>

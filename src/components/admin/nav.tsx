@@ -58,7 +58,7 @@ export function AdminNav() {
     <nav aria-label="管理メニュー" className="space-y-4 text-sm">
       {GROUPS.map((g, gi) => (
         <div key={gi} className="space-y-1">
-          {g.label ? <p className="px-3 text-xs font-bold text-muted-foreground">{g.label}</p> : null}
+          {g.label ? <p className="px-3 pt-1 text-[0.7rem] font-bold tracking-wider text-[#a89c90]">{g.label}</p> : null}
           {g.items.map((item) => {
             const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
@@ -69,10 +69,10 @@ export function AdminNav() {
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium",
-                  active ? "bg-brand text-white" : "text-ink hover:bg-sidebar-accent",
+                  active ? "bg-brand font-bold text-white" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-white",
                 )}
               >
-                <Icon className="size-4" />
+                <Icon className="size-4 shrink-0 opacity-80" />
                 {item.label}
               </Link>
             );

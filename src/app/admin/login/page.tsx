@@ -12,7 +12,7 @@ export default async function AdminLoginPage(props: PageProps<"/admin/login">) {
     <main className="flex min-h-screen items-center justify-center bg-surface px-4">
       <div className="w-full max-w-sm space-y-6 rounded-2xl border bg-white p-6 shadow-sm">
         <div>
-          <p className="text-xs font-bold text-muted-foreground">ツチダ映像 注文サイト</p>
+          <p className="font-display text-[0.95rem] font-bold tracking-[0.08em] text-brand">スクールムービーストア</p>
           <h1 className="text-xl font-bold">管理画面</h1>
         </div>
         {sp.reset === "1" ? <Notice tone="success">パスワードを決めました。続けてログインしてください。</Notice> : null}

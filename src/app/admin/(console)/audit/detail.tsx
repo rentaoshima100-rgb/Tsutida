@@ -1,0 +1,224 @@
+import { DELIVERY_METHOD_LABEL, EVENT_STATUS_LABEL, MEDIA_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, SCHOOL_KIND_LABEL } from "@/lib/domain/status";
+import { formatJstCompact } from "@/lib/domain/time";
+
+// 操作の記録の「くわしく」を、項目名と値を日本語にして出す（データの形のままでは読めないため）
+
+/** ID から名前を引くための表（クラス・行事・学校・園・商品・会員） */
+export type NameMap = Map<string, string>;
+
+const KEY_LABEL: Record<string, string> = {
+  // 行事
+  school_id: "学校・園",
+  fiscal_year: "年度",
+  name: "名前",
+  held_on: "開催日",
+  sale_starts_at: "販売開始",
+  deadline_at: "締切",
+  delivery_method: "受け取り方法",
+  shipping_fee: "送料",
+  delivery_note: "お届け予定",
+  late_enabled: "締切後の注文",
+  late_until: "締切後の受付期限",
+  late_delivery_note: "締切後の注文のお届け予定",
+  contents: "収録内容",
+  status: "状態",
+  jacket: "ジャケット画像",
+  copied_from: "コピー元の行事",
+  targets: "対象のクラス",
+  from: "変更前",
+  to: "変更後",
+  notify: "お知らせの送信",
+  queued: "送信の予約（通）",
+  // 商品
+  event_id: "行事",
+  kind: "種類",
+  media: "メディア",
+  price: "価格",
+  second_price: "2枚目以降の価格",
+  late_price: "締切後の価格",
+  sort_order: "並び順",
+  // 学校・園、クラス
+  address: "住所",
+  memo: "メモ",
+  grade_label: "学年",
+  grade_order: "学年の並び順",
+  capacity: "人数",
+  to_year: "コピー先の年度",
+  year: "年度",
+  count: "件数",
+  classes: "クラス",
+  class_id: "クラス",
+  // 登録コード
+  purpose: "コードの種類",
+  new_code_id: "新しいコード",
+  code: "登録コード",
+  serial_no: "通し番号",
+  child_id: "お子さま",
+  member_id: "会員",
+  // 注文
+  total: "合計",
+  method: "方法",
+  window: "受付の区分",
+  reason: "理由",
+  payment_status: "支払いの状態",
+  items: "明細",
+  line_no: "明細の番号",
+  amount: "金額",
+  before_total: "取り消す前の合計",
+  after_total: "取り消したあとの合計",
+  refund: "返金額",
+  refund_id: "返金の番号",
+  manual: "手作業での対応",
+  was: "変更前の状態",
+  item_id: "明細",
+  note: "メモ",
+  shipped_on: "交換品の発送日",
+  tracking_no: "追跡番号",
+  late: "締切後の注文",
+  shipped: "発送済みにした件数",
+  skipped: "取り込めなかった行",
+  // メール
+  before: "変更前",
+  after: "変更後",
+  subject: "件名",
+  body: "本文",
+  recipients: "宛先（人）",
+  email_status: "メールの状態",
+  // 管理者
+  email: "メールアドレス",
+  role: "役割",
+  active: "使用",
+  // 設定
+  value: "値",
+  default_shipping_fee: "送料の初期値",
+  payment_methods: "使える支払い方法",
+  max_accounts_per_child: "1人のお子さまにつなげるアカウント数",
+  new_year_mail_date: "新年度の入力のお願いメールの日",
+  business_info: "事業者情報",
+  contact_inbox: "お問い合わせの受信アドレス",
+  maintainer_email: "保守担当への知らせの宛先",
+  mail_sender: "メールの差出人",
+  from_name: "差出人名",
+  from_address: "送信元アドレス",
+  reply_to: "返信先",
+  snapsnap_url: "スナップスナップの写真ページ",
+  delivery_note_default: "お届け予定の初期値",
+  late_delivery_note_default: "締切後の注文のお届け予定の初期値",
+  consent_wording: "お知らせの同意欄",
+  version: "版",
+  label: "文言",
+  receipt: "領収書",
+  proviso: "但し書き",
+  playback_note: "再生機器の注意",
+  page_top: "トップページ",
+  lead: "説明",
+  why_login: "在籍のご家庭に限る理由",
+  notice: "お知らせ",
+  page_guide: "ご利用の流れ",
+  page_products: "商品と価格",
+  page_faq: "よくある質問",
+  legal_tokushoho: "特定商取引法に基づく表記",
+  legal_terms: "利用規約",
+  legal_privacy: "プライバシーポリシー",
+  legal_cancel: "キャンセル・交換について",
+  representative: "運営統括責任者",
+  postal_code: "郵便番号",
+  phone: "電話番号",
+  business_hours: "受付時間",
+  website: "ホームページ",
+  card: "クレジットカード",
+  paypay: "PayPay",
+  konbini: "コンビニ払い",
+  bank_transfer: "銀行振込",
+  full_name: "お名前",
+  full_name_kana: "ふりがな",
+};
+
+/** 値の言い換え（項目ごと） */
+const VALUE_LABEL: Record<string, Record<string, string>> = {
+  media: MEDIA_LABEL,
+  kind: { disc: "ディスク", data: "データ", ...SCHOOL_KIND_LABEL },
+  delivery_method: DELIVERY_METHOD_LABEL,
+  method: { ...PAYMENT_METHOD_LABEL, stripe: "決済会社を通して返金", manual: "手作業で返金" },
+  payment_status: PAYMENT_STATUS_LABEL,
+  status: { ...EVENT_STATUS_LABEL, active: "使用中", unused: "未使用", used: "使用中", revoked: "無効" },
+  purpose: { normal: "通常", spare: "予備（転入・紛失用）", review: "審査用" },
+  window: { open: "締切までの注文", late: "締切後の注文" },
+  role: { admin: "管理者", maintainer: "保守" },
+  email_status: { ok: "届く", bounced: "届かない", complained: "迷惑メールの申告あり" },
+};
+
+const MONEY_KEYS = new Set(["price", "second_price", "late_price", "shipping_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
+const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** 記録の中に出てくる ID を集める（名前を引くため） */
+export function collectIds(value: unknown, out: Set<string> = new Set()): Set<string> {
+  if (typeof value === "string") {
+    if (UUID.test(value)) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const v of value) collectIds(v, out);
+  } else if (value && typeof value === "object") {
+    for (const v of Object.values(value)) collectIds(v, out);
+  }
+  return out;
+}
+
+function scalar(key: string, value: string | number | boolean, names: NameMap): string {
+  if (typeof value === "boolean") {
+    if (key === "late_enabled") return value ? "受け付ける" : "受け付けない";
+    if (key === "active") return value ? "使用中" : "停止";
+    if (key === "notify") return value ? "送る" : "送らない";
+    if (key === "late") return value ? "はい（追加制作）" : "いいえ（通常の注文）";
+    return value ? "はい" : "いいえ";
+  }
+  if (typeof value === "number") return MONEY_KEYS.has(key) ? `${value.toLocaleString("ja-JP")}円` : String(value);
+  if (value === "") return "（空）";
+  const mapped = VALUE_LABEL[key]?.[value];
+  if (mapped) return mapped;
+  if (UUID.test(value)) return names.get(value) ?? "（名前を表示できません）";
+  if (ISO_DATETIME.test(value)) return formatJstCompact(value);
+  return value;
+}
+
+function Value({ k, value, names }: { k: string; value: unknown; names: NameMap }) {
+  if (value === null || value === undefined) return <span className="text-muted-foreground">なし</span>;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return <span className="text-muted-foreground">指定なし</span>;
+    if (value.every((v) => v === null || typeof v !== "object")) {
+      return <>{value.map((v) => (v === null ? "なし" : scalar(k, v as string | number | boolean, names))).join("、")}</>;
+    }
+    return (
+      <ol className="list-decimal space-y-1 pl-4">
+        {value.map((v, i) => (
+          <li key={i}><Fields detail={v as Record<string, unknown>} names={names} /></li>
+        ))}
+      </ol>
+    );
+  }
+  if (typeof value === "object") return <Fields detail={value as Record<string, unknown>} names={names} />;
+  const text = scalar(k, value as string | number | boolean, names);
+  return <span className="whitespace-pre-wrap break-words">{text.length > 300 ? `${text.slice(0, 300)}…（長いため省略）` : text}</span>;
+}
+
+function Fields({ detail, names }: { detail: Record<string, unknown>; names: NameMap }) {
+  const entries = Object.entries(detail).filter(([k]) => !HIDDEN_KEYS.has(k));
+  if (entries.length === 0) return <span className="text-muted-foreground">記録する内容はありません</span>;
+  return (
+    <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[minmax(5rem,11rem)_minmax(0,1fr)]">
+      {entries.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="mt-1 text-muted-foreground sm:mt-0">{KEY_LABEL[k] ?? k}</dt>
+          <dd className="min-w-0"><Value k={k} value={v} names={names} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** 操作の記録の内容（1件ぶん） */
+export function AuditDetail({ detail, names }: { detail: unknown; names: NameMap }) {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return <span className="text-muted-foreground">記録する内容はありません</span>;
+  return <Fields detail={detail as Record<string, unknown>} names={names} />;
+}

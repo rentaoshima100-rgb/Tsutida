@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CodeCardSample } from "@/components/site/code-card";
+import { CouponBanner } from "@/components/site/coupon-banner";
 import { Notice } from "@/components/site/notice";
 import { getMember } from "@/lib/server/auth";
 import { fillText, getPublicSettings, textVariables } from "@/lib/server/settings";
@@ -32,10 +33,12 @@ export default async function TopPage(props: PageProps<"/">) {
       ) : null}
       <section className="grid items-center gap-10 pt-2 sm:grid-cols-[1.1fr_1fr]">
         <div className="space-y-5">
-          <h1 className="text-[1.75rem] font-bold leading-snug sm:text-[2rem]">
-            行事のDVD・Blu-rayを、
+          <h1 className="text-[1.6rem] font-bold leading-snug min-[400px]:text-[1.75rem]">
+            {/* 語の途中（Blu-ray など）で折り返さないよう、まとまりごとに区切る */}
+            <span className="inline-block">行事のDVD・Blu-rayを、</span>
             <br />
-            スマートフォンから注文できます
+            <span className="inline-block">スマートフォンから</span>
+            <span className="inline-block">注文できます</span>
           </h1>
           <p className="text-[1.05rem] leading-8">{fillText(s.page_top.lead, vars)}</p>
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -49,6 +52,8 @@ export default async function TopPage(props: PageProps<"/">) {
         </div>
         <CodeCardSample />
       </section>
+
+      <CouponBanner className="mx-auto max-w-3xl" />
 
       {s.page_top.notice ? <Notice tone="warning">{fillText(s.page_top.notice, vars)}</Notice> : null}
 

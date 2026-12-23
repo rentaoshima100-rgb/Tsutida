@@ -5,11 +5,11 @@ import type { ShippingRow, SortingClass } from "@/lib/server/fulfillment";
 
 const MM = 72 / 25.4;
 const s = StyleSheet.create({
-  table: { borderTopWidth: 0.5, borderColor: "#9aa3b2" },
-  row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#9aa3b2", paddingVertical: 3 },
-  th: { fontWeight: "bold", backgroundColor: "#f4f6fa" },
+  table: { borderTopWidth: 0.5, borderColor: "#a89c90" },
+  row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#a89c90", paddingVertical: 3 },
+  th: { fontWeight: "bold", backgroundColor: "#f7f4ef" },
   cell: { paddingHorizontal: 3 },
-  check: { width: 9, height: 9, borderWidth: 0.7, borderColor: "#1d2a44", marginTop: 1 },
+  check: { width: 9, height: 9, borderWidth: 0.7, borderColor: "#2b2724", marginTop: 1 },
 });
 
 /** 仕分けリスト（クラス別・名前順。家族の別々の注文もまとめて1行） */

@@ -38,10 +38,10 @@ export function ensureFonts() {
 }
 
 export const base = StyleSheet.create({
-  page: { fontFamily: "NotoSansJP", fontSize: 10, color: "#1d2a44", padding: 36 },
+  page: { fontFamily: "NotoSansJP", fontSize: 10, color: "#2b2724", padding: 36 },
   h1: { fontSize: 16, fontWeight: "bold", marginBottom: 6 },
   h2: { fontSize: 12, fontWeight: "bold", marginTop: 10, marginBottom: 4 },
-  muted: { color: "#556070" },
+  muted: { color: "#6b625b" },
   small: { fontSize: 8 },
   bold: { fontWeight: "bold" },
 });

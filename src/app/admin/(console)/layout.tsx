@@ -8,11 +8,11 @@ export const metadata: Metadata = { title: { default: "管理画面", template: 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const staff = await requireStaff();
   return (
-    <div className="admin-console flex min-h-screen bg-surface print:block print:bg-white">
-      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 overflow-y-auto border-r bg-sidebar p-3 md:block print:hidden">
+    <div className="admin-console flex min-h-screen bg-[#f7f4ef] print:block print:bg-white">
+      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground md:block print:hidden">
         <div className="mb-4 px-3 py-2">
-          <p className="text-xs font-bold text-muted-foreground">ツチダ映像 注文サイト</p>
-          <p className="font-bold">管理画面</p>
+          <p className="whitespace-nowrap font-display text-[0.95rem] font-bold tracking-[0.08em] text-[#f4a46e]">スクールムービーストア</p>
+          <p className="mt-0.5 text-xs text-[#a89c90]">管理画面</p>
         </div>
         <AdminNav />
       </aside>
@@ -20,7 +20,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
         <header className="flex items-center justify-between gap-3 border-b bg-white px-4 py-2.5 text-sm md:px-5 print:hidden">
           <details className="md:hidden">
             <summary className="cursor-pointer whitespace-nowrap py-1.5 font-bold">メニュー</summary>
-            <div className="absolute z-20 mt-2 w-64 rounded-xl border bg-white p-3 shadow-lg">
+            <div className="absolute z-20 mt-2 w-64 rounded-xl bg-sidebar p-3 text-sidebar-foreground shadow-lg">
               <AdminNav />
             </div>
           </details>

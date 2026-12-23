@@ -247,7 +247,8 @@ export async function uploadJacket(eventId: string, _prev: FormState, fd: FormDa
   const staff = await requireStaff();
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { message: "画像を選んでください" };
-  if (file.size > 5 * 1024 * 1024) return { message: "画像は5MB以下にしてください" };
+  // 画面で軽くしてから送る。サーバーが受け取れる大きさ（4MB）より小さくしておく
+  if (file.size > 3 * 1024 * 1024) return { message: "画像が大きすぎます。3MB以下の画像を選んでください" };
   const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
   if (!ext) return { message: "JPEG・PNG・WebP の画像を選んでください" };
   const path = `${eventId}/${Date.now()}.${ext}`;

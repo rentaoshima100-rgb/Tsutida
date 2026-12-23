@@ -19,11 +19,14 @@
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-display);
+  --font-display: var(--font-display);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -63,21 +66,23 @@
 }
 
 :root {
-  /* ツチダ映像の注文サイトの色（Claude Design のデザインが届いたら、ここを差し替える） */
-  --ink: #1d2a44;          /* 本文の文字（紺） */
-  --brand: #23417a;        /* 主なボタン・リンク */
-  --brand-strong: #172f5c;
-  --cap: #f3c33c;          /* 通園帽の黄色。強調は1か所だけに使う */
-  --cap-soft: #fdf3d3;
-  --surface: #f4f6fa;      /* 区切りの背景 */
-  --line: #d9dee7;
-  --muted-ink: #556070;
-  --ok: #1f6b45;
-  --ok-soft: #e6f2eb;
-  --warn: #8a5a00;
-  --warn-soft: #fff4dc;
-  --danger: #b42318;
-  --danger-soft: #fdecea;
+  /* スクールムービーストアのデザイン（デザイン一式の試作 HTML の値）。色を変えるときはここだけを直す */
+  --ink: #2b2724;          /* 本文の文字（こげ茶） */
+  --brand: #b8501c;        /* 主なボタン・リンク（テラコッタ） */
+  --brand-strong: #8f3d14;
+  --cap: #f0c58a;          /* 強調のしるし（受付中・手順の番号）。1か所だけに使う */
+  --cap-soft: #fdf3e7;
+  --surface: #fbf7f1;      /* 区切りの背景（生成り） */
+  --line: #e4ddd3;
+  --muted-ink: #6b625b;
+  --ok: #2e7d52;
+  --ok-soft: #eaf3ee;
+  --warn: #8a6a38;
+  --warn-soft: #fdf3e7;
+  --danger: #c6392f;
+  --danger-soft: #fbebe8;
+  --info: #1e5f86;
+  --info-soft: #e8f1f7;
 
   --background: #ffffff;
   --foreground: var(--ink);
@@ -87,32 +92,35 @@
   --popover-foreground: var(--ink);
   --primary: var(--brand);
   --primary-foreground: #ffffff;
-  --secondary: var(--surface);
+  --secondary: #efeae2;
   --secondary-foreground: var(--ink);
-  --muted: var(--surface);
+  --muted: #f5f1eb;
   --muted-foreground: var(--muted-ink);
-  --accent: #eaeef5;
+  --accent: #efeae2;
   --accent-foreground: var(--ink);
   --destructive: var(--danger);
   --border: var(--line);
-  --input: #c3cad6;
-  --ring: #5b7bb8;
-  --chart-1: #23417a;
-  --chart-2: #5b7bb8;
-  --chart-3: #f3c33c;
-  --chart-4: #1f6b45;
-  --chart-5: #8a5a00;
+  --input: #d8cfc2;
+  --ring: #d98a5c;
+  --chart-1: #b8501c;
+  --chart-2: #f4a46e;
+  --chart-3: #e0be8c;
+  --chart-4: #2e7d52;
+  --chart-5: #8a6a38;
   --radius: 0.75rem;
-  --sidebar: #f4f6fa;
-  --sidebar-foreground: var(--ink);
+  /* 管理画面のサイドバー（こげ茶の地に、生成りの文字） */
+  --sidebar: #29241f;
+  --sidebar-foreground: #e4ddd3;
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e3e8f1;
-  --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: var(--line);
-  --sidebar-ring: #5b7bb8;
-  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP",
+  --sidebar-accent: #3a332d;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #3a332d;
+  --sidebar-ring: #f4a46e;
+  --font-sans: var(--font-noto), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Noto Sans JP",
     "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  --font-display: var(--font-zen-maru), var(--font-noto), "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Meiryo", system-ui, sans-serif;
 }
 
 .dark {
@@ -172,6 +180,11 @@
   h1, h2, h3 {
     line-height: 1.4;
     text-wrap: pretty;
+  }
+  /* 見出しは丸ゴシック（デザインの指定）。字間を少しあける */
+  h1, h2 {
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
   }
   :focus-visible {
     outline: 3px solid var(--ring);

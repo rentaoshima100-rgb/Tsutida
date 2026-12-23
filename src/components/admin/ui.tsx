@@ -6,7 +6,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
       <div>
-        <h1 className="text-xl font-bold">{title}</h1>
+        <h1 className="text-[1.35rem] font-bold">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -16,10 +16,10 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function Panel({ title, children, actions, className }: { title?: string; children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
   return (
-    <section className={cn("min-w-0 rounded-xl border bg-white", className)}>
+    <section className={cn("min-w-0 rounded-[14px] border bg-white", className)}>
       {title ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-          <h2 className="font-bold">{title}</h2>
+          <h2 className="text-[0.95rem] font-bold">{title}</h2>
           {actions}
         </div>
       ) : null}
@@ -38,12 +38,12 @@ const PAYMENT_ICON: Record<PaymentStatus, React.ComponentType<{ className?: stri
   canceled: Ban,
 };
 const PAYMENT_STYLE: Record<PaymentStatus, string> = {
-  draft: "bg-surface text-muted-foreground",
+  draft: "bg-secondary text-muted-foreground",
   pending: "bg-warn-soft text-warn",
   paid: "bg-ok-soft text-ok",
-  partially_refunded: "bg-[#eef3fb] text-brand",
-  refunded: "bg-surface text-muted-foreground",
-  canceled: "bg-surface text-muted-foreground",
+  partially_refunded: "bg-info-soft text-info",
+  refunded: "bg-secondary text-muted-foreground",
+  canceled: "bg-secondary text-muted-foreground",
 };
 
 /** 状態のバッジ（色だけでなく、アイコンと文字で区別する） */
@@ -51,7 +51,7 @@ export function PaymentBadge({ status }: { status: string }) {
   const s = status as PaymentStatus;
   const Icon = PAYMENT_ICON[s] ?? CircleDashed;
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-bold", PAYMENT_STYLE[s])}>
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold", PAYMENT_STYLE[s])}>
       <Icon className="size-3.5" aria-hidden />
       {PAYMENT_STATUS_LABEL[s] ?? status}
     </span>
@@ -67,12 +67,21 @@ const FULFILLMENT_ICON: Record<FulfillmentStatus, React.ComponentType<{ classNam
   provided: PackageCheck,
 };
 
+const FULFILLMENT_STYLE: Record<FulfillmentStatus, string> = {
+  accepted: "bg-secondary text-muted-foreground",
+  in_production: "bg-[#efe9f7] text-[#5b3f8c]",
+  delivered: "bg-ok-soft text-ok",
+  shipped: "bg-ok-soft text-ok",
+  canceled: "bg-secondary text-muted-foreground",
+  provided: "bg-ok-soft text-ok",
+};
+
 export function FulfillmentBadge({ status }: { status: string | null }) {
   if (!status) return <span className="text-xs text-muted-foreground">—</span>;
   const s = status as FulfillmentStatus;
   const Icon = FULFILLMENT_ICON[s] ?? CircleDashed;
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-surface px-2 py-0.5 text-xs font-bold">
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold", FULFILLMENT_STYLE[s] ?? "bg-secondary text-muted-foreground")}>
       <Icon className="size-3.5" aria-hidden />
       {FULFILLMENT_STATUS_LABEL[s] ?? status}
     </span>
@@ -83,16 +92,16 @@ export function Stat({ label, value, note, href }: { label: string; value: React
   const body = (
     <>
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-bold">{value}</p>
+      <p className="mt-1 font-display text-[1.75rem] font-bold leading-tight">{value}</p>
       {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
     </>
   );
   return href ? (
-    <a href={href} className="block rounded-xl border bg-white p-4 hover:border-brand">{body}</a>
+    <a href={href} className="block rounded-[14px] border bg-white p-4 hover:border-brand">{body}</a>
   ) : (
-    <div className="rounded-xl border bg-white p-4">{body}</div>
+    <div className="rounded-[14px] border bg-white p-4">{body}</div>
   );
 }
 
-export const inputClass = "h-9 rounded-md border border-input bg-white px-2.5 text-sm";
-export const selectClass = "h-9 rounded-md border border-input bg-white px-2 text-sm";
+export const inputClass = "h-9 rounded-lg border border-input bg-white px-2.5 text-sm";
+export const selectClass = "h-9 rounded-lg border border-input bg-white px-2 text-sm";

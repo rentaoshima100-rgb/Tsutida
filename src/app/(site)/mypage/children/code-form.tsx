@@ -66,12 +66,12 @@ export function CodeForm({ childOptions }: { childOptions: { id: string; label: 
           <p className="text-sm text-muted-foreground">新年度のカードは、すでに登録しているお子さまを選んでください。</p>
           <div className="space-y-2">
             {childOptions.map((c) => (
-              <label key={c.id} className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 has-checked:border-brand has-checked:bg-[#eef3fb]">
+              <label key={c.id} className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 has-checked:border-brand has-checked:bg-[#fdf6f1]">
                 <input type="radio" name="target" value={c.id} checked={target === c.id} onChange={() => setTarget(c.id)} className="size-5 accent-[var(--brand)]" />
                 <span>{c.label}（新年度のコード）</span>
               </label>
             ))}
-            <label className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 has-checked:border-brand has-checked:bg-[#eef3fb]">
+            <label className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 has-checked:border-brand has-checked:bg-[#fdf6f1]">
               <input type="radio" name="target" value="new" checked={target === "new"} onChange={() => setTarget("new")} className="size-5 accent-[var(--brand)]" />
               <span>はじめて登録するお子さま（兄弟姉妹など）・ご家族が登録したお子さま</span>
             </label>

@@ -25,7 +25,7 @@ function FakeQr() {
     <svg viewBox="0 0 16 16" className="size-24 shrink-0" role="img" aria-label="QRコードの見本">
       <rect width="16" height="16" fill="#fff" />
       {cells.flatMap((row, y) =>
-        [...row].map((c, x) => (c === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#1d2a44" /> : null)),
+        [...row].map((c, x) => (c === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#2b2724" /> : null)),
       )}
     </svg>
   );

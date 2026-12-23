@@ -15,6 +15,7 @@ import { formatYen } from "@/lib/domain/pricing";
 import { EVENT_STATUS_LABEL, MEDIA_LABEL } from "@/lib/domain/status";
 import { formatJstCompact, toJstLocalInput } from "@/lib/domain/time";
 import { cancelEvent, copyEvent, extendDeadline, saveEvent, saveProduct, saveTargets, sendLateNotice, setPublished, uploadJacket } from "../actions";
+import { JacketUpload } from "./jacket-upload";
 
 export const metadata: Metadata = { title: "行事の詳細" };
 
@@ -90,17 +91,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
           )}
         </Panel>
         <Panel title="ジャケット画像（会員ページだけに出します）">
-          <div className="flex gap-4">
-            {jacket ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={jacket} alt="ジャケット" className="h-40 w-30 rounded border object-cover" />
-            ) : <div className="flex h-40 w-30 items-center justify-center rounded border bg-surface text-xs text-muted-foreground">なし</div>}
-            <ActionForm action={uploadJacket.bind(null, event.id)} className="min-w-0 flex-1 space-y-2 text-sm">
-              <input type="file" name="file" accept="image/jpeg,image/png,image/webp" className="w-full min-w-0 text-sm" />
-              <p className="text-xs text-muted-foreground">JPEG・PNG・WebP、5MBまで</p>
-              <SubmitButton variant="outline" size="sm">アップロード</SubmitButton>
-            </ActionForm>
-          </div>
+          <JacketUpload action={uploadJacket.bind(null, event.id)} currentUrl={jacket} />
         </Panel>
       </div>
 
