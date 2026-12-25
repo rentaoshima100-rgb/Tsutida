@@ -10,7 +10,7 @@ export async function SiteHeader() {
         <Link href={member ? "/events" : "/"} className="flex min-w-0 flex-col leading-tight">
           <span className="text-[0.7rem] font-bold tracking-wide text-muted-foreground">ツチダ映像</span>
           {/* サイト名はデザインの指定どおり、丸ゴシックのテラコッタ色。狭い画面（320px）でも1行に収める */}
-          <span className="whitespace-nowrap font-display text-[0.95rem] font-bold tracking-[0.08em] text-brand min-[400px]:text-[1.05rem]">
+          <span className="whitespace-nowrap font-display text-[0.85rem] font-bold tracking-[0.04em] text-brand min-[380px]:text-[0.95rem] min-[380px]:tracking-[0.08em] min-[400px]:text-[1.05rem]">
             スクールムービーストア
           </span>
         </Link>

@@ -111,7 +111,7 @@ export function ProxyOrderForm({
                     <p className="font-bold">{p.label}</p>
                     <p className="text-muted-foreground">
                       {formatYen(unit)}
-                      {!isLate && p.secondPrice !== null ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}
+                      {!isLate && p.secondPrice !== null ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
                       {p.classIds.length > 0 ? "　対象のクラスだけ" : ""}
                     </p>
                   </div>

@@ -89,7 +89,7 @@ export function OrderForm(props: OrderFormProps) {
                       <p className="font-bold">{productLabel(p.name, p.media)}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatYen(unit)}
-                        {!props.isLate && p.secondPrice && p.secondPrice !== p.price ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}
+                        {!props.isLate && p.secondPrice && p.secondPrice !== p.price ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
                       </p>
                     </div>
                     <div className="flex items-center gap-1" role="group" aria-label={`${c.label}の${productLabel(p.name, p.media)}の枚数`}>
@@ -174,7 +174,7 @@ export function OrderForm(props: OrderFormProps) {
               <p className="text-xs text-muted-foreground">
                 {[
                   `商品 ${formatYen(preview.subtotal)}`,
-                  preview.systemFee > 0 ? `システム利用料 ${formatYen(preview.systemFee)}` : "",
+                  preview.systemFee > 0 ? `システム利用料\u00a0${formatYen(preview.systemFee)}` : "",
                   preview.shippingFee > 0 ? `送料 ${formatYen(preview.shippingFee)}` : "",
                 ].filter(Boolean).join("＋")}
               </p>

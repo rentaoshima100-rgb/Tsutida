@@ -176,6 +176,12 @@
     font-feature-settings: "palt" 0;
     line-height: 1.75;
     -webkit-text-size-adjust: 100%;
+    /* 最後の行に1〜2文字だけ残さない（対応していないブラウザは従来どおり） */
+    text-wrap: pretty;
+  }
+  /* 見出し・ボタン・項目名など短い文言と管理画面の表は、言葉の途中で改行しない。長い本文にかけると右端がそろわないので、かけない */
+  h1, h2, h3, h4, button, label, legend, summary, dt, th, .prose-site td:first-child, .admin-console td {
+    word-break: auto-phrase;
   }
   h1, h2, h3 {
     line-height: 1.4;
@@ -217,6 +223,7 @@
   .prose-site th { white-space: normal; }
   /* 項目名の列が細くなりすぎて、1行に2〜3文字ずつになるのを防ぐ */
   .prose-site :is(th, td):first-child { min-width: 5.5em; }
+  .prose-site th { word-break: normal; }
 }
 
 /* チェックボックス・ラジオボタンは、横の文が折り返しても横につぶさない */
