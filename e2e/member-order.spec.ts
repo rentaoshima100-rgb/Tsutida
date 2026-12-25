@@ -94,7 +94,6 @@ test("コンビニ払い：払込票の発行 → 入金で支払い済み", asy
   await expect(page.getByText("お支払いの時期")).toBeVisible();
   await expect(page.getByText("送料")).toBeVisible();
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
-  await page.getByRole("button", { name: "払込票を発行する" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
   await expect(page.getByText("ファミリーマート").first()).toBeVisible();
   await page.screenshot({ path: "test-results/shots/m05-konbini.png", fullPage: true });

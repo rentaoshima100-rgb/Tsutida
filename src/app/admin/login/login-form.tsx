@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminLogin, type AdminLoginState } from "./actions";
 
-export function AdminLoginForm({ demo = false }: { demo?: boolean }) {
+export function AdminLoginForm({ demo = false, next }: { demo?: boolean; next: string }) {
   const [state, action] = useActionState(adminLogin, { step: "password" } as AdminLoginState);
 
   if (state.step === "password") {
@@ -32,6 +32,7 @@ export function AdminLoginForm({ demo = false }: { demo?: boolean }) {
   }
   return (
     <form action={action} className="space-y-4">
+      <input type="hidden" name="next" value={next} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       {state.step === "enroll" ? (
         <div className="space-y-3">
@@ -51,7 +52,7 @@ export function AdminLoginForm({ demo = false }: { demo?: boolean }) {
       )}
       <div className="space-y-1.5">
         <Label htmlFor="code">確認コード（6桁）</Label>
-        <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="h-11 text-center font-mono text-xl tracking-[0.3em]" autoFocus />
+        <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={12} className="h-11 text-center font-mono text-xl tracking-[0.3em]" autoFocus />
       </div>
       <SubmitButton size="lg" className="w-full">ログイン</SubmitButton>
     </form>

@@ -10,7 +10,7 @@ export function OrderLines({ order, showStatus = true }: { order: FullOrder; sho
   // お支払い前に取り消した注文：金額は残さず、支払いがないことが分かるようにする
   const voided = order.payment_status === "canceled";
   return (
-    <ul className="divide-y divide-border rounded-xl border border-border">
+    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
       {order.items.map((i) => {
         const status = memberItemStatus({
           paymentStatus: order.payment_status as PaymentStatus,

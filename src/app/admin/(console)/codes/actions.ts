@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isKana, tidyKana } from "@/lib/domain/kana";
+import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
 import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
 import { replaceSchoolCode } from "@/lib/server/codes";
@@ -39,7 +39,9 @@ export async function correctChild(childId: string, year: number, _prev: FormSta
   if (error) return { message: "直せませんでした。同じ学校・園のクラスを選んでください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "child.correct", targetType: "child", targetId: childId, detail: { full_name: name, full_name_kana: tidyKana(kana), class_id: classId, year, items: data } });
   revalidatePath("/admin/codes");
-  return { ok: true, message: Number(data) > 0 ? `直しました。まだ納品・発送していないご注文 ${data} 件のクラスも変えました` : "直しました" };
+  const { data: twins } = await createAdminClient().from("child_enrollments").select("child:children!inner(full_name, name_key)").eq("class_id", classId).neq("child_id", childId).eq("child.name_key", nameKey(kana));
+  const twin = twins?.length ? `。同じクラスに、同じふりがなの「${twins.map((t) => t.child.full_name).join("」「")}」さんがほかにもいます。同じお子さまでも、仕分けリストとラベルは別々に出るので、渡すときに確かめてください` : "";
+  return { ok: true, message: `${Number(data) > 0 ? `直しました。まだ納品・発送していないご注文 ${data} 件のクラスも変えました` : "直しました"}${twin}` };
 }
 
 export async function revokeLink(linkId: string): Promise<FormState> {

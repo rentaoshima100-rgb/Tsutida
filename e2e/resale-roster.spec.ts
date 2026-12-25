@@ -90,7 +90,6 @@ test("支払い前に取り消した注文は、支払い0円と分かる", asyn
   await page.getByText("コンビニ払い").first().click();
   await page.getByRole("button", { name: "確認へ進む" }).click();
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
-  await page.getByRole("button", { name: "払込票を発行する" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
   const orderNo = (await page.locator("p.font-mono").first().textContent())!.trim();
   await page.goto(`/mypage/orders/${orderNo}`);

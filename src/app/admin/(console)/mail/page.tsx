@@ -9,7 +9,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { placeholders } from "@/lib/server/mail/render";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatJstCompact } from "@/lib/domain/time";
-import { saveTemplate, sendAdminMessage } from "./actions";
+import { resendMail, resetTemplate, saveTemplate, sendAdminMessage } from "./actions";
 
 export const metadata: Metadata = { title: "メール" };
 
@@ -50,12 +50,17 @@ export default async function MailPage(props: PageProps<"/admin/mail">) {
             </ul>
             {t ? (
               <Panel title={TEMPLATE_LABEL[t.key] ?? t.key}>
-                <ActionForm action={saveTemplate.bind(null, t.key)} className="space-y-3 text-sm">
+                <ActionForm key={t.key} action={saveTemplate.bind(null, t.key)} className="space-y-3 text-sm">
                   <label className="block space-y-1"><span className="text-xs text-muted-foreground">件名</span><input name="subject" defaultValue={t.subject} className={`${inputClass} w-full`} /></label>
                   <label className="block space-y-1"><span className="text-xs text-muted-foreground">本文（末尾の連絡先と配信停止のリンクは自動で付きます）</span><textarea name="body" defaultValue={t.body} rows={18} className="w-full rounded-md border border-input bg-white p-2.5 font-mono text-xs leading-relaxed" /></label>
-                  <p className="text-xs text-muted-foreground">使える差し込み：{[...new Set([...placeholders(t.subject), ...placeholders(t.body)])].map((p) => `{{${p}}}`).join("　")}</p>
+                  <p className="text-xs text-muted-foreground">使える差し込み：{[...new Set([...placeholders(t.default_subject ?? ""), ...placeholders(t.default_body ?? ""), ...placeholders(t.subject), ...placeholders(t.body)])].map((p) => `{{${p}}}`).join("　")}</p>
                   <SubmitButton>保存する</SubmitButton>
                 </ActionForm>
+                {t.default_body && (t.body !== t.default_body || t.subject !== t.default_subject) ? (
+                  <ActionForm action={resetTemplate.bind(null, t.key)} confirm="いまの文面を消して、はじめの文面に戻します。よろしいですか？" className="mt-3">
+                    <SubmitButton size="sm" variant="outline">はじめの文面に戻す</SubmitButton>
+                  </ActionForm>
+                ) : null}
               </Panel>
             ) : <p className="text-sm text-muted-foreground">左から文面を選んでください。</p>}
           </div>
@@ -83,7 +88,7 @@ export default async function MailPage(props: PageProps<"/admin/mail">) {
                       <td>{TEMPLATE_LABEL[m.template_key] ?? m.template_key}</td>
                       <td>{m.to_email}</td>
                       <td>{m.subject}</td>
-                      <td className="px-3">{STATUS[m.status] ?? m.status}{m.error ? <span className="block text-xs text-danger">{m.error}</span> : null}</td>
+                      <td className="px-3">{STATUS[m.status] ?? m.status}{m.error ? <span className="block text-xs text-danger">{m.error}</span> : null}{m.status === "failed" ? <ActionForm action={resendMail.bind(null, m.id)} className="mt-1"><SubmitButton size="sm" variant="outline">もう一度送る</SubmitButton></ActionForm> : null}</td>
                     </tr>
                   ))}
                 </tbody>

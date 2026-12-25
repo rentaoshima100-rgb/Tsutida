@@ -11,13 +11,16 @@ import { productionFixAt } from "@/lib/domain/deadlines";
 import { formatJstCompact } from "@/lib/domain/time";
 import { toInProduction } from "./actions";
 
+// 注文の数だけ、状態の変更とメールの処理をするので時間がかかる
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "集計・制作" };
 
 function SummaryTable({ rows }: { rows: ProductionRow[] }) {
   if (rows.length === 0) return <p className="text-sm text-muted-foreground">注文はまだありません。</p>;
   return (
     <table className="w-full text-sm">
-      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">商品</th><th className="text-right">受付済み</th><th className="text-right">制作中</th><th className="text-right">納品・発送済み</th><th className="text-right">支払い待ち（見込み）</th><th className="text-right">制作する本数</th></tr></thead>
+      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">商品</th><th className="text-right">受付済み</th><th className="text-right">制作中</th><th className="text-right">納品・発送済み</th><th className="text-right">合計</th><th className="text-right">支払い待ち（見込み）</th><th className="text-right">制作する本数<span className="block font-normal">（受付済み＋制作中）</span></th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.productId} className="border-t">
@@ -25,8 +28,9 @@ function SummaryTable({ rows }: { rows: ProductionRow[] }) {
             <td className="text-right">{r.accepted}</td>
             <td className="text-right">{r.inProduction}</td>
             <td className="text-right">{r.done}</td>
+            <td className="text-right">{r.accepted + r.inProduction + r.done}</td>
             <td className="text-right text-muted-foreground">{r.pending}</td>
-            <td className="text-right text-lg font-bold">{r.accepted + r.inProduction + r.done}</td>
+            <td className="text-right text-lg font-bold">{r.accepted + r.inProduction}</td>
           </tr>
         ))}
       </tbody>

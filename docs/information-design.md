@@ -358,6 +358,8 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 
 会員の注文は Stripe Checkout（Stripe の決済画面）、代理注文は PaymentIntent を直接作り、支払いの確定・入金・失効・返金はすべて Webhook で反映します。カード情報はサイトを通らず、Stripe に渡す個人情報は注文者の氏名とメールまでで、お子さまの名前は渡しません。
 
+【実装時の注記 2026-12-26】会員のコンビニ払い・銀行振込も、Checkout ではなく PaymentIntent を直接作る形に変えた。Checkout で作った PaymentIntent は `requires_capture` のときしか取り消せず、払込票が出たあとの Checkout Session は失効もできないため、会員の取り消し・行事の中止・期限切れのあとも払込票・振込先が生き残り、入金されてしまう。確定するとすぐに発行して pending にし、注文完了の画面（M05）に番号を出す。10.1 の konbini・customer\_balance の行と、10.2 の checkout.session.completed（unpaid）・async\_payment\_\* は、前に発行した分のためだけに残している。
+
 ### 10.1 Checkout Session の作り方
 
 - payment\_method\_types には、M03 で選んだ支払い方法を1つだけ入れる（画面の選択と Stripe の表示を一致させるため）

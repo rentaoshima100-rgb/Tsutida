@@ -6,7 +6,12 @@ import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { shippingData } from "@/lib/server/fulfillment";
+import { sjisMissing } from "@/lib/server/pdf/base";
+import { Notice } from "@/components/site/notice";
 import { importTrackingCsv } from "./actions";
+
+// 注文の数だけ、状態の変更とメールの処理をするので時間がかかる
+export const maxDuration = 300;
 
 export const metadata: Metadata = { title: "発送（郵送）" };
 
@@ -17,6 +22,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
   const eventId = typeof sp.event === "string" ? sp.event : "";
   const event = eventId ? await pickedEvent(eventId) : null;
   const rows = event ? await shippingData(event.id) : [];
+  const sjisProblems = (await Promise.all(rows.map(async (r) => ({ orderNo: r.orderNo, chars: await sjisMissing(r.name + r.address + r.contents) })))).filter((r) => r.chars.length > 0);
   const base = event ? `/api/admin/shipping/${event.id}` : "";
   return (
     <div className="space-y-4">
@@ -31,6 +37,11 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                 <Button asChild variant="outline"><a href={`${base}?doc=csv`}>宛名CSV（Excel向け）</a></Button>
                 <Button asChild variant="outline"><a href={`${base}?doc=csv&enc=sjis`}>宛名CSV（Shift_JIS）</a></Button>
               </div>
+            ) : null}
+            {sjisProblems.length > 0 ? (
+              <Notice tone="warning" className="mb-3">
+                「宛名CSV（Shift_JIS）」では「?」に変わる字があります。送り状に取り込んだあとで直してください：{sjisProblems.map((r) => `${r.orderNo}「${r.chars.join("」「")}」`).join("、")}
+              </Notice>
             ) : null}
             {rows.length > 0 ? (
               <table className="w-full text-sm">
@@ -50,7 +61,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
           </Panel>
           <Panel title="追跡番号の取り込み">
             <ActionForm action={importTrackingCsv.bind(null, event.id)} className="space-y-2 text-sm">
-              <p className="text-muted-foreground">1行に「注文番号,追跡番号」（3列目に配送会社を入れてもかまいません）。宛名CSVの最後の列に追跡番号を入れて、そのまま取り込めます。</p>
+              <p className="text-muted-foreground">1行に「注文番号,追跡番号」（3列目に配送会社を入れてもかまいません）。宛名CSVの最後の列に追跡番号を入れて、そのまま取り込めます。番号が空の行は、まだ送っていないものとして飛ばします（番号のない郵便で送ったときは「なし」と入れてください）。番号を間違えたときは、正しい番号でもう一度取り込むと直ります。</p>
               <input type="file" name="file" accept=".csv,text/csv" />
               <textarea name="text" rows={4} placeholder={"T0000012,1234-5678-9012\nT0000013,1234-5678-9013"} className="w-full rounded-md border border-input bg-white p-2 font-mono text-xs" />
               <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">配送会社（CSVにないとき）</span><input name="carrier" defaultValue="日本郵便" className={`${inputClass} w-40`} /></label>

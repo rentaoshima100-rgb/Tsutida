@@ -11,8 +11,15 @@ import type { PaymentDetails } from "@/lib/server/payments/types";
 import { canMemberCancel, orderDeadline } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
-import { formatJstDateTime } from "@/lib/domain/time";
+import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
 import { CancelForm } from "./cancel-form";
+
+/** 取り消しの理由の、お客様向けの言い方。管理者が書いた理由は社内の記録なので、そのままは出さない */
+function cancelExplanation(reason: string | null): string {
+  if (reason === "支払期限切れ") return "お支払いの期限までにご入金を確認できなかったため、取り消しました。受付中であれば、もう一度ご注文いただけます。";
+  if (reason === "会員の取り消し") return "お客様のお手続きで取り消しました。";
+  return "ツチダ映像で取り消しました。詳しくは、お送りしたメールをご確認ください。";
+}
 
 export const metadata: Metadata = { title: "注文の詳細", robots: { index: false } };
 
@@ -46,7 +53,10 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
         />
       ) : null}
       {order.payment_status === "canceled" ? (
-        <Notice tone="warning" title="このご注文は取り消されています">{order.cancel_reason ?? ""}</Notice>
+        <Notice tone="warning" title="このご注文は取り消されています">{cancelExplanation(order.cancel_reason)}</Notice>
+      ) : null}
+      {order.payment_status !== "canceled" && order.items.every((i) => i.canceled_at) ? (
+        <Notice tone="warning" title="このご注文は、すべて取り消されています">お届けはありません。返金の額と方法は、下の「返金」とメールでお知らせしています。</Notice>
       ) : null}
 
       <section className="space-y-2">
@@ -74,7 +84,7 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
             <dd>
               {order.shipments.map((s) => (
                 <span key={s.id} className="block">
-                  {formatJstDateTime(s.shipped_at)}　{s.carrier ?? ""}　追跡番号 {s.tracking_no ?? "—"}
+                  {formatJstDate(s.shipped_at)}　{s.carrier ?? ""}　追跡番号 {s.tracking_no ?? "—"}
                   {s.kind === "exchange" ? "（交換品）" : ""}
                 </span>
               ))}

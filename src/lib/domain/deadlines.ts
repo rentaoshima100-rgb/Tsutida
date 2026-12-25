@@ -109,3 +109,9 @@ export function paymentReminderDue(dueAt: Date | string, now: Date = new Date())
   if (now.getTime() >= due.getTime()) return false;
   return now.getTime() >= jstAt(addDays(jstDate(due), -1), 9).getTime();
 }
+
+/** 「本日」「明日」「あと3日」。お知らせのメールで、送る日に合わせた言葉にする（日本時間の日付で数える） */
+export function whenLabel(target: Date | string, now: Date = new Date()): string {
+  const days = diffDays(jstDate(now), jstDate(target));
+  return days <= 0 ? "本日" : days === 1 ? "明日" : `あと${days}日`;
+}

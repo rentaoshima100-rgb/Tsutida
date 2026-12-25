@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { TelLink } from "@/components/site/tel-link";
 import { getMember } from "@/lib/server/auth";
 import { getPublicSettings } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -26,7 +27,7 @@ export default async function ContactPage() {
       <h1 className="text-2xl font-bold">お問い合わせ</h1>
       <div className="space-y-1 rounded-xl bg-surface p-4">
         <p className="font-bold">{b.name}</p>
-        {b.phone && b.phone !== "（未設定）" ? <p>お電話：{b.phone}</p> : null}
+        {b.phone && b.phone !== "（未設定）" ? <p>お電話：<TelLink phone={b.phone} /></p> : null}
         {b.hours ? <p className="text-muted-foreground">受付時間：{b.hours}</p> : null}
         <p className="text-sm text-muted-foreground">フォームからのお問い合わせは、受付時間内に順にご返信します。</p>
       </div>

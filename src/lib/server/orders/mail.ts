@@ -2,6 +2,7 @@ import "server-only";
 import { appUrl } from "@/lib/env";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
+import { whenLabel } from "@/lib/domain/deadlines";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { enqueueMail, type MailVars } from "@/lib/server/mail/queue";
 import type { PaymentDetails } from "@/lib/server/payments/types";
@@ -16,8 +17,8 @@ export function itemLine(i: FullOrderItem, amount = i.amount): string {
 export function paymentInstructionsText(details: PaymentDetails | null, method: string): string {
   if (!details) {
     return method === "konbini"
-      ? "払込票は、ご注文の画面のあとに表示されたページ（Stripe）でご確認ください。"
-      : "振込先は、ご注文の画面のあとに表示されたページ（Stripe）でご確認ください。";
+      ? "払込票は、ご注文の画面のあとに表示された案内のページで、またはマイページの注文の詳細でご確認ください。"
+      : "振込先は、ご注文の画面のあとに表示された案内のページで、またはマイページの注文の詳細でご確認ください。";
   }
   if (details.kind === "konbini") {
     const lines = ["お支払いいただけるコンビニ：ファミリーマート・ローソン・ミニストップ・セイコーマート（セブン-イレブンでは払えません）"];
@@ -74,11 +75,16 @@ export function orderVars(order: FullOrder): MailVars {
     total: formatYen(order.total),
     payment_method: PAYMENT_METHOD_LABEL[order.payment_method as keyof typeof PAYMENT_METHOD_LABEL],
     payment_due: order.payment_due_at ? formatJstDateTime(order.payment_due_at) : "",
+    due_when: order.payment_due_at ? whenLabel(order.payment_due_at) : "",
+    cancel_until: order.is_late ? "制作に入るまで" : "締切まで",
     payment_instructions: paymentInstructionsText(details, order.payment_method),
     paid_at: order.paid_at ? formatJstDateTime(order.paid_at) : "",
     paid_amount: order.paid_amount !== null ? formatYen(order.paid_amount) : formatYen(order.total),
     amount_due: formatYen(Math.max(0, order.total - (order.amount_received ?? 0))),
-    delivery: DELIVERY_METHOD_LABEL[order.delivery_method as "school" | "mail"],
+    delivery:
+      order.delivery_method === "mail"
+        ? `${DELIVERY_METHOD_LABEL.mail}\n　〒${order.ship_postal_code ?? ""} ${order.ship_address ?? ""}　${order.ship_name ?? ""} 様`
+        : DELIVERY_METHOD_LABEL.school,
     delivery_note: deliveryNote || "行事のページに記載のとおり",
     ship_name: order.ship_name ?? "",
     order_url: order.member_id ? appUrl(`/mypage/orders/${order.order_no}`) : appUrl("/"),

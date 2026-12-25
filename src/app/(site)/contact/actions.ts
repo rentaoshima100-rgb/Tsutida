@@ -1,7 +1,7 @@
 "use server";
 
 import { createHash } from "node:crypto";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { getMember } from "@/lib/server/auth";
 import { enqueueMail } from "@/lib/server/mail/queue";
 import { getSettings } from "@/lib/server/settings";
@@ -40,7 +40,8 @@ export async function sendContact(_prev: FormState, fd: FormData): Promise<FormS
       .maybeSingle();
     if (data) orderLabel = `${data.order_no}（${data.event.name}）`;
   }
-  const digest = createHash("sha256").update(`${parsed.data.email}\n${parsed.data.message}`).digest("hex").slice(0, 16);
+  // 続けて押された分だけを1通にまとめる（日がたってからの同じ文は、あらためて届ける）
+  const digest = createHash("sha256").update(`${parsed.data.email}\n${parsed.data.message}\n${Math.floor(Date.now() / 600_000)}`).digest("hex").slice(0, 16);
   await enqueueMail("contact_received", {
     to: settings.contact_inbox,
     dedupeKey: `contact:${digest}`,

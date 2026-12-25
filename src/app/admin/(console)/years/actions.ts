@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
 import { ensureSchoolCode } from "@/lib/server/codes";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { str, type FormState } from "@/lib/form";
 
@@ -16,7 +17,7 @@ export async function copyClasses(schoolId: string, toYear: number): Promise<For
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "year.copy_classes", targetType: "school", targetId: schoolId, detail: { to_year: toYear, count: data } });
   await issueIfMissing(schoolId, toYear, staff.user_id);
   revalidatePath("/admin/years");
-  return { ok: true, message: `${data} クラスを作り、${toYear}年度の登録コードを発行しました` };
+  return { ok: true, message: data ? `${data} クラスを作りました（登録コードも用意できています）` : "前年のクラスは、すべてコピー済みです（登録コードも、いまのまま使えます）" };
 }
 
 async function issueIfMissing(schoolId: string, year: number, staffId: string) {
@@ -35,9 +36,12 @@ export async function issueForYear(schoolId: string, year: number): Promise<Form
 
 export async function saveNewYearDate(_prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
-  const date = str(fd, "date");
+  const date = str(fd, "date").normalize("NFKC");
   if (!/^\d{2}-\d{2}$/.test(date)) return { message: "「04-10」の形で入力してください" };
-  await createAdminClient().from("settings").upsert({ key: "new_year_mail_date", value: date, is_public: false, updated_by: staff.user_id });
+  // 実在しない日（13-45 など）だと、その日が来ないので毎年のメールが送られない。4月〜6月の範囲にする
+  const [m, d] = date.split("-").map(Number);
+  if (m < 4 || m > 6 || d < 1 || d > new Date(Date.UTC(2027, m, 0)).getUTCDate()) return { message: "4月1日〜6月30日の日付を「04-10」の形で入力してください" };
+  await must(createAdminClient().from("settings").upsert({ key: "new_year_mail_date", value: date, is_public: false, updated_by: staff.user_id }));
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "settings.update", targetType: "settings", targetId: "new_year_mail_date", detail: { value: date } });
   revalidatePath("/admin/years");
   return { ok: true, message: "保存しました" };

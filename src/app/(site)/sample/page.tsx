@@ -38,6 +38,8 @@ export default async function SamplePage() {
             { id: "bd", name: "運動会 Blu-ray", media: "bluray", price: 3500, secondPrice: 3000, latePrice: null, canceled: false },
           ],
           childNames: [],
+          isLate: false,
+          shippingFee: s.default_shipping_fee,
           systemFeePercent: 5,
         }}
       >

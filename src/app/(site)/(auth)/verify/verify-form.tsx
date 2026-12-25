@@ -36,7 +36,7 @@ export function VerifyForm({ resent }: { resent: boolean }) {
             inputMode="numeric"
             autoComplete="one-time-code"
             pattern="[0-9]*"
-            maxLength={6}
+            maxLength={12}
             className={`${bigInput} text-center font-mono text-2xl tracking-[0.4em]`}
             aria-invalid={Boolean(e.token)}
           />

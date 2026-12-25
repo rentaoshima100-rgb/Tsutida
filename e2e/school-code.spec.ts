@@ -75,7 +75,6 @@ test("クラスの選び間違い・コードの間違いを知らせる", async
   await page.getByText("コンビニ払い").first().click();
   await page.getByRole("button", { name: "確認へ進む" }).click();
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
-  await page.getByRole("button", { name: "払込票を発行する" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
 });
 

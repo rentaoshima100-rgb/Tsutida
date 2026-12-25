@@ -249,7 +249,9 @@ describe("本数の確定（fix_production_counts）", () => {
       await asService(c);
       // 夏まつり：締切は5日前 → 確定する。締切後の受付期限は7日後 → まだ
       const r = await c.query("select event_id, kind from public.fix_production_counts()");
-      expect(r.rows).toEqual([{ event_id: IDS.natsumatsuri, kind: "normal" }]);
+      // 手元の DB にほかの行事が入っていても通るよう、開発用データの行事だけを見る
+      const seeded = r.rows.filter((x) => String(x.event_id).startsWith("00000000-"));
+      expect(seeded).toEqual([{ event_id: IDS.natsumatsuri, kind: "normal" }]);
       const again = await c.query("select event_id from public.fix_production_counts()");
       expect(again.rows).toEqual([]);
     }));

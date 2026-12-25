@@ -29,6 +29,8 @@ const T = ({ label, name, value, rows = 8 }: { label: string; name: string; valu
 export default async function SettingsAdminPage() {
   const me = await requireStaff();
   const s = await getSettings();
+  const { data: latest } = await createAdminClient().from("settings").select("updated_at").order("updated_at", { ascending: false }).limit(1).maybeSingle();
+  const version = latest?.updated_at;
   const { data: allStaff } = await createAdminClient().from("staff").select("*").order("created_at");
   // デモでは、ログイン中のデモ管理者だけを出す（実際の管理者のメールアドレスを見せない）
   const staff = isDemo() ? (allStaff ?? []).filter((x) => x.user_id === me.user_id) : allStaff;
@@ -39,7 +41,7 @@ export default async function SettingsAdminPage() {
       <PageHeader title="設定" description="ここで変えた内容は、すぐにサイトとメールに反映されます。文面の {{business_name}} などは事業者情報に置き換わります" />
 
       <Panel title="事業者情報とメール">
-        <ActionForm action={saveBusiness} className="grid gap-3 text-sm sm:grid-cols-2">
+        <ActionForm version={version} unsaved="事業者情報とメール" action={saveBusiness} className="grid gap-3 text-sm sm:grid-cols-2">
           <F label="事業者名（特商法の表記・メールの末尾）" name="name" value={b.name} />
           <F label="運営統括責任者" name="representative" value={b.representative} />
           <F label="郵便番号" name="postal_code" value={b.postal_code} />
@@ -61,7 +63,7 @@ export default async function SettingsAdminPage() {
 
       <div id="ordering" className="scroll-mt-4" />
       <Panel title="注文と支払い">
-        <ActionForm action={saveOrdering} className="grid gap-3 text-sm sm:grid-cols-2">
+        <ActionForm version={version} unsaved="注文と支払い" action={saveOrdering} className="grid gap-3 text-sm sm:grid-cols-2">
           <ShippingFeeField name="default_shipping_fee" label="送料の初期値（円・全国一律）" defaultValue={s.default_shipping_fee} />
           <F label="締切後の価格に足す額（円。商品を追加するときに自動で入ります）" name="late_price_add" value={s.late_price_add} />
           <F label="1人のお子さまにつなげるアカウント数" name="max_accounts_per_child" value={s.max_accounts_per_child} />
@@ -84,7 +86,7 @@ export default async function SettingsAdminPage() {
       </Panel>
 
       <Panel title="公開ページと規約類の文面">
-        <ActionForm action={savePages} className="grid gap-3 text-sm sm:grid-cols-2">
+        <ActionForm version={version} unsaved="公開ページの文面" action={savePages} className="grid gap-3 text-sm sm:grid-cols-2">
           <T label="トップ：説明" name="top_lead" value={s.page_top.lead} rows={2} />
           <T label="トップ：行事のページを在籍のご家庭に限る理由" name="top_why_login" value={s.page_top.why_login} rows={3} />
           <T label="トップ：お知らせ（空なら出さない）" name="top_notice" value={s.page_top.notice} rows={2} />

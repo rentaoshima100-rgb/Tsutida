@@ -1,14 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
+import { redirect } from "next/navigation";
+import { firstError, z } from "@/lib/zod";
 import { requireStaff } from "@/lib/server/auth";
+import { isStale, rowVersion, STALE_MESSAGE } from "@/lib/server/stale";
 import { writeAudit } from "@/lib/server/audit";
 import { ensureSchoolCode } from "@/lib/server/codes";
 import { createAdminClient } from "@/lib/supabase/server";
 import { SCHOOL_KINDS } from "@/lib/domain/status";
 import { schoolNameKey } from "@/lib/domain/schools";
-import { str, type FormState } from "@/lib/form";
+import { numText, str, type FormState } from "@/lib/form";
 
 // A02 学校・園と、年度ごとの学年・クラス
 
@@ -42,13 +44,15 @@ function duplicateMessage(same: { id: string; name: string }): FormState {
 
 export async function saveSchool(schoolId: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
-  const parsed = schoolSchema.safeParse({ name: str(fd, "name"), kind: str(fd, "kind"), systemFeePercent: str(fd, "systemFeePercent") || undefined, address: str(fd, "address"), memo: str(fd, "memo") });
-  if (!parsed.success) return { message: parsed.error.issues[0].message };
+  const parsed = schoolSchema.safeParse({ name: str(fd, "name"), kind: str(fd, "kind"), systemFeePercent: numText(fd, "systemFeePercent") || undefined, address: str(fd, "address"), memo: str(fd, "memo") });
+  if (!parsed.success) return { message: firstError(parsed.error, { name: "名前", kind: "種別", address: "住所", memo: "メモ" }) };
   const admin = createAdminClient();
   const row = { name: parsed.data.name, kind: parsed.data.kind, system_fee_percent: parsed.data.systemFeePercent, address: parsed.data.address || null, memo: parsed.data.memo || null };
   const duplicate = await findSameSchool(row.name, schoolId);
   if (duplicate) return duplicateMessage(duplicate);
   if (schoolId) {
+    const { data: current } = await admin.from("schools").select("*").eq("id", schoolId).maybeSingle();
+    if (current && isStale(fd, rowVersion("schools", current))) return { message: STALE_MESSAGE };
     const { error } = await admin.from("schools").update(row).eq("id", schoolId);
     if (error) return { message: error.code === "23505" ? "同じ名前の学校・園が、すでに登録されています" : "保存できませんでした" };
     await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.update", targetType: "school", targetId: schoolId, detail: row });
@@ -75,11 +79,11 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   const parsed = classSchema.safeParse({
     fiscalYear: str(fd, "fiscalYear"),
     gradeLabel: str(fd, "gradeLabel"),
-    gradeOrder: str(fd, "gradeOrder") || "0",
+    gradeOrder: numText(fd, "gradeOrder") || "0",
     name: str(fd, "name"),
-    capacity: str(fd, "capacity") || "0",
+    capacity: numText(fd, "capacity") || "0",
   });
-  if (!parsed.success) return { message: parsed.error.issues[0].message };
+  if (!parsed.success) return { message: firstError(parsed.error, { fiscalYear: "年度", gradeLabel: "学年", gradeOrder: "並び順", name: "クラス名", capacity: "人数" }) };
   const row = {
     school_id: schoolId,
     fiscal_year: parsed.data.fiscalYear,
@@ -89,6 +93,13 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
     capacity: parsed.data.capacity,
   };
   const admin = createAdminClient();
+  // 空白や全角・半角だけが違うクラスを2つ作らせない（保護者が違うほうを選ぶと、行事が見えなくなる）
+  const { data: siblings } = await admin.from("classes").select("id, fiscal_year, grade_label, grade_order, name, capacity").eq("school_id", schoolId).eq("fiscal_year", row.fiscal_year);
+  const current = (siblings ?? []).find((c) => c.id === classId);
+  if (current && isStale(fd, rowVersion("classes", current))) return { message: STALE_MESSAGE };
+  const key = (c: { grade_label: string; name: string }) => `${schoolNameKey(c.grade_label)}/${schoolNameKey(c.name)}`;
+  const same = (siblings ?? []).find((c) => c.id !== classId && key(c) === key(row));
+  if (same) return { message: `「${same.grade_label} ${same.name}」が、すでにあります` };
   const { error } = classId ? await admin.from("classes").update(row).eq("id", classId) : await admin.from("classes").insert(row);
   if (error) return { message: error.code === "23505" ? "同じ年度・学年・クラス名のクラスがあります" : "保存できませんでした" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.save", targetType: "school", targetId: schoolId, detail: row });
@@ -98,4 +109,24 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   }
   revalidatePath(`/admin/schools/${schoolId}`);
   return { ok: true, message: "保存しました" };
+}
+
+/** 作り間違えたクラスを消す。お子さまの登録や、行事の対象になっていれば消せない */
+export async function deleteClass(schoolId: string, classId: string): Promise<FormState> {
+  const staff = await requireStaff();
+  const { data, error } = await createAdminClient().from("classes").delete().eq("id", classId).eq("school_id", schoolId).select("grade_label, name, fiscal_year");
+  if (error) return { message: "お子さまの登録があるか、行事の対象になっているため、消せません" };
+  if (!data?.length) return { message: "クラスが見つかりません。画面を読み込み直してください" };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.delete", targetType: "school", targetId: schoolId, detail: data[0] });
+  revalidatePath(`/admin/schools/${schoolId}`);
+  return { ok: true, message: `「${data[0].grade_label} ${data[0].name}」を消しました` };
+}
+
+/** 作り間違えた学校・園を消す。クラスか行事が1つでもあれば消せない */
+export async function deleteSchool(schoolId: string): Promise<FormState> {
+  const staff = await requireStaff();
+  const { data, error } = await createAdminClient().from("schools").delete().eq("id", schoolId).select("name");
+  if (error || !data?.length) return { message: "クラス・登録コード・行事があるため、消せません" };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.delete", targetType: "school", targetId: schoolId, detail: { name: data[0].name } });
+  redirect("/admin/schools");
 }

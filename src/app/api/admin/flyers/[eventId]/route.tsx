@@ -1,7 +1,7 @@
 import { staffOr401 } from "@/lib/server/admin-guard";
 import { flyerData } from "@/lib/server/flyers";
-import { pdfResponse, qrDataUrl, renderPdf } from "@/lib/server/pdf/base";
-import { FlyerDocument } from "@/lib/server/pdf/flyer";
+import { pdfResponse } from "@/lib/server/pdf/base";
+import { flyerPdf } from "@/lib/server/pdf/flyer";
 
 export const maxDuration = 60;
 
@@ -14,8 +14,6 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/flyers
   if (!d) return new Response("not found", { status: 404 });
   if (d.products.length === 0) return new Response("販売中の商品がありません", { status: 404 });
   const sp = new URL(request.url).searchParams;
-  const phoneOrders = sp.get("phone") === "1";
-  const withCode = sp.get("code") !== "0" && d.code !== null;
-  const qr = await qrDataUrl(withCode && d.codeUrl ? d.codeUrl : d.orderUrl);
-  return pdfResponse(await renderPdf(<FlyerDocument d={d} qr={qr} phoneOrders={phoneOrders} withCode={withCode} />), `案内チラシ_${d.schoolName}_${d.eventName}.pdf`);
+  const { pdf } = await flyerPdf(d, { phoneOrders: sp.get("phone") === "1", withCode: sp.get("code") !== "0" });
+  return pdfResponse(pdf, `案内チラシ_${d.schoolName}_${d.eventName}.pdf`);
 }

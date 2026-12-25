@@ -8,6 +8,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
 import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/domain/status";
+import { searchFilter, searchPatterns } from "@/lib/domain/text";
 import { formatJstCompact } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "注文一覧" };
@@ -19,51 +20,53 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   await requireStaff();
   const sp = await props.searchParams;
   const get = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), q: get("q").trim(), page: Number(get("page") || 1) };
+  const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), q: get("q").trim(), page: Math.max(1, Math.floor(Number(get("page"))) || 1) };
   const admin = createAdminClient();
 
   const [{ data: schools }, events] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
     eventOptions({ includeDraft: true }),
   ]);
+  // 学校だけを選び直したとき、前に選んでいた別の学校の行事・クラスの条件は外す
+  const pickedEvent = events.find((e) => e.id === f.event);
+  if (f.event && (!pickedEvent || (f.school && pickedEvent.schoolId !== f.school))) f.event = "";
   const { data: classes } = f.event
     ? await admin.from("event_targets").select("class:classes!inner(id, grade_label, name, grade_order)").eq("event_id", f.event)
     : { data: [] };
 
+  if (f.klass && !(classes ?? []).some((c) => c.class.id === f.klass)) f.klass = "";
+  // 検索とクラスの絞り込みは、つながっている表のほうで条件を付けて DB に任せる（id を並べて渡すと、多いときに URL が長すぎて0件になる）。
+  // *_hit は条件に合ったかどうかを見るためだけの欄
+  const term = f.q.normalize("NFKC").trim();
+  const orderNo = /^T?\d{1,7}$/i.test(term) ? `T${term.replace(/^T/i, "").padStart(7, "0")}` : null;
+  const patterns = searchPatterns(term);
+  const searching = term !== "" && orderNo === null;
   let query = admin
     .from("orders")
     .select(
-      "id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id)",
+      `id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id), class_hit:order_items${f.klass ? "!inner" : ""}(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))` as "id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id), class_hit:order_items(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))",
       { count: "exact" },
     )
     .neq("payment_status", "draft")
     .order("created_at", { ascending: false })
+    .order("id")
     .range((f.page - 1) * PAGE, f.page * PAGE - 1);
   if (f.event) query = query.eq("event_id", f.event);
   if (f.school) query = query.eq("event.school_id", f.school);
+  if (f.klass) query = query.eq("class_hit.class_id", f.klass);
   if (f.status) query = query.eq("payment_status", f.status);
   if (f.method) query = query.eq("payment_method", f.method);
   if (f.channel === "web" || f.channel === "proxy") query = query.eq("channel", f.channel);
-  if (f.q) {
-    if (/^T\d{7}$/i.test(f.q)) query = query.eq("order_no", f.q.toUpperCase());
-    else {
-      const like = `%${f.q.replace(/[%_,()]/g, "")}%`;
-      const [{ data: members }, { data: kids }] = await Promise.all([
-        admin.from("members").select("id").or(`full_name.ilike.${like},full_name_kana.ilike.${like},email.ilike.${like}`).limit(200),
-        admin.from("children").select("id").or(`full_name.ilike.${like},full_name_kana.ilike.${like}`).limit(200),
-      ]);
-      const { data: kidOrders } = kids && kids.length > 0
-        ? await admin.from("order_items").select("order_id").in("child_id", kids.map((k) => k.id)).limit(1000)
-        : { data: [] };
-      const ids = [...new Set((kidOrders ?? []).map((o) => o.order_id))];
-      const ors = [`buyer_name.ilike.${like}`, `buyer_email.ilike.${like}`];
-      if (members && members.length > 0) ors.push(`member_id.in.(${members.map((m) => m.id).join(",")})`);
-      if (ids.length > 0) ors.push(`id.in.(${ids.join(",")})`);
-      query = query.or(ors.join(","));
-    }
+  if (orderNo) query = query.eq("order_no", orderNo);
+  if (searching && patterns.length > 0) {
+    query = query
+      .or(searchFilter(["full_name", "full_name_kana", "email", "phone"], patterns), { referencedTable: "member_hit" })
+      .or(searchFilter(["full_name", "full_name_kana"], patterns), { referencedTable: "child_hit.child" })
+      .or(`${searchFilter(["buyer_name", "buyer_kana", "buyer_email", "buyer_phone", "ship_phone"], patterns)},member_hit.not.is.null,child_hit.not.is.null`);
   }
-  const { data: orders, count } = await query;
-  const rows = (orders ?? []).filter((o) => !f.klass || o.items.some((i) => i.class_id === f.klass));
+  const { data: orders, count, error } = searching && patterns.length === 0 ? { data: [], count: 0, error: null } : await query;
+  if (error) throw new Error(error.message);
+  const rows = orders ?? [];
   const qs = (patch: Record<string, string>) => {
     const p = new URLSearchParams(Object.entries({ ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k === "klass" ? "class" : k, String(v)])), ...patch }).filter(([, v]) => v && v !== "0"));
     return `?${p.toString()}`;
@@ -76,8 +79,9 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
         description={`${count ?? 0} 件`}
         actions={<Button asChild size="lg"><Link href="/admin/orders/new">代理注文を作る</Link></Button>}
       />
-      <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
-        <label className="space-y-1"><span className="block text-xs text-muted-foreground">検索（名前・メール・注文番号）</span><input name="q" defaultValue={f.q} className={`${inputClass} w-56`} /></label>
+      {/* 条件が変わったら欄も作り直す（「条件を消す」のあとに、前の条件が欄に残らないように） */}
+      <form key={JSON.stringify({ ...f, page: 0 })} className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
+        <label className="space-y-1"><span className="block text-xs text-muted-foreground">検索（名前・電話・メール・注文番号）</span><input name="q" defaultValue={f.q} className={`${inputClass} w-56`} /></label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
           <select name="school" defaultValue={f.school} className={selectClass}><option value="">すべて</option>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>

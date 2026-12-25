@@ -4,11 +4,11 @@ import { env } from "@/lib/env";
 import type {
   BankTransferDetails,
   CheckoutParams,
+  DeferredPaymentParams,
   KonbiniDetails,
   PaymentDetails,
   PaymentEvent,
   PaymentGateway,
-  ProxyPaymentParams,
   RefundParams,
 } from "./types";
 import { PaymentError } from "./types";
@@ -76,16 +76,14 @@ export function detailsFromPaymentIntent(pi: Stripe.PaymentIntent): PaymentDetai
 export class StripeGateway implements PaymentGateway {
   readonly name = "stripe" as const;
 
+  /** クレジットカードと PayPay（その場で支払いが終わる方法）。コンビニ払い・銀行振込は createDeferredPayment を使う */
   async createCheckoutSession(p: CheckoutParams) {
-    const isBank = p.method === "bank_transfer";
-    if (isBank && !p.customerId) throw new PaymentError("銀行振込には Stripe の顧客が必要です");
     const session = await stripe().checkout.sessions.create(
       {
         mode: "payment",
         locale: "ja",
-        allowed_payment_method_types: [isBank ? "customer_balance" : p.method],
-        customer: isBank ? p.customerId : undefined,
-        customer_email: isBank ? undefined : p.customerEmail,
+        allowed_payment_method_types: [p.method],
+        customer_email: p.customerEmail,
         line_items: p.lineItems.map((li) => ({
           quantity: 1,
           price_data: { currency: "jpy", unit_amount: li.amount, product_data: { name: li.name } },
@@ -97,12 +95,6 @@ export class StripeGateway implements PaymentGateway {
         },
         // 設定できる最短の30分（時計のずれに備えて1分足す）
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-        payment_method_options:
-          p.method === "konbini"
-            ? { konbini: { expires_after_days: p.konbiniDays } }
-            : isBank
-              ? { customer_balance: { funding_type: "bank_transfer", bank_transfer: { type: "jp_bank_transfer" } } }
-              : undefined,
         success_url: p.successUrl,
         cancel_url: p.cancelUrl,
       },
@@ -112,27 +104,32 @@ export class StripeGateway implements PaymentGateway {
     return { sessionId: session.id, url: session.url };
   }
 
-  async expireCheckoutSession(sessionId: string) {
+  async closeCheckoutSession(sessionId: string) {
     try {
       await stripe().checkout.sessions.expire(sessionId);
+      return { closed: true as const };
     } catch (e) {
-      // すでに完了・失効しているものは無視する
+      // 使えなくできるのは、手続きの前だけ。断られたら、いまの状態を見る
       if (!(e instanceof Stripe.errors.StripeInvalidRequestError)) throw e;
     }
+    const session = await stripe().checkout.sessions.retrieve(sessionId);
+    if (session.status === "complete") return { closed: false as const, event: await completedSessionEvent(session) };
+    if (session.status === "expired") return { closed: true as const };
+    throw new PaymentError(`決済画面を閉じられませんでした（${session.status}）`);
   }
 
-  async ensureCustomer(p: { existingId?: string | null; name: string; email?: string | null; memberId?: string; idempotencyKey?: string }) {
-    if (p.existingId) return p.existingId;
-    const key = p.idempotencyKey ?? (p.memberId ? `customer:${p.memberId}` : undefined);
+  async createOrderCustomer(p: { orderId: string; name: string; email?: string | null; memberId?: string }) {
     const customer = await stripe().customers.create(
-      { name: p.name, email: p.email || undefined, metadata: p.memberId ? { member_id: p.memberId } : {} },
-      key ? { idempotencyKey: key } : undefined,
+      { name: p.name, email: p.email || undefined, metadata: { order_id: p.orderId, ...(p.memberId ? { member_id: p.memberId } : {}) } },
+      { idempotencyKey: `customer:order:${p.orderId}` },
     );
     return customer.id;
   }
 
-  async createProxyPayment(p: ProxyPaymentParams) {
-    const metadata = { order_id: p.orderId, order_no: p.orderNo, channel: "proxy" };
+  async createDeferredPayment(p: DeferredPaymentParams) {
+    // direct：Checkout を通していない印。通知（payment_intent.*）は、この印があるものだけを扱う
+    const metadata = { order_id: p.orderId, order_no: p.orderNo, channel: p.channel, direct: "1" };
+    const description = `注文番号 ${p.orderNo}${p.channel === "proxy" ? "（代理注文）" : ""}`;
     const pi =
       p.method === "konbini"
         ? await stripe().paymentIntents.create(
@@ -144,9 +141,9 @@ export class StripeGateway implements PaymentGateway {
               payment_method_options: { konbini: { expires_after_days: p.konbiniDays } },
               confirm: true,
               metadata,
-              description: `注文番号 ${p.orderNo}（代理注文）`,
+              description,
             },
-            { idempotencyKey: `proxy:${p.orderId}` },
+            { idempotencyKey: `deferred:${p.orderId}` },
           )
         : await stripe().paymentIntents.create(
             {
@@ -160,18 +157,18 @@ export class StripeGateway implements PaymentGateway {
               },
               confirm: true,
               metadata,
-              description: `注文番号 ${p.orderNo}（代理注文）`,
+              description,
             },
-            { idempotencyKey: `proxy:${p.orderId}` },
+            { idempotencyKey: `deferred:${p.orderId}` },
           );
-    const details = detailsFromPaymentIntent(pi);
-    if (!details) throw new PaymentError("払込票・振込先を受け取れませんでした");
-    return { paymentIntentId: pi.id, details };
+    // 呼ぶ側で、支払い済みなら注文に反映し、払込票・振込先がなければ取り消す（ここで例外にすると、作られた支払いだけが残る）
+    return { paymentIntentId: pi.id, details: detailsFromPaymentIntent(pi), paid: pi.status === "succeeded" };
   }
 
   async cancelPaymentIntent(paymentIntentId: string) {
     try {
-      await stripe().paymentIntents.cancel(paymentIntentId);
+      // abandoned：このサイトから取り消した印。取り消しの通知が先に届いても、「期限切れ」として扱わない
+      await stripe().paymentIntents.cancel(paymentIntentId, { cancellation_reason: "abandoned" });
     } catch (e) {
       if (e instanceof Stripe.errors.StripeInvalidRequestError && /status of canceled/.test(e.message)) return;
       throw e;
@@ -211,20 +208,23 @@ function idOf(v: string | { id: string } | null | undefined): string | null {
   return typeof v === "string" ? v : v.id;
 }
 
+/** 手続きが済んだ Checkout を、このサイトの処理の形に直す */
+async function completedSessionEvent(s: Stripe.Checkout.Session): Promise<PaymentEvent> {
+  const orderId = s.metadata?.order_id;
+  if (!orderId) return { type: "ignored", reason: "no order_id" };
+  const piId = idOf(s.payment_intent);
+  if (s.payment_status === "paid") return { type: "checkout.paid", orderId, sessionId: s.id, paymentIntentId: piId };
+  // コンビニ払い・銀行振込：払込票・振込先を PaymentIntent から読む
+  let details: PaymentDetails | null = null;
+  if (piId) details = detailsFromPaymentIntent(await stripe().paymentIntents.retrieve(piId));
+  return { type: "checkout.awaiting_payment", orderId, sessionId: s.id, paymentIntentId: piId, details };
+}
+
 /** Stripe のイベントを、このサイトの処理の形に直す（10.2） */
 export async function toPaymentEvent(event: Stripe.Event): Promise<PaymentEvent> {
   switch (event.type) {
-    case "checkout.session.completed": {
-      const s = event.data.object;
-      const orderId = s.metadata?.order_id;
-      if (!orderId) return { type: "ignored", reason: "no order_id" };
-      const piId = idOf(s.payment_intent);
-      if (s.payment_status === "paid") return { type: "checkout.paid", orderId, sessionId: s.id, paymentIntentId: piId };
-      // コンビニ払い・銀行振込：払込票・振込先を PaymentIntent から読む
-      let details: PaymentDetails | null = null;
-      if (piId) details = detailsFromPaymentIntent(await stripe().paymentIntents.retrieve(piId));
-      return { type: "checkout.awaiting_payment", orderId, sessionId: s.id, paymentIntentId: piId, details };
-    }
+    case "checkout.session.completed":
+      return completedSessionEvent(event.data.object);
     case "checkout.session.async_payment_succeeded": {
       const s = event.data.object;
       const orderId = s.metadata?.order_id;
@@ -261,8 +261,9 @@ export async function toPaymentEvent(event: Stripe.Event): Promise<PaymentEvent>
     case "payment_intent.payment_failed":
     case "payment_intent.canceled": {
       const pi = event.data.object;
-      // Checkout の注文は checkout.session.* で処理する。ここで扱うのは代理注文だけ
-      if (pi.metadata?.channel !== "proxy" || !pi.metadata.order_id) return { type: "ignored", reason: "not proxy" };
+      // Checkout の注文は checkout.session.* で処理する。ここで扱うのは、直接発行した払込票・振込先だけ
+      if (pi.metadata?.direct !== "1" || !pi.metadata.order_id) return { type: "ignored", reason: "not direct" };
+      if (event.type === "payment_intent.canceled" && pi.cancellation_reason === "abandoned") return { type: "ignored", reason: "canceled by this site" };
       return event.type === "payment_intent.succeeded"
         ? { type: "payment.succeeded", orderId: pi.metadata.order_id, paymentIntentId: pi.id }
         : { type: "payment.failed", orderId: pi.metadata.order_id, paymentIntentId: pi.id };
@@ -277,6 +278,14 @@ export async function toPaymentEvent(event: Stripe.Event): Promise<PaymentEvent>
         status: mapRefundStatus(r.status),
         failureReason: r.failure_reason ?? null,
       };
+    }
+    case "cash_balance.funds_available": {
+      // 自動の照合のあとも残高が残っている＝払いすぎか、取り消したあとの振込
+      const balance = event.data.object;
+      const amount = balance.available?.jpy ?? 0;
+      if (amount <= 0) return { type: "ignored", reason: "no balance" };
+      const customer = await stripe().customers.retrieve(balance.customer);
+      return { type: "balance.leftover", orderId: customer.deleted ? null : (customer.metadata?.order_id ?? null), customerId: balance.customer, amount };
     }
     case "charge.dispute.created": {
       const d = event.data.object;

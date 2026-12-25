@@ -8,7 +8,7 @@ import { formatYen } from "@/lib/domain/pricing";
 import { PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDateTime } from "@/lib/domain/time";
 import { orderDeadline } from "@/lib/domain/deadlines";
-import { readCart } from "../actions";
+import { readCart } from "@/lib/server/orders/cart";
 import { PlaceOrderForm } from "./place-order-form";
 
 export const metadata: Metadata = { title: "ご注文内容の確認", robots: { index: false } };
@@ -27,7 +27,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default async function ConfirmPage(props: PageProps<"/events/[eventId]/order/confirm">) {
   const { eventId } = await props.params;
   const member = await requireMember(`/events/${eventId}/order/confirm`);
-  const cart = await readCart(eventId);
+  const cart = await readCart(member.id, eventId);
   if (!cart) redirect(`/events/${eventId}/order`);
   const prepared = await prepareWebOrder(member, cart);
   if (!prepared.ok) {
@@ -54,7 +54,7 @@ export default async function ConfirmPage(props: PageProps<"/events/[eventId]/or
 
       <section aria-labelledby="lines" className="space-y-2">
         <h2 id="lines" className="text-lg font-bold">ご注文の内容</h2>
-        <ul className="divide-y divide-border rounded-xl border border-border">
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
           {p.lines.map((l) => (
             <li key={l.lineNo} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
               <span>
@@ -117,7 +117,7 @@ export default async function ConfirmPage(props: PageProps<"/events/[eventId]/or
         </Notice>
       ) : null}
 
-      <PlaceOrderForm eventId={eventId} />
+      <PlaceOrderForm eventId={eventId} quoteKey={p.quoteKey} requestKey={cart.requestKey ?? ""} />
       <p className="text-center">
         <Link href={`/events/${eventId}/order`} className="font-bold text-brand underline underline-offset-4">内容を変える</Link>
       </p>

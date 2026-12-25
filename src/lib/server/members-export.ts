@@ -1,20 +1,10 @@
 import "server-only";
+import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatJstDate } from "@/lib/domain/time";
 
 const HEADER = ["会員名", "ふりがな", "メール", "電話", "郵便番号", "住所", "お知らせ", "メールの状態", "登録日", "年度", "学校・園", "学年", "クラス", "お子さま", "お子さまのふりがな"];
 const EMAIL_STATUS: Record<string, string> = { ok: "届く", bounced: "届かない", complained: "迷惑メール報告" };
-
-/** 1,000件ずつ、最後まで読む */
-async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await page(from, from + 999);
-    if (error) throw error;
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return out;
-  }
-}
 
 /**
  * 会員名簿：つながっているお子さま・年度ごとに1行（お子さまの登録がまだの会員は1行）。

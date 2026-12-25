@@ -34,6 +34,8 @@ export async function eventViewData(ctx: OrderContext): Promise<EventViewData> {
         latePrice: p.late_sale ? p.late_price : null,
         canceled: p.status === "canceled",
       })),
+    isLate: ctx.isLate,
+    shippingFee: ctx.shippingFee,
     systemFeePercent: ctx.systemFeePercent,
     childNames: ctx.children.map((c) => c.fullName),
   };

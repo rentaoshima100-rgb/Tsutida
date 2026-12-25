@@ -22,8 +22,10 @@ export async function importTrackingCsv(eventId: string, _prev: FormState, fd: F
   if (!text.trim()) return { message: "CSV を選ぶか、貼り付けてください" };
   const r = await importTracking(staff.user_id, eventId, text, str(fd, "carrier"));
   revalidatePath("/admin/shipping");
-  return {
-    ok: r.skipped.length === 0,
-    message: `${r.shipped} 件を「発送済み」にし、注文者にお知らせします。${r.skipped.length ? `取り込めなかった行：${r.skipped.join("、")}` : ""}`,
-  };
+  const parts = [
+    r.shipped > 0 ? `${r.shipped} 件を「発送済み」にし、注文者にお知らせします` : "",
+    r.corrected > 0 ? `${r.corrected} 件の追跡番号を直し、正しい番号をお知らせし直します` : "",
+    r.skipped.length > 0 ? `取り込めなかった行：${r.skipped.join("、")}` : "",
+  ].filter(Boolean);
+  return { ok: r.skipped.length === 0 && r.shipped + r.corrected > 0, message: parts.join("。") || "読み取れる行がありませんでした。1行に「注文番号,追跡番号」の形で入れてください" };
 }

@@ -48,6 +48,13 @@ export function SortingListDocument({ schoolName, eventName, classes }: { school
 export type LabelLayout = { cols: number; rows: number; width: number; height: number; top: number; left: number; gapX: number; gapY: number };
 export const DEFAULT_LABEL_LAYOUT: LabelLayout = { cols: 2, rows: 6, width: 86.4, height: 42.3, top: 21.6, left: 18.6, gapX: 2.5, gapY: 0 };
 
+/** ラベルに収まる字の大きさ。長いほど小さくする（[文字数の上限, 大きさ] を短い順に） */
+function fit(text: string, steps: [number, number][], smallest: number): number {
+  // 半角は半分の幅で数える
+  const width = Array.from(text).reduce((n, c) => n + (c.charCodeAt(0) < 0x7f ? 0.55 : 1), 0);
+  return steps.find(([max]) => width <= max)?.[1] ?? smallest;
+}
+
 /** お届けラベル（袋に貼る。お子さまの名前・学年・クラス・商品・枚数）。用紙の型番は未決なので位置は設定で変える */
 export function SchoolLabelsDocument({ eventName, classes, layout }: { eventName: string; classes: SortingClass[]; layout: LabelLayout }) {
   const labels = classes.flatMap((c) => c.children.map((ch) => ({ ...ch, classLabel: c.label })));
@@ -73,10 +80,10 @@ export function SchoolLabelsDocument({ eventName, classes, layout }: { eventName
                   padding: 3 * MM,
                 }}
               >
-                <Text style={[base.small, base.muted]}>{eventName}</Text>
-                <Text style={{ fontSize: 9 }}>{l.classLabel}</Text>
-                <Text style={{ fontSize: 14, fontWeight: "bold" }}>{l.name}</Text>
-                <Text style={{ fontSize: 9, marginTop: 2 }}>{l.lines.map((x) => `${x.product} × ${x.quantity}`).join("　")}</Text>
+                <Text style={[base.small, base.muted, { maxLines: 1, textOverflow: "ellipsis" }]}>{eventName}</Text>
+                <Text style={{ fontSize: 9, maxLines: 1 }}>{l.classLabel}</Text>
+                <Text style={{ fontSize: fit(l.name, [[15, 14], [21, 10]], 8), fontWeight: "bold", maxLines: 2 }}>{l.name}</Text>
+                <Text style={{ fontSize: fit(l.lines.map((x) => x.product).join(""), [[60, 9], [100, 7.5]], 6.5), marginTop: 2, maxLines: 6 }}>{l.lines.map((x) => `${x.product} × ${x.quantity}`).join("\n")}</Text>
               </View>
             );
           })}
@@ -88,7 +95,8 @@ export function SchoolLabelsDocument({ eventName, classes, layout }: { eventName
 
 /** 納品書（学校・園あて。クラスごとの本数。個人名は載せない） */
 export function DeliveryNoteDocument({ schoolName, eventName, businessName, classes, date }: { schoolName: string; eventName: string; businessName: string; classes: SortingClass[]; date: string }) {
-  const products = [...new Set(classes.flatMap((c) => c.children.flatMap((ch) => ch.lines.map((l) => l.product))))].sort();
+  const lines = classes.flatMap((c) => c.children.flatMap((ch) => ch.lines));
+  const products = [...new Set(lines.sort((a, b) => a.sort - b.sort || a.product.localeCompare(b.product, "ja")).map((l) => l.product))];
   const count = (c: SortingClass, p: string) => c.children.reduce((n, ch) => n + (ch.lines.find((l) => l.product === p)?.quantity ?? 0), 0);
   return (
     <Document title={`納品書 ${eventName}`}>
@@ -147,9 +155,12 @@ export function AddressLabelsDocument({ rows, layout }: { rows: ShippingRow[]; l
                 }}
               >
                 <Text style={{ fontSize: 9 }}>〒{r.postalCode}</Text>
-                <Text style={{ fontSize: 10 }}>{r.address}</Text>
-                <Text style={{ fontSize: 13, fontWeight: "bold", marginTop: 2 }}>{r.name} 様</Text>
-                <Text style={[base.small, base.muted, { marginTop: 2 }]}>{r.orderNo}　{r.contents}</Text>
+                {/* 住所は長いほど字を小さくして、お名前と注文番号の場所を必ず残す */}
+                <View style={{ flex: 1, overflow: "hidden" }}>
+                  <Text style={{ fontSize: fit(r.address, [[42, 10], [72, 8.5], [120, 7]], 5.8), lineHeight: 1.2 }}>{r.address}</Text>
+                </View>
+                <Text style={{ fontSize: fit(r.name, [[15, 13], [20, 10]], 8), fontWeight: "bold", marginTop: 1, maxLines: 2, lineHeight: 1.2 }}>{r.name} 様</Text>
+                <Text style={[base.small, base.muted, { fontSize: 6.5, marginTop: 1, maxLines: 1, textOverflow: "ellipsis" }]}>{r.orderNo}　{r.contents}</Text>
               </View>
             );
           })}

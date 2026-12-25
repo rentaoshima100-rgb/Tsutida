@@ -1,7 +1,10 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isDemo } from "@/lib/demo";
+import { safeAdminPath } from "@/lib/domain/paths";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient, createUserClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/database.types";
 
@@ -17,8 +20,14 @@ export const getClaims = cache(async () => {
 
 /** next に入れてよいのは自サイトの相対パスだけ（4章：外部への転送を防ぐ） */
 export function safeNextPath(next: string | null | undefined, fallback = "/events"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
-  return next;
+  if (!next || !next.startsWith("/")) return fallback;
+  // ブラウザと同じ読み方をして、別のサイトになるもの（// や、途中に改行・タブを混ぜたもの）を除く
+  try {
+    const url = new URL(next, "http://self.invalid");
+    return url.origin === "http://self.invalid" ? url.pathname + url.search + url.hash : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -37,7 +46,9 @@ export const getMember = cache(async (): Promise<MemberRow | null> => {
 export async function requireMember(nextPath?: string): Promise<MemberRow> {
   const member = await getMember();
   if (!member) {
-    redirect(nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login");
+    // ボタンを押したとき（サーバーの処理）にログインが切れていたら、理由を案内する。はじめて開いた人には出さない
+    const expired = (await headers()).has("next-action") ? "reason=expired&" : "";
+    redirect(nextPath ? `/login?${expired}next=${encodeURIComponent(nextPath)}` : "/login");
   }
   return member;
 }
@@ -83,12 +94,12 @@ export async function ensureMemberRow(userId: string): Promise<MemberRow | null>
     .maybeSingle();
   if (error) throw error;
   if (created && meta.marketing_opt_in) {
-    await admin.from("marketing_consents").insert({
+    await must(admin.from("marketing_consents").insert({
       member_id: userId,
       action: "grant",
       source: "signup",
       wording_version: meta.consent_version ?? null,
-    });
+    }));
   }
   return created ?? (await admin.from("members").select("*").eq("id", userId).single()).data;
 }
@@ -105,6 +116,12 @@ export const getStaff = cache(async (): Promise<StaffRow | null> => {
 
 export async function requireStaff(): Promise<StaffRow> {
   const staff = await getStaff();
-  if (!staff) redirect("/admin/login");
+  if (!staff) {
+    const h = await headers();
+    if (!h.has("next-action")) redirect("/admin/login");
+    // 保存などを押したときに切れていた：ログインのあと、押していた画面に戻れるようにする
+    const back = safeAdminPath(h.get("referer"));
+    redirect(`/admin/login?reason=expired${back ? `&next=${encodeURIComponent(back)}` : ""}`);
+  }
   return staff;
 }

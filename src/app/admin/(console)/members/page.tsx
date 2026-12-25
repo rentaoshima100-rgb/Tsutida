@@ -4,6 +4,7 @@ import { PageHeader, inputClass, selectClass } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
+import { searchFilter, searchPatterns } from "@/lib/domain/text";
 import { fiscalYearOf, formatJstCompact } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "会員" };
@@ -20,8 +21,8 @@ export default async function MembersPage(props: PageProps<"/admin/members">) {
   let query = admin.from("members").select("id, full_name, full_name_kana, email, phone, email_status, marketing_opt_in, withdrawn_at, created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(200);
   if (bad) query = query.neq("email_status", "ok").is("withdrawn_at", null);
   if (q) {
-    const like = `%${q.replace(/[%_,()]/g, "")}%`;
-    query = query.or(`full_name.ilike.${like},full_name_kana.ilike.${like},email.ilike.${like},phone.ilike.${like}`);
+    const patterns = searchPatterns(q);
+    query = patterns.length ? query.or(searchFilter(["full_name", "full_name_kana", "email", "phone"], patterns)) : query.is("id", null);
   }
   const [{ data: members, count }, { data: schools }] = await Promise.all([query, admin.from("schools").select("id, name").order("name")]);
   const year = fiscalYearOf(new Date());

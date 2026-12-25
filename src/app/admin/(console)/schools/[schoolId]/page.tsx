@@ -7,9 +7,10 @@ import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { requireStaff } from "@/lib/server/auth";
+import { rowVersion } from "@/lib/server/stale";
 import { createAdminClient } from "@/lib/supabase/server";
 import { fiscalYearOf } from "@/lib/domain/time";
-import { saveClass, saveSchool } from "../actions";
+import { deleteClass, deleteSchool, saveClass, saveSchool } from "../actions";
 
 export const metadata: Metadata = { title: "学校・園の詳細" };
 
@@ -32,7 +33,7 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
     <div className="space-y-5">
       <PageHeader title={school.name} actions={<Link href={codesHref} className="text-sm text-brand underline">登録コードを見る</Link>} />
       <Panel title="基本の情報">
-        <ActionForm action={saveSchool.bind(null, school.id)} className="grid gap-3 text-sm sm:grid-cols-2">
+        <ActionForm version={rowVersion("schools", school)} unsaved="学校・園の情報" action={saveSchool.bind(null, school.id)} className="grid gap-3 text-sm sm:grid-cols-2">
           <SchoolFields school={school} />
           <div><SubmitButton variant="outline">保存する</SubmitButton></div>
         </ActionForm>
@@ -61,7 +62,7 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
             {(classes ?? []).map((c) => (
               <tr key={c.id} className="border-t">
                 <td colSpan={5} className="py-1.5">
-                  <ActionForm action={saveClass.bind(null, school.id, c.id)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
+                  <ActionForm version={rowVersion("classes", c)} unsaved={`${c.grade_label} ${c.name}`} action={saveClass.bind(null, school.id, c.id)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
                     <input type="hidden" name="fiscalYear" value={year} />
                     <input name="gradeLabel" defaultValue={c.grade_label} className={`${inputClass} w-full min-w-0`} aria-label="学年" />
                     <input name="gradeOrder" type="number" defaultValue={c.grade_order} className={`${inputClass} w-full min-w-0`} aria-label="並び順" />
@@ -69,12 +70,15 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
                     <input name="capacity" type="number" defaultValue={c.capacity} className={`${inputClass} w-full min-w-0`} aria-label="人数" />
                     <SubmitButton size="sm" variant="outline">保存</SubmitButton>
                   </ActionForm>
+                  <ActionForm action={deleteClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」を消します。よろしいですか？（お子さまの登録があるクラスは消えません）`} className="text-right">
+                    <SubmitButton size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground">消す</SubmitButton>
+                  </ActionForm>
                 </td>
               </tr>
             ))}
             <tr className="border-t">
               <td colSpan={5} className="py-2">
-                <ActionForm action={saveClass.bind(null, school.id, null)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
+                <ActionForm unsaved="追加するクラス" action={saveClass.bind(null, school.id, null)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
                   <input type="hidden" name="fiscalYear" value={year} />
                   <input name="gradeLabel" placeholder={isGeneral ? "例：参加者" : "例：年長"} defaultValue={isGeneral && (classes ?? []).length === 0 ? "参加者" : undefined} className={`${inputClass} w-full min-w-0`} aria-label="学年" />
                   <input name="gradeOrder" type="number" placeholder="3" className={`${inputClass} w-full min-w-0`} aria-label="並び順" />
@@ -87,6 +91,9 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
           </tbody>
         </table>
       </Panel>
+      <ActionForm action={deleteSchool.bind(null, school.id)} confirm={`「${school.name}」を消します。元に戻せません。よろしいですか？`} className="text-right">
+        <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">間違えて作った学校・園を消す</SubmitButton>
+      </ActionForm>
     </div>
   );
 }

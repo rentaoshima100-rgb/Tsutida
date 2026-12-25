@@ -54,7 +54,7 @@ export function EmailForm({ current }: { current: string }) {
         <form action={confAction} className="space-y-4" noValidate>
           <Notice tone="info">{req.values?.email} に確認番号を送りました。</Notice>
           {conf.message && !conf.ok ? <Notice tone="error">{conf.message}</Notice> : null}
-          <Field id="token" label="確認番号（6桁）" error={conf.errors?.token}><Input id="token" name="token" inputMode="numeric" maxLength={6} className={`${bigInput} max-w-48 text-center font-mono text-xl tracking-[0.3em]`} /></Field>
+          <Field id="token" label="確認番号（6桁）" error={conf.errors?.token}><Input id="token" name="token" inputMode="numeric" maxLength={12} className={`${bigInput} max-w-48 text-center font-mono text-xl tracking-[0.3em]`} /></Field>
           <SubmitButton size="xl">メールアドレスを変更する</SubmitButton>
         </form>
       )}

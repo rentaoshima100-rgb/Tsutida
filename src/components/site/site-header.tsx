@@ -10,7 +10,7 @@ export async function SiteHeader() {
         <Link href={member ? "/events" : "/"} className="flex min-w-0 flex-col leading-tight">
           <span className="text-[0.7rem] font-bold tracking-wide text-muted-foreground">ツチダ映像</span>
           {/* サイト名はデザインの指定どおり、丸ゴシックのテラコッタ色。狭い画面（320px）でも1行に収める */}
-          <span className="whitespace-nowrap font-display text-[0.85rem] font-bold tracking-[0.04em] text-brand min-[380px]:text-[0.95rem] min-[380px]:tracking-[0.08em] min-[400px]:text-[1.05rem]">
+          <span className="whitespace-nowrap font-display text-[0.72rem] font-bold tracking-0 text-brand min-[340px]:text-[0.85rem] min-[340px]:tracking-[0.04em] min-[380px]:text-[0.95rem] min-[380px]:tracking-[0.08em] min-[400px]:text-[1.05rem]">
             スクールムービーストア
           </span>
         </Link>
@@ -25,10 +25,10 @@ export async function SiteHeader() {
           </nav>
         ) : (
           <nav aria-label="ログイン" className="flex shrink-0 items-center gap-1 text-sm min-[400px]:gap-2">
-            <Link href="/login" className="whitespace-nowrap rounded-lg px-2.5 py-2 font-bold hover:bg-accent min-[400px]:px-3">
+            <Link href="/login" className="whitespace-nowrap rounded-lg px-1.5 py-2 font-bold hover:bg-accent min-[360px]:px-2.5 min-[400px]:px-3">
               ログイン
             </Link>
-            <Link href="/signup" className="whitespace-nowrap rounded-lg bg-brand px-2.5 py-2 font-bold text-white hover:bg-brand-strong min-[400px]:px-3">
+            <Link href="/signup" className="whitespace-nowrap rounded-lg bg-brand px-2 py-2 min-[360px]:px-2.5 font-bold text-white hover:bg-brand-strong min-[400px]:px-3">
               会員登録
             </Link>
           </nav>

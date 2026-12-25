@@ -19,11 +19,12 @@ export function PaymentInstructions({
       <h2 className="text-lg font-bold">お支払いのご案内</h2>
       <p>
         <span className="font-bold">{dueAt ? `${formatJstDateTime(dueAt)}まで` : "期限まで"}</span>
-        に、<span className="font-bold">{formatYen(amountDue)}</span>をお支払いください。期限を過ぎると、ご注文は自動で取り消されます。
+        に、<span className="font-bold">{formatYen(amountDue)}</span>をお支払いください。期限を過ぎると、ご注文は自動で取り消されます（受付中であれば、もう一度ご注文いただけます）。
       </p>
+      <p className="text-sm text-muted-foreground">この案内は、マイページの注文履歴からいつでも見られます。</p>
       {details?.kind === "konbini" ? (
         <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">ファミリーマート・ローソン・ミニストップ・セイコーマートで払えます（セブン-イレブンでは払えません）。</p>
+          <p className="text-sm text-muted-foreground">ファミリーマート・ローソン・ミニストップ・セイコーマートで払えます（セブン-イレブンでは払えません）。払い方はお店ごとに違います。下の「払込票を開く」に、お店ごとの払い方と番号が載っています。</p>
           {details.stores.length > 0 ? (
             <ul className="divide-y divide-border rounded-xl border border-border">
               {details.stores.map((s) => (
@@ -40,7 +41,7 @@ export function PaymentInstructions({
           ) : null}
           {details.hostedVoucherUrl ? (
             <a href={details.hostedVoucherUrl} target="_blank" rel="noopener" className="inline-block font-bold text-brand underline underline-offset-4 print:hidden">
-              払込票を開く（Stripe）
+              払込票を開く（お店での払い方）
             </a>
           ) : null}
         </div>
@@ -62,7 +63,7 @@ export function PaymentInstructions({
           <p className="text-sm text-muted-foreground">この振込先は、あなた専用です。振込手数料はお客様のご負担です。</p>
           {details.hostedInstructionsUrl ? (
             <a href={details.hostedInstructionsUrl} target="_blank" rel="noopener" className="inline-block font-bold text-brand underline underline-offset-4 print:hidden">
-              振込先の案内を開く（Stripe）
+              振込先の案内を開く
             </a>
           ) : null}
         </div>

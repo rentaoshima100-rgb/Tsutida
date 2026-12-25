@@ -180,7 +180,7 @@
     text-wrap: pretty;
   }
   /* 見出し・ボタン・項目名など短い文言と管理画面の表は、言葉の途中で改行しない。長い本文にかけると右端がそろわないので、かけない */
-  h1, h2, h3, h4, button, label, legend, summary, dt, th, .prose-site td:first-child, .admin-console td {
+  h1, h2, h3, h4, a, button, label, legend, summary, dt, th, .prose-site td:first-child, .admin-console td {
     word-break: auto-phrase;
   }
   h1, h2, h3 {

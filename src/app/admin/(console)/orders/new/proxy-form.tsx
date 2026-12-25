@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { inputClass, selectClass } from "@/components/admin/ui";
+import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,11 +54,8 @@ export function ProxyOrderForm({
   const [state, formAction] = useActionState(action, initialFormState);
   const fixedDelivery: "school" | "mail" | null = isLate ? "mail" : deliveryMethod === "either" ? null : deliveryMethod;
   const [classId, setClassId] = useState("");
-  const classRef = useRef<HTMLSelectElement>(null);
-  // React は処理のあとフォームを初期値に戻す。エラーで戻ったときに、選んでいたクラスが「選ぶ」に戻らないようにする
-  useEffect(() => {
-    if (classId !== "" && classRef.current && classRef.current.value !== classId) classRef.current.value = classId;
-  }, [state, classId]);
+  // エラーで戻ったときに、選んでいたクラス・受け取り方法・支払い方法が最初の選択に戻らないようにする
+  const [formRef, keepInput] = useKeepInput(state);
   const [delivery, setDelivery] = useState<"school" | "mail">(fixedDelivery ?? "school");
   const [qty, setQty] = useState<Record<string, number>>({});
   const available: Method[] = [...(methods.konbini ? (["konbini"] as const) : []), ...(methods.bank_transfer ? (["bank_transfer"] as const) : []), "cash"];
@@ -78,14 +76,14 @@ export function ProxyOrderForm({
   const effectiveDelivery = fixedDelivery ?? delivery;
 
   return (
-    <form action={formAction} className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+    <form ref={formRef} onSubmit={keepInput} action={formAction} className="grid gap-6 lg:grid-cols-[1fr_18rem]">
       <div className="space-y-6">
         {state.message ? <Notice tone={state.ok ? "success" : "error"}>{state.message}</Notice> : null}
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-base font-bold">お子さま</legend>
           <Field label="学年・クラス" required>
-            <select ref={classRef} name="classId" required value={classId} onChange={(e) => setClassId(e.target.value)} className={`${selectClass} h-10 w-full max-w-sm`}>
+            <select name="classId" required value={classId} onChange={(e) => setClassId(e.target.value)} className={`${selectClass} h-10 w-full max-w-sm`}>
               <option value="" disabled>選ぶ</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
@@ -96,6 +94,12 @@ export function ProxyOrderForm({
               <input name="childKana" required maxLength={60} defaultValue={state.values?.childKana} className={`${inputClass} h-10 w-full`} autoComplete="off" />
             </Field>
           </div>
+          {state.values?.sameKana ? (
+            <label className="flex items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm font-bold">
+              <input type="checkbox" name="separateChild" className="size-4" />
+              {state.values.sameKana}さんとは別のお子さまとして登録する
+            </label>
+          ) : null}
         </fieldset>
 
         <fieldset className="space-y-2">

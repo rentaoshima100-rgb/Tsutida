@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { requireMember } from "@/lib/server/auth";
 import { loadOrderContext } from "@/lib/server/orders/context";
 import { PAYMENT_METHOD_LABEL } from "@/lib/domain/status";
-import { readCart } from "./actions";
+import { formatJstDateTime } from "@/lib/domain/time";
+import { createAdminClient } from "@/lib/supabase/server";
+import { Notice } from "@/components/site/notice";
+import { readCart } from "@/lib/server/orders/cart";
 import { OrderForm, type OrderFormProps } from "./order-form";
 
 export const metadata: Metadata = { title: "注文手続き", robots: { index: false } };
@@ -26,12 +29,26 @@ export default async function OrderPage(props: PageProps<"/events/[eventId]/orde
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-bold">注文手続き</h1>
-        <p>この行事の受付は終わっています。</p>
+        <p>
+          {ctx.window === "before_sale"
+            ? `受付前です。${formatJstDateTime(ctx.event.sale_starts_at)}から注文できます。`
+            : ctx.window === "closed"
+              ? "この行事の受付は終わっています。"
+              : "いま注文できる商品はありません。"}
+        </p>
         <Link href={`/events/${eventId}`} className="font-bold text-brand underline underline-offset-4">行事のページに戻る</Link>
       </div>
     );
   }
-  const saved = await readCart(eventId);
+  const saved = await readCart(member.id, eventId);
+  // ご家族のほかのアカウントの注文は見せない決まりなので、重ねて注文しないよう、確かめてもらう
+  const { count: otherAccounts } = await createAdminClient()
+    .from("member_children")
+    .select("id", { count: "exact", head: true })
+    .in("child_id", ctx.children.map((c) => c.childId))
+    .eq("fiscal_year", ctx.event.fiscal_year)
+    .is("revoked_at", null)
+    .neq("member_id", member.id);
   const quantities: Record<string, number> = {};
   for (const l of saved?.lines ?? []) quantities[`${l.productId}:${l.childId}`] = l.quantity;
   const form: OrderFormProps = {
@@ -71,6 +88,11 @@ export default async function OrderPage(props: PageProps<"/events/[eventId]/orde
         <p className="text-sm font-bold text-muted-foreground">{ctx.event.school.name}　{ctx.event.name}</p>
         <h1 className="text-2xl font-bold">注文手続き</h1>
       </div>
+      {otherAccounts ? (
+        <Notice tone="info" title="ご家族のほかのアカウントも登録されています">
+          ほかの方のご注文は、この画面には出ません。同じ商品を重ねて注文しないよう、ご家族で確かめてからご注文ください。
+        </Notice>
+      ) : null}
       <OrderForm {...form} />
     </div>
   );

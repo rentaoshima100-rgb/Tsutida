@@ -1,10 +1,14 @@
 import "server-only";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { recalcRemaining, type RecalcItem, type RecalcOrder } from "@/lib/domain/recalc";
 import { canMemberCancel } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
+import { appUrl } from "@/lib/env";
 import { getGateway } from "@/lib/server/payments";
+import { settleDraft } from "@/lib/server/payments/process";
 import { writeAudit } from "@/lib/server/audit";
+import { addAttention, REFUND_RETRY_NEEDED, removeAttention } from "./attention";
 import { activeItems, loadOrderById, type FullOrder, type FullOrderItem } from "./load";
 import { itemLine, refundNote, sendOrderMail } from "./mail";
 
@@ -76,6 +80,10 @@ async function cancelPaidItems(params: {
   }
   const refundAmount = order.total - re.total;
 
+  if (order.payment_method === "cash") {
+    // 現金は自動では返らない。返し忘れないよう、お客様に返すまで「要対応」に出しておく
+    await addAttention(order.id, `現金の注文の返金（${formatYen(refundAmount)}）を、お客様にお返ししてください。お返ししたら「対応済みにする」を押してください`, true);
+  }
   if (method === "stripe") {
     try {
       const refund = await getGateway().createRefund({
@@ -84,14 +92,11 @@ async function cancelPaidItems(params: {
         refundId: refundId as string,
         orderId: order.id,
       });
-      await admin.from("refunds").update({ stripe_refund_id: refund.id, status: refund.status }).eq("id", refundId as string);
+      await must(admin.from("refunds").update({ stripe_refund_id: refund.id, status: refund.status }).eq("id", refundId as string));
     } catch (e) {
       // 取り消しは済んでいる。返金だけ、管理画面からやり直す
       console.error("[refund] failed", e instanceof Error ? e.message : e);
-      await admin
-        .from("orders")
-        .update({ needs_attention: "返金の処理に失敗しました。注文の詳細から返金をやり直してください" })
-        .eq("id", order.id);
+      await addAttention(order.id, REFUND_RETRY_NEEDED);
     }
   }
 
@@ -131,6 +136,8 @@ async function cancelPendingOrder(params: {
   reason: string;
   actor: Actor;
   mailTemplate: "order_canceled" | "event_canceled";
+  /** 商品の中止のとき：中止した商品の明細（注文ごと取り消すが、ほかの商品は中止していないことを書き分ける） */
+  stopped?: FullOrderItem[];
 }): Promise<CancelResult> {
   const { order, reason, actor } = params;
   if (order.stripe_payment_intent_id) {
@@ -147,20 +154,39 @@ async function cancelPendingOrder(params: {
   });
   if (error) throw error;
   if (!moved) return { ok: false, error: "このご注文は取り消せません" };
+  // 銀行振込で一部だけ入金があった場合。取り消しても、その分のお金は残っている
+  const received = order.amount_received ?? 0;
+  if (received > 0) {
+    await addAttention(order.id, `一部の入金（${formatYen(received)}）があったまま取り消されました。返金してください`);
+  }
   await writeAudit({
     actorId: actor.id,
     actorType: actor.type,
     action: "order.cancel",
     targetType: "order",
     targetId: order.order_no,
-    detail: { reason, payment_status: "pending" },
+    detail: { reason, payment_status: "pending", ...(received > 0 ? { amount_received: received } : {}) },
   });
+  const lines = params.stopped ?? activeItems(order);
+  const others = activeItems(order).filter((i) => !lines.includes(i));
+  const paper = order.payment_method === "cash" ? "" : "払込票・振込先は使えなくなります。";
   await sendOrderMail(params.mailTemplate, order, {
     dedupeKey: `${params.mailTemplate}:${order.id}:pending`,
     vars: {
-      canceled_lines: activeItems(order).map((i) => itemLine(i)).join("\n"),
-      refund_amount: formatYen(0),
-      refund_note: "お支払い前のため、返金はありません。払込票・振込先は使えなくなります。",
+      canceled_lines: lines.map((i) => itemLine(i)).join("\n"),
+      refund_amount: formatYen(received),
+      refund_note: [
+        received > 0 ? `ご入金いただいた${formatYen(received)}の返金の方法を、ツチダ映像からご連絡します。${paper}` : `お支払い前のため、返金はありません。${paper}`,
+        // 払込票の金額は変えられないので、ほかの商品も一緒に取り消している
+        others.length > 0
+          ? `\n同じご注文の次の商品は販売中ですが、お支払いの金額が変わるため、ご注文ごと取り消しました。お手数ですが、もう一度ご注文ください。\n${others.map((i) => itemLine(i)).join("\n")}\n${appUrl(`/events/${order.event_id}`)}`
+          : "",
+      ].join(""),
+      // 注文ごと取り消したので、「取り消し後の内容」には何も残らない
+      order_lines: "（なし）",
+      shipping_fee: formatYen(0),
+      system_fee: formatYen(0),
+      total: formatYen(0),
     },
   });
   return { ok: true, refundAmount: 0 };
@@ -220,8 +246,8 @@ export async function retryRefund(staffId: string, refundRowId: string) {
     refundId: refund.id,
     orderId: order.id,
   });
-  await admin.from("refunds").update({ stripe_refund_id: res.id, status: res.status }).eq("id", refund.id);
-  await admin.from("orders").update({ needs_attention: null }).eq("id", order.id);
+  await must(admin.from("refunds").update({ stripe_refund_id: res.id, status: res.status }).eq("id", refund.id));
+  await removeAttention(order.id, REFUND_RETRY_NEEDED);
   await writeAudit({
     actorId: staffId,
     actorType: "staff",
@@ -233,51 +259,87 @@ export async function retryRefund(staffId: string, refundRowId: string) {
   return { ok: true as const };
 }
 
+/** 中止したのに、まだ取り消し・返金をしていない注文の数（途中の注文と、納品・発送が済んだものは数えない） */
+export async function countCancelRemaining(eventId: string, productId?: string): Promise<number> {
+  const admin = createAdminClient();
+  const base = () => {
+    let q = admin
+      .from("orders")
+      .select("id, items:order_items!inner(id)", { count: "exact", head: true })
+      .eq("event_id", eventId)
+      .is("items.canceled_at", null);
+    if (productId) q = q.eq("items.product_id", productId);
+    return q;
+  };
+  const [pending, paid] = await Promise.all([
+    base().eq("payment_status", "pending"),
+    base().in("payment_status", ["paid", "partially_refunded"]).in("items.fulfillment_status", ["accepted", "in_production", "provided"]),
+  ]);
+  if (pending.error || paid.error) throw pending.error ?? paid.error;
+  return (pending.count ?? 0) + (paid.count ?? 0);
+}
+
+/** 中止の処理にかける時間の目安。サーバーの制限時間より前に区切り、残りは「続き」で処理する */
+const CANCEL_TIME_BUDGET_MS = 200_000;
+const CANCEL_PARALLEL = 5;
+
 /**
  * 行事・商品の中止（9.6）：取り消し以外の明細をすべて取り消し、支払い済みは返金、
- * 支払い待ちは注文ごと取り消して、event_canceled を送る
+ * 支払い待ちは注文ごと取り消して、event_canceled を送る。
+ * 注文が多くて時間内に終わらなければ remaining に残りの件数を返す。もう一度呼ぶと、残りだけを処理する
  */
-export async function cancelEventOrProduct(staffId: string, params: { eventId: string; productId?: string; reason: string }) {
+export async function cancelEventOrProduct(
+  staffId: string,
+  params: { eventId: string; productId?: string; reason: string; timeBudgetMs?: number },
+) {
   const admin = createAdminClient();
+  const startedAt = Date.now();
   const now = new Date().toISOString();
-  if (params.productId) {
-    await admin
-      .from("products")
-      .update({ status: "canceled", canceled_at: now })
-      .eq("id", params.productId)
-      .eq("event_id", params.eventId);
-  } else {
-    await admin.from("events").update({ status: "canceled", canceled_at: now }).eq("id", params.eventId);
+  // 続きから処理するときに、中止の日時を書き換えない
+  const { error: stopError } = params.productId
+    ? await admin.from("products").update({ status: "canceled", canceled_at: now }).eq("id", params.productId).eq("event_id", params.eventId).neq("status", "canceled")
+    : await admin.from("events").update({ status: "canceled", canceled_at: now }).eq("id", params.eventId).neq("status", "canceled");
+  if (stopError) throw stopError;
+
+  // 関係する注文（取り消していない明細があるもの）
+  const targets: { id: string; order_no: string; payment_status: string; stripe_checkout_session_id: string | null }[] = [];
+  for (let from = 0; ; from += 1000) {
+    let q = admin
+      .from("orders")
+      .select("id, order_no, payment_status, stripe_checkout_session_id, items:order_items!inner(product_id)")
+      .eq("event_id", params.eventId)
+      .in("payment_status", ["draft", "pending", "paid", "partially_refunded"])
+      .is("items.canceled_at", null)
+      .order("id")
+      .range(from, from + 999);
+    if (params.productId) q = q.eq("items.product_id", params.productId);
+    const { data, error } = await q;
+    if (error) throw error;
+    targets.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
   }
 
-  const { data: orders } = await admin
-    .from("orders")
-    .select("id, payment_status, stripe_checkout_session_id")
-    .eq("event_id", params.eventId)
-    .in("payment_status", ["draft", "pending", "paid", "partially_refunded"]);
-
   const actor: Actor = { id: staffId, type: "staff" };
-  const results = { canceled: 0, refunded: 0, failed: [] as string[] };
-  for (const o of orders ?? []) {
-    if (o.payment_status === "draft") {
-      if (o.stripe_checkout_session_id) await getGateway().expireCheckoutSession(o.stripe_checkout_session_id).catch(() => {});
-      await admin.rpc("delete_draft_order", { p_order_id: o.id });
-      continue;
-    }
+  const results = { canceled: 0, refunded: 0, alreadyDelivered: 0, remaining: 0, failed: [] as string[] };
+
+  async function one(o: (typeof targets)[number]) {
+    if (o.payment_status === "draft" && (await settleDraft(o)) !== "settled") return;
     const order = await loadOrderById(o.id);
-    if (!order) continue;
+    if (!order || !["pending", "paid", "partially_refunded"].includes(order.payment_status)) return;
     const affected = activeItems(order).filter((i) => !params.productId || i.product_id === params.productId);
-    if (affected.length === 0) continue;
-    const res =
-      order.payment_status === "pending"
-        ? await cancelPendingOrder({ order, reason: params.reason, actor, mailTemplate: "event_canceled" })
-        : await cancelPaidItems({
-            order,
-            items: affected.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? "")),
-            reason: params.reason,
-            actor,
-            mailTemplate: "event_canceled",
-          });
+    if (affected.length === 0) return;
+    let res: CancelResult;
+    if (order.payment_status === "pending") {
+      res = await cancelPendingOrder({ order, reason: params.reason, actor, mailTemplate: "event_canceled", stopped: affected });
+    } else {
+      // もう納品・発送したものは、中止にしても取り消さない
+      const items = affected.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? ""));
+      if (items.length === 0) {
+        results.alreadyDelivered++;
+        return;
+      }
+      res = await cancelPaidItems({ order, items, reason: params.reason, actor, mailTemplate: "event_canceled" });
+    }
     if (res.ok) {
       results.canceled++;
       if (res.refundAmount > 0) results.refunded++;
@@ -285,6 +347,25 @@ export async function cancelEventOrProduct(staffId: string, params: { eventId: s
       results.failed.push(order.order_no);
     }
   }
+
+  const queue = [...targets];
+  const budget = params.timeBudgetMs ?? CANCEL_TIME_BUDGET_MS;
+  await Promise.all(
+    Array.from({ length: CANCEL_PARALLEL }, async () => {
+      while (queue.length > 0 && Date.now() - startedAt < budget) {
+        const o = queue.shift()!;
+        try {
+          await one(o);
+        } catch (e) {
+          // 1件の失敗で、残りの注文を止めない
+          console.error(`[cancel event] ${o.order_no}`, e instanceof Error ? e.message : e);
+          results.failed.push(o.order_no);
+        }
+      }
+    }),
+  );
+  results.remaining = queue.length;
+
   await writeAudit({
     actorId: staffId,
     actorType: "staff",

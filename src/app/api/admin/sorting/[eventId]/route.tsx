@@ -1,5 +1,5 @@
 import { staffOr401 } from "@/lib/server/admin-guard";
-import { sortingData } from "@/lib/server/fulfillment";
+import { DELIVERED, sortingData } from "@/lib/server/fulfillment";
 import { csvResponse, pdfResponse, renderPdf } from "@/lib/server/pdf/base";
 import { DEFAULT_LABEL_LAYOUT, DeliveryNoteDocument, SchoolLabelsDocument, SortingListDocument, type LabelLayout } from "@/lib/server/pdf/fulfillment-docs";
 import { getSettings } from "@/lib/server/settings";
@@ -18,7 +18,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/sortin
   const classIds = url.searchParams.getAll("class");
   const { data: event } = await createAdminClient().from("events").select("name, school:schools!inner(name)").eq("id", eventId).single();
   if (!event) return new Response("not found", { status: 404 });
-  const classes = (await sortingData(eventId)).filter((c) => classIds.length === 0 || classIds.includes(c.classId));
+  // done=1：納品済みの分（納品書をもう1枚ほしい、ラベルが破れたとき）
+  const classes = (await sortingData(eventId, url.searchParams.get("done") === "1" ? DELIVERED : undefined)).filter((c) => classIds.length === 0 || classIds.includes(c.classId));
   if (classes.length === 0) return new Response("対象の明細がありません（受付済み・制作中の、学校・園で受け取る分）", { status: 404 });
 
   if (doc === "csv") {

@@ -5,10 +5,25 @@ import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
-import { sortingData } from "@/lib/server/fulfillment";
+import { DELIVERED, sortingData } from "@/lib/server/fulfillment";
 import { deliver } from "./actions";
 
+// 注文の数だけ、状態の変更とメールの処理をするので時間がかかる
+export const maxDuration = 300;
+
 export const metadata: Metadata = { title: "仕分け（納品）" };
+
+function Documents({ base, done }: { base: string; done?: boolean }) {
+  const q = done ? "&done=1" : "";
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button asChild variant="outline"><a href={`${base}?doc=list${q}`} target="_blank" rel="noopener">仕分けリスト（PDF）</a></Button>
+      <Button asChild variant="outline"><a href={`${base}?doc=csv${q}`}>仕分けリスト（CSV）</a></Button>
+      <Button asChild variant="outline"><a href={`${base}?doc=labels${q}`} target="_blank" rel="noopener">お届けラベル（PDF）</a></Button>
+      <Button asChild variant="outline"><a href={`${base}?doc=delivery${q}`} target="_blank" rel="noopener">納品書（PDF）</a></Button>
+    </div>
+  );
+}
 
 // A11 仕分け：クラス別・名前順の仕分けリスト（PDF・CSV）、お届けラベル、納品書、「納品済み」へ一括変更
 export default async function SortingPage(props: PageProps<"/admin/sorting">) {
@@ -16,7 +31,7 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
   const sp = await props.searchParams;
   const eventId = typeof sp.event === "string" ? sp.event : "";
   const event = eventId ? await pickedEvent(eventId) : null;
-  const classes = event ? await sortingData(event.id) : [];
+  const [classes, done] = event ? await Promise.all([sortingData(event.id), sortingData(event.id, DELIVERED)]) : [[], []];
   const base = event ? `/api/admin/sorting/${event.id}` : "";
   return (
     <div className="space-y-4">
@@ -27,16 +42,19 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
           <Panel title="印刷・書き出し">
             {classes.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                この行事には、学校・園で受け取る注文（受付済み・制作中）がまだないため、出せる書類がありません。注文が入ると、ここに仕分けリスト・お届けラベル・納品書のボタンが出ます。
+                {done.length > 0
+                  ? "学校・園で受け取る分は、すべて「納品済み」です。"
+                  : "この行事には、学校・園で受け取る注文（受付済み・制作中）がまだないため、出せる書類がありません。注文が入ると、ここに仕分けリスト・お届けラベル・納品書のボタンが出ます。"}
               </p>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button asChild variant="outline"><a href={`${base}?doc=list`} target="_blank" rel="noopener">仕分けリスト（PDF）</a></Button>
-                <Button asChild variant="outline"><a href={`${base}?doc=csv`}>仕分けリスト（CSV）</a></Button>
-                <Button asChild variant="outline"><a href={`${base}?doc=labels`} target="_blank" rel="noopener">お届けラベル（PDF）</a></Button>
-                <Button asChild variant="outline"><a href={`${base}?doc=delivery`} target="_blank" rel="noopener">納品書（PDF）</a></Button>
-              </div>
+              <Documents base={base} />
             )}
+            {done.length > 0 ? (
+              <div className="mt-4 space-y-2 border-t pt-3">
+                <p className="text-sm text-muted-foreground">「納品済み」の分を、もう一度出す（{done.map((c) => c.label).join("・")}）</p>
+                <Documents base={base} done />
+              </div>
+            ) : null}
           </Panel>
           <Panel title="クラスごとの人数と、納品済みへの変更">
             {classes.length === 0 ? <p className="text-sm text-muted-foreground">受付済み・制作中の、学校・園で受け取る分はありません。</p> : (

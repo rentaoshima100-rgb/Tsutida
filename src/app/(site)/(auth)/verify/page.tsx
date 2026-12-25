@@ -25,12 +25,16 @@ export default async function VerifyPage(props: PageProps<"/verify">) {
       </div>
     );
   }
-  const masked = email.replace(/^(.{1,2}).*(@.*)$/, "$1***$2");
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <h1 className="text-2xl font-bold">確認番号の入力</h1>
       <p className="leading-8">
-        {masked} に、6桁の確認番号を送りました。メールに書かれた番号を入力してください。
+        <span className="font-bold [overflow-wrap:anywhere]">{email}</span> に、6桁の確認番号を送りました。メールに書かれた番号を入力してください。
+        <span className="block">
+          アドレスが違うときは、
+          <Link href="/signup?edit=1" className="font-bold text-brand underline underline-offset-4">メールアドレスを直す</Link>
+          を押してください。
+        </span>
       </p>
       {isDemo() ? (
         <Notice tone="info" title="デモ環境です">

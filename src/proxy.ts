@@ -18,10 +18,13 @@ function isAdminPath(pathname: string) {
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip");
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    // ここで行うのはトークンの確認と更新だけ。更新の回数制限も IP ごとなので、利用者の IP を渡す（server.ts の createAuthClient と同じ）
+    process.env.SUPABASE_SECRET_KEY!,
     {
+      global: { headers: ip ? { "sb-forwarded-for": ip } : {} },
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -39,6 +42,10 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   const { pathname, search } = request.nextUrl;
+
+  // ボタンの送信（Server Action）は、ここで転送しない。転送するとブラウザが返事を読めず、英語の真っ白な画面になる。
+  // ログインの確認は、それぞれの処理の最初（requireMember・requireStaff）で行い、そこからログインの画面へ移す
+  if (request.headers.has("next-action")) return response;
 
   if (isMemberPath(pathname) && !claims) {
     const url = request.nextUrl.clone();

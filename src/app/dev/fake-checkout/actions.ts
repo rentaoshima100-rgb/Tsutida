@@ -33,7 +33,7 @@ export async function fakeIssueVoucher(orderId: string, sessionId: string, succe
     orderId,
     sessionId,
     paymentIntentId: `fake_pi_${orderId}`,
-    details: fakeDetails(method, order?.total ?? 0),
+    details: fakeDetails(method, order?.total ?? 0, orderId),
   });
   redirect(sameOrigin(successUrl));
 }

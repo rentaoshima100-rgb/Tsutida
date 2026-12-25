@@ -6,6 +6,7 @@ import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { getSettings } from "@/lib/server/settings";
+import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
 import { productLabel } from "@/lib/domain/status";
@@ -23,12 +24,16 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
   const admin = createAdminClient();
   const now = new Date();
 
-  const { data: events } = await admin
-    .from("events")
-    .select("id, name, sale_starts_at, deadline_at, late_enabled, late_until, school:schools!inner(name)")
-    .eq("status", "published")
-    .order("deadline_at");
-  const selling = (events ?? []).filter((e) => {
+  const events = await readAll((a, b) =>
+    admin
+      .from("events")
+      .select("id, name, sale_starts_at, deadline_at, late_enabled, late_until, school:schools!inner(name)")
+      .eq("status", "published")
+      .order("deadline_at")
+      .order("id")
+      .range(a, b),
+  );
+  const selling = events.filter((e) => {
     const w = orderWindow(e, now);
     return w === "open" || w === "late";
   });
@@ -84,7 +89,7 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">行事（受付中のもの）</span>
-          <AutoSubmitSelect name="event" defaultValue={picked?.id ?? ""} className={`${selectClass} min-w-80`}>
+          <AutoSubmitSelect guard="proxy-order" name="event" defaultValue={picked?.id ?? ""} className={`${selectClass} min-w-80`}>
             <option value="" disabled>選ぶ</option>
             {selling.map((e) => (
               <option key={e.id} value={e.id}>
@@ -101,7 +106,7 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
             締切 {formatJstCompact(picked.deadline_at)}
             {orderWindow(picked, now) === "late" && picked.late_until ? `（締切後の受付は ${formatJstCompact(picked.late_until)} まで。郵送のみ・締切後の価格）` : ""}
           </p>
-          {form}
+          <div id="proxy-order">{form}</div>
         </Panel>
       ) : null}
     </div>

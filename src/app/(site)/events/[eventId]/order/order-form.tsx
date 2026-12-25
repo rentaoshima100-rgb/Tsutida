@@ -3,6 +3,7 @@
 import { Minus, Plus } from "lucide-react";
 import { useActionState, useMemo, useState } from "react";
 import { Field, bigInput } from "@/components/forms/field";
+import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,8 @@ const key = (productId: string, childId: string) => `${productId}:${childId}`;
 export function OrderForm(props: OrderFormProps) {
   const action = reviewOrder.bind(null, props.eventId);
   const [state, formAction] = useActionState(action, initialFormState);
+  // エラーで戻ったときに、受け取り方法と支払い方法の選択の印が、最初の選択に戻って見えないようにする
+  const [formRef, keepInput] = useKeepInput(state);
   const [qty, setQty] = useState<Record<string, number>>(props.initial.quantities);
   const [delivery, setDelivery] = useState(props.initial.deliveryMethod);
   const [shipping, setShipping] = useState(props.initial.shipping);
@@ -69,7 +72,7 @@ export function OrderForm(props: OrderFormProps) {
   const e = state.errors ?? {};
 
   return (
-    <form action={formAction} className="space-y-8" noValidate>
+    <form ref={formRef} onSubmit={keepInput} action={formAction} className="space-y-8" noValidate>
       <input type="hidden" name="cart" value={cart} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
 
@@ -77,7 +80,7 @@ export function OrderForm(props: OrderFormProps) {
         <h2 className="text-lg font-bold">商品と枚数</h2>
         {props.children.map((c) => (
           <fieldset key={c.childId} className="rounded-2xl border border-border p-4">
-            <legend className="px-1 font-bold">{c.label}の分</legend>
+            <legend className="px-1 font-bold">{c.label}</legend>
             <ul className="mt-1 divide-y divide-border">
               {props.products.filter((p) => c.productIds.includes(p.id)).map((p) => {
                 const k = key(p.id, c.childId);
@@ -91,6 +94,7 @@ export function OrderForm(props: OrderFormProps) {
                         {formatYen(unit)}
                         {!props.isLate && p.secondPrice && p.secondPrice !== p.price ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
                       </p>
+                      {q >= 9 ? <p className="text-sm text-muted-foreground">1回のご注文は9枚までです</p> : null}
                     </div>
                     <div className="flex items-center gap-1" role="group" aria-label={`${c.label}の${productLabel(p.name, p.media)}の枚数`}>
                       <button type="button" className="flex size-12 items-center justify-center rounded-xl border border-input disabled:opacity-40" onClick={() => setQty({ ...qty, [k]: Math.max(0, q - 1) })} disabled={q === 0} aria-label="1枚減らす">
@@ -115,7 +119,7 @@ export function OrderForm(props: OrderFormProps) {
           <div className="grid gap-2 sm:grid-cols-2">
             {props.deliveryOptions.map((d) => (
               <label key={d} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#fdf6f1]">
-                <input type="radio" name="delivery" checked={delivery === d} onChange={() => setDelivery(d)} className="mt-1 size-5 accent-[var(--brand)]" />
+                <input type="radio" name="delivery" value={d} checked={delivery === d} onChange={() => setDelivery(d)} className="mt-1 size-5 accent-[var(--brand)]" />
                 <span>
                   <span className="block font-bold">{d === "school" ? "学校・園で受け取る" : "自宅へ郵送"}</span>
                   <span className="text-sm text-muted-foreground">{d === "school" ? "送料はかかりません" : `送料 ${formatYen(props.shippingFee)}`}</span>
@@ -154,7 +158,7 @@ export function OrderForm(props: OrderFormProps) {
         <div className="space-y-2">
           {props.paymentMethods.map((m) => (
             <label key={m.method} className="flex items-start gap-3 rounded-xl border border-border p-4 has-checked:border-brand has-checked:bg-[#fdf6f1] has-disabled:opacity-60">
-              <input type="radio" name="method" checked={method === m.method} disabled={Boolean(m.disabledReason)} onChange={() => setMethod(m.method)} className="mt-1 size-5 accent-[var(--brand)]" />
+              <input type="radio" name="method" value={m.method} checked={method === m.method} disabled={Boolean(m.disabledReason)} onChange={() => setMethod(m.method)} className="mt-1 size-5 accent-[var(--brand)]" />
               <span>
                 <span className="block font-bold">{m.label}</span>
                 <span className="text-sm text-muted-foreground">{m.disabledReason ?? m.note}</span>

@@ -1,17 +1,20 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { appUrl } from "@/lib/env";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { dueDeadlineReminder, paymentReminderDue, saleStartSendAt } from "@/lib/domain/deadlines";
+import { dueDeadlineReminder, paymentReminderDue, saleStartSendAt, whenLabel } from "@/lib/domain/deadlines";
+import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL } from "@/lib/domain/status";
-import { fiscalYearOf, formatJstDateTime, formatJstMonthDay, jstDate } from "@/lib/domain/time";
+import { diffDays, fiscalYearOf, formatJstDateTime, formatJstMonthDay, jstDate } from "@/lib/domain/time";
 import { alertStaff } from "@/lib/server/alerts";
 import { writeAudit } from "@/lib/server/audit";
 import { enqueueMails, processMailQueue, type MailItem } from "@/lib/server/mail/queue";
 import { getGateway } from "@/lib/server/payments";
+import { addAttention } from "@/lib/server/orders/attention";
 import { loadOrderById } from "@/lib/server/orders/load";
 import { sendOrderMail } from "@/lib/server/orders/mail";
-import { processPaymentEvent } from "@/lib/server/payments/process";
+import { processPaymentEvent, settleDraft } from "@/lib/server/payments/process";
 import { getSettings } from "@/lib/server/settings";
 
 // 定期処理（12章）。どのジョブも何回実行しても結果が同じになるように書く。
@@ -37,22 +40,54 @@ async function withLock(name: string, fn: () => Promise<JobResult>): Promise<Job
   }
 }
 
+/**
+ * 1件ずつ処理する。途中の1件が失敗しても残りは続け、最後にまとめてエラーにする（監視のメールに出る）。
+ * 失敗した分は、次の回でもう一度試される
+ */
+async function forEachSafely<T extends { id: string }>(rows: T[], fn: (row: T) => Promise<void>) {
+  const errors: string[] = [];
+  for (const row of rows) {
+    try {
+      await fn(row);
+    } catch (e) {
+      errors.push(`${row.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (errors.length > 0) throw new Error(`${rows.length}件のうち${errors.length}件が失敗しました（残りは処理済み） ${errors.slice(0, 5).join(" / ")}`);
+}
+
+/** 行事のお知らせを送る会員（1回に読めるのは1,000人までなので、続きも読む） */
+export async function loadEventAudience(eventId: string, unorderedOnly: boolean) {
+  const admin = createAdminClient();
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .rpc("event_audience", { p_event_id: eventId, p_unordered_only: unorderedOnly })
+      .order("member_id")
+      .range(from, from + 999);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
+
 /** J1 販売開始のお知らせ */
 export async function jobSaleStarted(now = new Date()) {
   const admin = createAdminClient();
-  const { data: events } = await admin
+  const { data: events, error: eventsError } = await admin
     .from("events")
     .select("*, school:schools!inner(name)")
     .eq("status", "published")
     .is("sale_start_notified_at", null)
     .lte("sale_starts_at", now.toISOString());
+  if (eventsError) throw eventsError;
   let mails = 0;
-  for (const ev of events ?? []) {
-    if (now < saleStartSendAt(ev.sale_starts_at)) continue;
+  await forEachSafely(events ?? [], async (ev) => {
+    if (now < saleStartSendAt(ev.sale_starts_at)) return;
     if (now.getTime() < new Date(ev.deadline_at).getTime()) {
-      const { data: audience, error } = await admin.rpc("event_audience", { p_event_id: ev.id, p_unordered_only: false });
-      if (error) throw error;
-      const items: MailItem[] = (audience ?? []).map((a) => ({
+      // 受付が始まってすぐに注文した人には送らない
+      const audience = await loadEventAudience(ev.id, true);
+      const items: MailItem[] = audience.map((a) => ({
         to: a.email,
         memberId: a.member_id,
         eventId: ev.id,
@@ -70,12 +105,12 @@ export async function jobSaleStarted(now = new Date()) {
       const r = await enqueueMails("sale_started", items);
       mails += r.queued;
     }
-    await admin
+    await must(admin
       .from("events")
       .update({ sale_start_notified_at: now.toISOString() })
       .eq("id", ev.id)
-      .is("sale_start_notified_at", null);
-  }
+      .is("sale_start_notified_at", null));
+  });
   return { events: events?.length ?? 0, mails };
 }
 
@@ -88,9 +123,8 @@ export async function enqueueUnorderedReminder(
   const admin = createAdminClient();
   const { data: ev } = await admin.from("events").select("*, school:schools!inner(name)").eq("id", eventId).single();
   if (!ev) return 0;
-  const { data: audience, error } = await admin.rpc("event_audience", { p_event_id: eventId, p_unordered_only: true });
-  if (error) throw error;
-  const items: MailItem[] = (audience ?? []).map((a) => ({
+  const audience = await loadEventAudience(eventId, true);
+  const items: MailItem[] = audience.map((a) => ({
     to: a.email,
     memberId: a.member_id,
     eventId,
@@ -102,6 +136,7 @@ export async function enqueueUnorderedReminder(
       unordered_child_names: a.unordered_child_names.map((n: string) => `${n}さん`).join("、"),
       deadline: formatJstDateTime(ev.deadline_at),
       deadline_date: formatJstMonthDay(ev.deadline_at),
+      deadline_when: whenLabel(ev.deadline_at),
       late_until: ev.late_until ? formatJstDateTime(ev.late_until) : "",
       late_delivery_note: ev.late_delivery_note ?? "",
       event_url: appUrl(`/events/${ev.id}`),
@@ -115,18 +150,19 @@ export async function enqueueUnorderedReminder(
 export async function jobDeadlineReminders(now = new Date()) {
   const admin = createAdminClient();
   const soon = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000);
-  const { data: events } = await admin
+  const { data: events, error } = await admin
     .from("events")
     .select("id, sale_starts_at, deadline_at, late_enabled, late_until")
     .eq("status", "published")
     .gt("deadline_at", now.toISOString())
     .lt("deadline_at", soon.toISOString());
+  if (error) throw error;
   let mails = 0;
-  for (const ev of events ?? []) {
+  await forEachSafely(events ?? [], async (ev) => {
     const kind = dueDeadlineReminder(ev, now);
-    if (!kind) continue;
+    if (!kind) return;
     mails += await enqueueUnorderedReminder(ev.id, kind, new Date(ev.deadline_at).toISOString());
-  }
+  });
   return { events: events?.length ?? 0, mails };
 }
 
@@ -134,22 +170,23 @@ export async function jobDeadlineReminders(now = new Date()) {
 export async function jobPaymentReminders(now = new Date()) {
   const admin = createAdminClient();
   const soon = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
-  const { data: orders } = await admin
+  const { data: orders, error } = await admin
     .from("orders")
     .select("id, payment_due_at")
     .eq("payment_status", "pending")
     .gt("payment_due_at", now.toISOString())
     .lt("payment_due_at", soon.toISOString());
+  if (error) throw error;
   let mails = 0;
-  for (const o of orders ?? []) {
-    if (!o.payment_due_at || !paymentReminderDue(o.payment_due_at, now)) continue;
+  await forEachSafely(orders ?? [], async (o) => {
+    if (!o.payment_due_at || !paymentReminderDue(o.payment_due_at, now)) return;
     const order = await loadOrderById(o.id);
-    if (!order) continue;
+    if (!order) return;
     const r = await sendOrderMail("payment_due_reminder", order, {
       dedupeKey: `payment_due_reminder:${o.id}:${o.payment_due_at}`,
     });
     mails += r?.queued ?? 0;
-  }
+  });
   return { orders: orders?.length ?? 0, mails };
 }
 
@@ -160,17 +197,18 @@ export async function jobPaymentReminders(now = new Date()) {
 export async function jobExpirePending(now = new Date()) {
   const admin = createAdminClient();
   const gateway = getGateway();
-  const { data: orders } = await admin
+  const { data: orders, error } = await admin
     .from("orders")
     .select("id, order_no, payment_method, payment_due_at, stripe_payment_intent_id, amount_received")
     .eq("payment_status", "pending")
     .lt("payment_due_at", now.toISOString());
   let canceled = 0;
   let checked = 0;
-  for (const o of orders ?? []) {
+  if (error) throw error;
+  await forEachSafely(orders ?? [], async (o) => {
     if (o.payment_method === "konbini") {
       const graceOver = now.getTime() > new Date(o.payment_due_at!).getTime() + 3 * 24 * 60 * 60 * 1000;
-      if (!graceOver || !o.stripe_payment_intent_id) continue;
+      if (!graceOver || !o.stripe_payment_intent_id) return;
       checked++;
       const pi = await gateway.getPaymentIntent(o.stripe_payment_intent_id);
       if (pi.status === "succeeded") {
@@ -179,18 +217,23 @@ export async function jobExpirePending(now = new Date()) {
         await processPaymentEvent({ type: "payment.failed", orderId: o.id, paymentIntentId: o.stripe_payment_intent_id });
         canceled++;
       }
-      continue;
+      return;
     }
-    if (o.payment_method !== "bank_transfer") continue;
-    if (o.stripe_payment_intent_id) await gateway.cancelPaymentIntent(o.stripe_payment_intent_id);
+    if (o.payment_method !== "bank_transfer") return;
+    if (o.stripe_payment_intent_id) {
+      // 期限の直前の入金で、通知だけが遅れていることがある。取り消す前に確かめる
+      const pi = await gateway.getPaymentIntent(o.stripe_payment_intent_id);
+      if (pi.status === "succeeded") {
+        await processPaymentEvent({ type: "payment.succeeded", orderId: o.id, paymentIntentId: o.stripe_payment_intent_id });
+        return;
+      }
+      await gateway.cancelPaymentIntent(o.stripe_payment_intent_id);
+    }
     const { data: moved } = await admin.rpc("cancel_unpaid_order", { p_order_id: o.id, p_reason: "支払期限切れ" });
-    if (!moved) continue;
+    if (!moved) return;
     canceled++;
     if (o.amount_received > 0) {
-      await admin
-        .from("orders")
-        .update({ needs_attention: `一部の入金（${o.amount_received}円）があったまま期限切れになりました。返金してください` })
-        .eq("id", o.id);
+      await addAttention(o.id, `一部の入金（${formatYen(o.amount_received)}）があったまま期限切れになりました。返金してください`);
     }
     const order = await loadOrderById(o.id);
     if (order) await sendOrderMail("order_auto_canceled", order, { dedupeKey: `order_auto_canceled:${o.id}` });
@@ -202,7 +245,7 @@ export async function jobExpirePending(now = new Date()) {
       targetId: o.order_no,
       detail: { reason: "支払期限切れ（定期処理）" },
     });
-  }
+  });
   return { canceled, checked };
 }
 
@@ -217,16 +260,17 @@ export async function jobFixProduction(now = new Date()) {
 export async function jobCleanupDrafts(now = new Date()) {
   const admin = createAdminClient();
   const before = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
-  const { data: drafts } = await admin
+  const { data: drafts, error } = await admin
     .from("orders")
     .select("id, stripe_checkout_session_id")
     .eq("payment_status", "draft")
     .lt("created_at", before);
-  for (const d of drafts ?? []) {
-    if (d.stripe_checkout_session_id) await getGateway().expireCheckoutSession(d.stripe_checkout_session_id).catch(() => {});
-    await admin.rpc("delete_draft_order", { p_order_id: d.id });
-  }
-  return { deleted: drafts?.length ?? 0 };
+  if (error) throw error;
+  const counts = { deleted: 0, settled: 0, kept: 0 };
+  await forEachSafely(drafts ?? [], async (d) => {
+    counts[await settleDraft(d)]++;
+  });
+  return counts;
 }
 
 /** J7 新年度の登録コードの入力のお願い（設定の日以降の最初の実行で、その年度に1回） */
@@ -239,16 +283,22 @@ export async function jobNewYear(now = new Date()) {
   if (today < sendDay) return "not yet";
   const { data: marker } = await admin.from("settings").select("value").eq("key", "new_year_mail_sent_year").maybeSingle();
   if (marker && Number(marker.value) >= fy) return "already sent";
+  // 年度の途中でサイトを始めたとき（送る日から1か月以上あと）に、その年度のお願いを送らない
+  if (diffDays(sendDay, today) > 31) {
+    await must(admin.from("settings").upsert({ key: "new_year_mail_sent_year", value: fy, is_public: false }));
+    return "skipped (too late)";
+  }
 
   let queued = 0;
   for (let from = 0; ; from += 1000) {
-    const { data: members } = await admin
+    const { data: members, error } = await admin
       .from("members")
       .select("id, email, full_name")
       .is("withdrawn_at", null)
       .eq("email_status", "ok")
-      .order("created_at")
+      .order("id")
       .range(from, from + 999);
+    if (error) throw error;
     if (!members || members.length === 0) break;
     const r = await enqueueMails(
       "new_year_code",
@@ -262,7 +312,7 @@ export async function jobNewYear(now = new Date()) {
     queued += r.queued;
     if (members.length < 1000) break;
   }
-  await admin.from("settings").upsert({ key: "new_year_mail_sent_year", value: fy, is_public: false });
+  await must(admin.from("settings").upsert({ key: "new_year_mail_sent_year", value: fy, is_public: false }));
   return { queued };
 }
 

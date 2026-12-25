@@ -1,6 +1,6 @@
 import "server-only";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { base } from "./base";
+import { base, qrDataUrl, renderPdf } from "./base";
 import { deliveryText, systemFeeText, type FlyerData } from "@/lib/server/flyers";
 import { formatYen } from "@/lib/domain/pricing";
 import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
@@ -34,10 +34,15 @@ const s = StyleSheet.create({
 });
 
 /** 行事の案内チラシ（A4・1枚）。登録コードを載せると、全員に同じチラシを配るだけで登録まで進める */
-export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; qr: string; phoneOrders: boolean; withCode: boolean }) {
+export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: { d: FlyerData; qr: string; phoneOrders: boolean; withCode: boolean; packed?: boolean }) {
   const hasSecond = d.products.some((p) => p.secondPrice !== null);
   const hasLate = d.lateUntil !== null && d.products.some((p) => p.latePrice !== null);
   const b = d.business;
+  // 種目が多くて1枚に入らないときは、横に並べて書き（種目の途中では改行しない）、行の間も少し詰める
+  const contents = d.contents?.trim() || `${d.eventName}の様子を収録しています。`;
+  const items = contents.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const h = packed ? [s.h, { marginTop: 5, marginBottom: 2 }] : [s.h];
+  const row = packed ? [s.row, { paddingVertical: 2.5 }] : [s.row];
   return (
     <Document title={`${d.eventName} のご案内`}>
       <Page size="A4" style={s.page}>
@@ -51,7 +56,11 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; 
           <View style={s.top}>
             <View style={{ flex: 1 }}>
               <Text style={[s.h, { marginTop: 0 }]}>収録内容</Text>
-              <Text>{d.contents?.trim() || `${d.eventName}の様子を収録しています。`}</Text>
+              {packed && items.length > 1 ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14 }}>
+                  {items.map((t, i) => <Text key={i} style={{ maxWidth: "100%" }}>・{t}</Text>)}
+                </View>
+              ) : <Text>{contents}</Text>}
               {withCode && d.code ? (
                 <View style={s.codeBox} wrap={false}>
                   <Text style={s.codeLabel}>登録コード（{d.schoolName} {d.fiscalYear}年度・皆さん共通）</Text>
@@ -67,16 +76,16 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; 
             </View>
           </View>
 
-          <Text style={s.h}>商品と価格（税込）</Text>
-          <View style={[s.row, { fontWeight: "bold" }]}>
+          <Text style={h}>商品と価格（税込）</Text>
+          <View style={[...row, { fontWeight: "bold" }]}>
             <Text style={{ flex: 1 }}>商品</Text>
             <Text style={{ width: 80, textAlign: "right" }}>1枚目</Text>
             {hasSecond ? <Text style={{ width: 90, textAlign: "right" }}>2枚目から</Text> : null}
             {hasLate ? <Text style={{ width: 90, textAlign: "right" }}>締切後</Text> : null}
           </View>
           {d.products.map((p) => (
-            <View key={p.id} style={s.row}>
-              <Text style={{ flex: 1 }}>{p.name}</Text>
+            <View key={p.id} style={row}>
+              <Text style={{ flex: 1 }}>{p.name}{p.limited ? `（${p.limited}）` : ""}</Text>
               <Text style={{ width: 80, textAlign: "right" }}>{formatYen(p.price)}</Text>
               {hasSecond ? <Text style={{ width: 90, textAlign: "right" }}>{p.secondPrice !== null ? formatYen(p.secondPrice) : "—"}</Text> : null}
               {hasLate ? <Text style={{ width: 90, textAlign: "right" }}>{p.latePrice !== null ? formatYen(p.latePrice) : "—"}</Text> : null}
@@ -86,7 +95,7 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; 
 
           {d.systemFeePercent > 0 ? <Text style={[base.small, { marginTop: 3 }]}>{systemFeeText(d)}（1円未満は切り捨て）。</Text> : null}
 
-          <View style={s.deadline}>
+          <View style={packed ? [s.deadline, { marginTop: 5, paddingVertical: 5 }] : s.deadline}>
             <Text style={s.deadlineLabel}>ご注文の締切</Text>
             <Text style={s.deadlineValue}>{formatJstDateTime(d.deadlineAt)}</Text>
           </View>
@@ -94,25 +103,25 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; 
             <Text style={[base.small, { marginTop: 3 }]}>締切のあとも {formatJstDateTime(d.lateUntil)} まで受け付けます（郵送のみ・締切後の価格）。</Text>
           ) : null}
 
-          <Text style={s.h}>お届け</Text>
+          <Text style={h}>お届け</Text>
           <Text>{deliveryText(d)}</Text>
           {d.deliveryNote ? <Text style={{ marginTop: 2 }}>{d.deliveryNote}</Text> : null}
 
-          <Text style={s.h}>ご注文の方法</Text>
+          <Text style={h}>ご注文の方法</Text>
           {[
             "上の QR コードを読み取るか、下のアドレスを開きます",
             "はじめての方は、メールアドレスで会員登録をします",
             withCode && d.code ? "上の登録コードを入力し、お子さまのクラスとお名前を登録します（年度に1回だけ）" : "お配りした登録コードを入力して、お子さまを登録します（年度に1回だけ）",
             "商品と枚数を選んで、お支払いをします",
           ].map((t, i) => (
-            <View key={t} style={s.step}>
+            <View key={t} style={packed ? [s.step, { marginBottom: 1 }] : s.step}>
               <Text style={s.stepNo}>{i + 1}</Text>
               <Text style={{ flex: 1 }}>{t}</Text>
             </View>
           ))}
           <Text style={[base.small, { marginTop: 2 }]}>{d.orderUrl}</Text>
 
-          <Text style={s.h}>お支払い方法</Text>
+          <Text style={h}>お支払い方法</Text>
           <Text>{d.paymentMethods.join("・")}</Text>
           <Text style={[base.small, { marginTop: 2 }]}>ご注文の取り消しは、締切までマイページからできます。くわしくは注文サイトの「キャンセル・交換について」をご覧ください。</Text>
           {phoneOrders && b.phone ? (
@@ -129,4 +138,15 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode }: { d: FlyerData; 
       </Page>
     </Document>
   );
+}
+
+/** チラシの PDF。1枚に入らないときは、収録内容を詰めて作り直す。pages は、できあがったページ数 */
+export async function flyerPdf(d: FlyerData, options: { phoneOrders: boolean; withCode: boolean }): Promise<{ pdf: Buffer; pages: number }> {
+  const withCode = options.withCode && d.code !== null;
+  const qr = await qrDataUrl(withCode && d.codeUrl ? d.codeUrl : d.orderUrl);
+  const make = (packed: boolean) => renderPdf(<FlyerDocument d={d} qr={qr} phoneOrders={options.phoneOrders} withCode={withCode} packed={packed} />);
+  const pageCount = (pdf: Buffer) => pdf.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g)?.length ?? 1;
+  let pdf = await make(false);
+  if (pageCount(pdf) > 1) pdf = await make(true);
+  return { pdf, pages: pageCount(pdf) };
 }

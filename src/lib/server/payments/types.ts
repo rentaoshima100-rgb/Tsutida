@@ -29,16 +29,20 @@ export type PaymentDetails = KonbiniDetails | BankTransferDetails;
 export type CheckoutParams = {
   orderId: string;
   orderNo: string;
-  method: OnlineMethod;
+  method: "card" | "paypay";
   lineItems: { name: string; amount: number }[];
   customerEmail: string;
-  customerId?: string;
-  konbiniDays?: number;
   successUrl: string;
   cancelUrl: string;
 };
 
-export type ProxyPaymentParams = {
+/**
+ * コンビニ払い・銀行振込の払込票・振込先を、Checkout を通さずに直接発行する（ネット注文・代理注文の両方）。
+ * Checkout で出した払込票は、あとから取り消せない（Stripe の決まり：Checkout の支払いは直接取り消せず、
+ * 手続きの済んだ Checkout は失効もできない）。取り消し・期限切れ・行事の中止で必ず止められるように、この方法を使う
+ */
+export type DeferredPaymentParams = {
+  channel: "web" | "proxy";
   orderId: string;
   orderNo: string;
   method: "konbini" | "bank_transfer";
@@ -60,10 +64,18 @@ export type RefundParams = {
 export interface PaymentGateway {
   readonly name: "stripe" | "fake";
   createCheckoutSession(p: CheckoutParams): Promise<{ sessionId: string; url: string }>;
-  expireCheckoutSession(sessionId: string): Promise<void>;
-  /** 銀行振込に使う Stripe の顧客（なければ作る） */
-  ensureCustomer(p: { existingId?: string | null; name: string; email?: string | null; memberId?: string; idempotencyKey?: string }): Promise<string>;
-  createProxyPayment(p: ProxyPaymentParams): Promise<{ paymentIntentId: string; details: PaymentDetails }>;
+  /**
+   * 決済画面を使えなくする。すでに手続きが済んでいたら（支払い済み・払込票の発行済み）使えなくはできないので、
+   * あとから届くはずの通知と同じ内容を返す
+   */
+  closeCheckoutSession(sessionId: string): Promise<{ closed: true } | { closed: false; event: PaymentEvent }>;
+  /**
+   * 銀行振込に使う Stripe の顧客。注文ごとに作る（ネット注文・代理注文とも）。
+   * 顧客ごとに振込先の口座が分かれ、残高も分かれるので、前の注文の払いすぎや、取り消したあとの振込が、次の注文に混ざらない
+   */
+  createOrderCustomer(p: { orderId: string; name: string; email?: string | null; memberId?: string }): Promise<string>;
+  /** paid：発行と同時に支払いが済んだ（顧客に残高があったとき）。details：払込票・振込先（受け取れなければ null） */
+  createDeferredPayment(p: DeferredPaymentParams): Promise<{ paymentIntentId: string; details: PaymentDetails | null; paid: boolean }>;
   cancelPaymentIntent(paymentIntentId: string): Promise<void>;
   getPaymentIntent(paymentIntentId: string): Promise<{ status: string; amountReceived: number }>;
   createRefund(p: RefundParams): Promise<{ id: string; status: "pending" | "succeeded" | "failed" }>;
@@ -90,6 +102,8 @@ export type PaymentEvent =
       status: "pending" | "succeeded" | "failed";
       failureReason: string | null;
     }
+  /** 銀行振込：払いすぎ、または取り消したあとの振込で、お金が Stripe の顧客の残高に残っている */
+  | { type: "balance.leftover"; orderId: string | null; customerId: string; amount: number }
   | { type: "dispute.created"; paymentIntentId: string | null; amount: number; reason: string }
   | { type: "ignored"; reason: string };
 

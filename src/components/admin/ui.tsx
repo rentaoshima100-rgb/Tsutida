@@ -104,4 +104,5 @@ export function Stat({ label, value, note, href }: { label: string; value: React
 }
 
 export const inputClass = "h-9 rounded-lg border border-input bg-white px-2.5 text-sm";
-export const selectClass = "h-9 rounded-lg border border-input bg-white px-2 text-sm";
+// 学校・行事の名前が長くても、画面からはみ出さないようにする
+export const selectClass = "h-9 max-w-full rounded-lg border border-input bg-white px-2 text-sm";

@@ -1,10 +1,12 @@
 import "server-only";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { createAdminClient } from "@/lib/supabase/server";
 import { calcOrder, formatYen, KONBINI_MAX, KONBINI_MIN } from "@/lib/domain/pricing";
 import { orderDeadline, orderWindow, paymentDue } from "@/lib/domain/deadlines";
 import { productLabel } from "@/lib/domain/status";
-import { isKana, tidyKana } from "@/lib/domain/kana";
+import { hasEmoji } from "@/lib/domain/text";
+import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
 import type { Json } from "@/lib/database.types";
 import { getGateway } from "@/lib/server/payments";
 import { writeAudit } from "@/lib/server/audit";
@@ -17,22 +19,24 @@ import { sendOrderMail } from "./mail";
 export const proxySchema = z.object({
   eventId: z.string().uuid(),
   classId: z.string().uuid("クラスを選んでください"),
-  childName: z.string().min(1, "お子さまのお名前を入力してください").max(40),
+  childName: z.string().min(1, "お子さまのお名前を入力してください").max(40).refine((v) => !hasEmoji(v), "お子さまのお名前に絵文字は使えません"),
   childKana: z.string().refine(isKana, "お子さまのふりがなを、ひらがなかカタカナで入力してください"),
   quantities: z.record(z.string(), z.number().int().min(0).max(20)),
   deliveryMethod: z.enum(["school", "mail"]),
   buyerName: z.string().min(1, "注文者のお名前を入力してください").max(40),
   buyerKana: z.string().max(60),
-  buyerPhone: z.string().min(10, "注文者の電話番号を入力してください").max(20),
+  buyerPhone: z.string().min(1, "注文者の電話番号を入力してください").max(20),
   buyerEmail: z.string().email("メールアドレスの形が正しくありません").or(z.literal("")),
   shipPostalCode: z.string().max(10),
   shipAddress: z.string().max(200),
   paymentMethod: z.enum(["konbini", "bank_transfer", "cash"]),
   memo: z.string().max(1000),
+  /** 同じクラスに同じふりがなのお子さまがいても、別のお子さまとして登録する */
+  separateChild: z.boolean(),
 });
 export type ProxyInput = z.infer<typeof proxySchema>;
 
-export async function placeProxyOrder(staffId: string, input: ProxyInput): Promise<{ ok: true; orderNo: string } | { ok: false; error: string }> {
+export async function placeProxyOrder(staffId: string, input: ProxyInput): Promise<{ ok: true; orderNo: string } | { ok: false; error: string; sameKana?: string }> {
   const admin = createAdminClient();
   const { data: event } = await admin.from("events").select("*, school:schools!inner(system_fee_percent)").eq("id", input.eventId).eq("status", "published").maybeSingle();
   if (!event) return { ok: false, error: "公開中の行事を選んでください" };
@@ -52,7 +56,11 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
   if (!isLate && event.delivery_method !== "either" && event.delivery_method !== delivery) {
     return { ok: false, error: `この行事の受け取り方法は「${event.delivery_method === "school" ? "学校・園" : "郵送"}」だけです` };
   }
+  const buyerPhone = normalizePhone(input.buyerPhone);
+  if (!buyerPhone) return { ok: false, error: "注文者の電話番号を、市外局番から入力してください（例：0776-56-0000）" };
   if (delivery === "mail" && (!input.shipPostalCode || !input.shipAddress)) return { ok: false, error: "郵送の場合は、郵便番号と住所を入力してください" };
+  const shipPostalCode = delivery === "mail" ? normalizePostalCode(input.shipPostalCode) : null;
+  if (delivery === "mail" && !shipPostalCode) return { ok: false, error: "郵便番号を7桁で入力してください（例：910-0000）" };
   const settings = await getSettings();
   if (input.paymentMethod !== "cash" && !settings.payment_methods[input.paymentMethod]) {
     return { ok: false, error: "この支払い方法は、設定でオフになっています" };
@@ -82,12 +90,40 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
     return { ok: false, error: `コンビニ払いは ${formatYen(KONBINI_MIN)}〜${formatYen(KONBINI_MAX)} の注文だけです` };
   }
 
-  const { data: childId, error: childError } = await admin.rpc("resolve_proxy_child", {
-    p_class_id: input.classId,
-    p_full_name: input.childName,
-    p_full_name_kana: tidyKana(input.childKana),
-  });
-  if (childError || !childId) return { ok: false, error: "お子さまを登録できませんでした" };
+  // 同じクラスに同じふりがなのお子さまがいれば、そのお子さまの注文にする。漢字が違うときは、同じお子さまかどうかを確かめてもらう
+  const { data: sameKana, error: kanaError } = await admin
+    .from("child_enrollments")
+    .select("child:children!inner(id, full_name, name_key)")
+    .eq("class_id", input.classId)
+    .eq("child.name_key", nameKey(input.childKana));
+  if (kanaError) return { ok: false, error: "お子さまを確かめられませんでした。もう一度お試しください" };
+  const plain = (name: string) => name.normalize("NFKC").replace(/\s/gu, "");
+  const exact = (sameKana ?? []).find((e) => plain(e.child.full_name) === plain(input.childName))?.child;
+  let childId: string;
+  if (exact) {
+    childId = exact.id;
+  } else if ((sameKana ?? []).length > 0 && !input.separateChild) {
+    const names = sameKana!.map((e) => `「${e.child.full_name}」`).join("");
+    return {
+      ok: false,
+      sameKana: names,
+      error: `このクラスには、同じふりがなの${names}さんが登録されています。同じお子さまなら、お名前を同じ字に直してください。別のお子さまなら、お名前の下の「別のお子さまとして登録する」にチェックを入れてください`,
+    };
+  } else if ((sameKana ?? []).length > 0) {
+    const { data: child, error: e1 } = await admin.from("children").insert({ full_name: input.childName, full_name_kana: tidyKana(input.childKana) }).select("id").single();
+    if (e1) return { ok: false, error: "お子さまを登録できませんでした" };
+    const { error: e2 } = await admin.from("child_enrollments").insert({ child_id: child.id, fiscal_year: event.fiscal_year, class_id: input.classId });
+    if (e2) return { ok: false, error: "お子さまを登録できませんでした" };
+    childId = child.id;
+  } else {
+    const { data, error: childError } = await admin.rpc("resolve_proxy_child", {
+      p_class_id: input.classId,
+      p_full_name: input.childName,
+      p_full_name_kana: tidyKana(input.childKana),
+    });
+    if (childError || !data) return { ok: false, error: "お子さまを登録できませんでした" };
+    childId = data;
+  }
 
   const due = input.paymentMethod === "cash" ? null : paymentDue(new Date(), orderDeadline(event, isLate));
   const { data: created, error } = await admin.rpc("create_order", {
@@ -98,12 +134,12 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
       is_late: isLate,
       delivery_method: delivery,
       ship_name: delivery === "mail" ? input.buyerName : null,
-      ship_postal_code: delivery === "mail" ? input.shipPostalCode.normalize("NFKC") : null,
+      ship_postal_code: shipPostalCode,
       ship_address: delivery === "mail" ? input.shipAddress : null,
-      ship_phone: delivery === "mail" ? input.buyerPhone : null,
+      ship_phone: delivery === "mail" ? buyerPhone : null,
       buyer_name: input.buyerName,
       buyer_kana: input.buyerKana || null,
-      buyer_phone: input.buyerPhone,
+      buyer_phone: buyerPhone,
       buyer_email: input.buyerEmail || null,
       payment_method: input.paymentMethod,
       payment_status: input.paymentMethod === "cash" ? "pending" : "draft",
@@ -130,14 +166,15 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
   const { order_id: orderId, order_no: orderNo } = created[0];
 
   if (input.paymentMethod !== "cash") {
+    let paymentIntentId: string | null = null;
     try {
       const gateway = getGateway();
-      // 銀行振込は注文ごとに Stripe の顧客を作る（振込先の口座が注文者ごとに分かれる。10.3）
       const customerId =
         input.paymentMethod === "bank_transfer"
-          ? await gateway.ensureCustomer({ name: input.buyerName, email: input.buyerEmail || null, idempotencyKey: `customer:proxy:${orderId}` })
+          ? await gateway.createOrderCustomer({ orderId, name: input.buyerName, email: input.buyerEmail || null })
           : undefined;
-      const pi = await gateway.createProxyPayment({
+      const pi = await gateway.createDeferredPayment({
+        channel: "proxy",
         orderId,
         orderNo,
         method: input.paymentMethod,
@@ -147,8 +184,13 @@ export async function placeProxyOrder(staffId: string, input: ProxyInput): Promi
         konbiniDays: due?.days,
         customerId,
       });
-      await admin.rpc("mark_order_pending", { p_order_id: orderId, p_payment_intent_id: pi.paymentIntentId, p_details: pi.details as unknown as Json });
+      paymentIntentId = pi.paymentIntentId;
+      if (!pi.details) throw new Error("払込票・振込先を受け取れませんでした");
+      const { data: moved, error: pendingError } = await admin.rpc("mark_order_pending", { p_order_id: orderId, p_payment_intent_id: pi.paymentIntentId, p_details: pi.details as unknown as Json });
+      if (pendingError || !moved) throw new Error(pendingError?.message ?? "注文が見つかりません");
     } catch (e) {
+      // 注文を消すので、できてしまった払込票・振込先も使えなくする
+      if (paymentIntentId) await getGateway().cancelPaymentIntent(paymentIntentId).catch(() => {});
       await admin.rpc("delete_draft_order", { p_order_id: orderId });
       return { ok: false, error: `払込票・振込先を発行できませんでした（${e instanceof Error ? e.message : "不明なエラー"}）` };
     }

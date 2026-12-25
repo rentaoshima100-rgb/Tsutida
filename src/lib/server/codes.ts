@@ -76,14 +76,18 @@ export async function registeredChildren(classIds: string[], fiscalYear: number)
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("child_enrollments")
-      .select("child_id, class_id, child:children!inner(full_name, full_name_kana, member_children!inner(id, fiscal_year, revoked_at, member:members!inner(id, full_name, email)))")
+      .select("child_id, class_id, child:children!inner(full_name, full_name_kana, member_children(id, fiscal_year, revoked_at, member:members!inner(id, full_name, email)), order_items(id, order:orders!inner(channel)))")
       .in("class_id", classIds)
       .eq("child.member_children.fiscal_year", fiscalYear)
       .is("child.member_children.revoked_at", null)
+      .eq("child.order_items.order.channel", "proxy")
+      .limit(1, { referencedTable: "child.order_items" })
       .order("id")
       .range(from, from + 999);
     if (error) throw error;
     for (const e of data ?? []) {
+      // 会員とつながっていない子は、電話注文（代理注文）の子だけを出す。間違えて登録して取り消した子は出さない
+      if (e.child.member_children.length === 0 && e.child.order_items.length === 0) continue;
       out.set(e.child_id, {
         childId: e.child_id,
         name: e.child.full_name,

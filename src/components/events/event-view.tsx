@@ -27,6 +27,10 @@ export type EventViewData = {
     canceled: boolean;
   }[];
   childNames: string[];
+  /** 締切後の受付中（郵送だけ・締切後の価格） */
+  isLate: boolean;
+  /** 郵送のときの送料 */
+  shippingFee: number;
   /** システム利用料の料率（%） */
   systemFeePercent: number;
 };
@@ -74,8 +78,10 @@ export function EventView({ data, playbackNote, children }: { data: EventViewDat
             <div className="flex gap-3">
               <dt className="flex w-28 shrink-0 items-center gap-1.5 font-bold"><Truck className="size-4" aria-hidden />受け取り</dt>
               <dd>
-                {DELIVERY_METHOD_LABEL[data.deliveryMethod]}
-                {data.deliveryNote ? <span className="block text-muted-foreground">{data.deliveryNote}</span> : null}
+                {/* 締切後は、いま注文したときの受け取り方法とお届け予定だけを出す */}
+                {data.isLate ? DELIVERY_METHOD_LABEL.mail : DELIVERY_METHOD_LABEL[data.deliveryMethod]}
+                {data.isLate || data.deliveryMethod !== "school" ? <span className="block">郵送の送料：{formatYen(data.shippingFee)}</span> : null}
+                {(data.isLate ? data.lateDeliveryNote : data.deliveryNote) ? <span className="block text-muted-foreground">{data.isLate ? data.lateDeliveryNote : data.deliveryNote}</span> : null}
               </dd>
             </div>
           </dl>
@@ -99,6 +105,11 @@ export function EventView({ data, playbackNote, children }: { data: EventViewDat
               </span>
               {p.canceled ? (
                 <span className="ml-auto font-bold text-danger">販売中止</span>
+              ) : data.isLate ? (
+                <span className="ml-auto text-right">
+                  <span className="text-lg font-bold">{formatYen(p.latePrice ?? p.price)}</span>
+                  <span className="block text-sm text-muted-foreground">締切後の価格（1枚ごと）</span>
+                </span>
               ) : (
                 <span className="ml-auto text-right">
                   <span className="text-lg font-bold">{formatYen(p.price)}</span>

@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { demoSide, isDemo } from "@/lib/demo";
 import { demoAdminSignIn, demoMemberSignIn } from "@/lib/server/demo-auth";
-import { createAdminClient, createUserClient } from "@/lib/supabase/server";
+import { BUSY_MESSAGE, createAdminClient, createAuthClient, isRateLimited } from "@/lib/supabase/server";
+import { safeAdminPath } from "@/lib/domain/paths";
 import { str } from "@/lib/form";
 
 // A00 管理者のログイン：メール＋パスワード → TOTP（初回は登録）。aal2 にならないと /admin に入れない（3章）
@@ -26,8 +27,9 @@ async function adminSignIn(_prev: AdminLoginState, fd: FormData): Promise<AdminL
   }
   const email = str(fd, "email").toLowerCase();
   const password = String(fd.get("password") ?? "");
-  const supabase = await createUserClient();
+  const supabase = await createAuthClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (isRateLimited(error)) return { step: "password", message: BUSY_MESSAGE };
   if (error || !data.user) return { step: "password", message: "メールアドレスかパスワードが違います" };
 
   const { data: staff } = await createAdminClient()
@@ -67,17 +69,19 @@ async function adminVerifyTotp(prev: Exclude<AdminLoginState, { step: "password"
   if (isDemo() && prev.factorId === DEMO_FACTOR) {
     // デモ：確認コードは何を入れても通す
     if (!(await demoAdminSignIn())) return { ...prev, message: "デモ用のログインができませんでした。時間をおいて、もう一度お試しください" };
-    redirect("/admin");
+    redirect(safeAdminPath(str(fd, "next")) ?? "/admin");
   }
-  const code = str(fd, "code").replace(/\D/g, "");
-  const supabase = await createUserClient();
+  const code = str(fd, "code").normalize("NFKC").replace(/\D/g, "");
+  const supabase = await createAuthClient();
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: prev.factorId, code });
+  if (isRateLimited(error)) return { ...prev, message: BUSY_MESSAGE };
   if (error) return { ...prev, message: "確認コードが違います。認証アプリの最新の6桁を入力してください" };
-  redirect("/admin");
+  redirect(safeAdminPath(str(fd, "next")) ?? "/admin");
 }
 
 export async function adminSignOut() {
-  const supabase = await createUserClient();
-  await supabase.auth.signOut();
+  const supabase = await createAuthClient();
+  // この端末だけログアウトする（もう1台のパソコンで直している途中の内容を失わせない）
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/admin/login");
 }

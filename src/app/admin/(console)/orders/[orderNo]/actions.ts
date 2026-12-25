@@ -28,6 +28,9 @@ export async function cancelItems(orderNo: string, _prev: FormState, fd: FormDat
   if (!all && ids.length === 0) return { message: "取り消す明細を選んでください" };
   const r = await staffCancel(staff.user_id, order.id, all ? "all" : ids, reason);
   if (!r.ok) return { message: r.error };
+  if (r.refundAmount > 0 && order.payment_method === "cash") {
+    return done(orderNo, `取り消しました。${formatYen(r.refundAmount)}を、お客様に直接（現金か振込で）お返しください。お返ししたら、上の「対応済みにする」を押してください`);
+  }
   return done(orderNo, r.refundAmount > 0 ? `取り消しました。${formatYen(r.refundAmount)}を返金します` : "取り消しました");
 }
 
@@ -57,7 +60,8 @@ export async function clearAttention(orderNo: string): Promise<FormState> {
   const staff = await requireStaff();
   const admin = createAdminClient();
   const { data } = await admin.from("orders").select("needs_attention").eq("order_no", orderNo).single();
-  await admin.from("orders").update({ needs_attention: null }).eq("order_no", orderNo);
+  const { error } = await admin.from("orders").update({ needs_attention: null }).eq("order_no", orderNo);
+  if (error) return { message: "変更できませんでした。もう一度お試しください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.attention_clear", targetType: "order", targetId: orderNo, detail: { was: data?.needs_attention } });
   return done(orderNo, "要対応を解除しました");
 }
@@ -71,13 +75,21 @@ export async function recordExchange(orderNo: string, _prev: FormState, fd: Form
   const note = str(fd, "note");
   const shippedOn = str(fd, "shippedOn");
   const trackingNo = str(fd, "trackingNo");
-  if (!order.items.some((i) => i.id === itemId)) return { message: "明細を選んでください" };
+  const item = order.items.find((i) => i.id === itemId);
+  if (!item) return { message: "明細を選んでください" };
   if (!note) return { message: "交換の内容を入力してください" };
   const admin = createAdminClient();
-  const shippedAt = shippedOn ? new Date(`${shippedOn}T12:00:00+09:00`).toISOString() : null;
-  await admin.from("order_items").update({ exchange_note: note, exchange_shipped_at: shippedAt }).eq("id", itemId);
+  // 追跡番号だけを入れたときは、今日発送したことにする
+  const shippedAt = shippedOn ? new Date(`${shippedOn}T12:00:00+09:00`).toISOString() : trackingNo ? new Date().toISOString() : null;
+  // 2回目の交換で、1回目の記録が消えないように書き足す
+  const { error } = await admin
+    .from("order_items")
+    .update({ exchange_note: item.exchange_note ? `${item.exchange_note}／${note}` : note, exchange_shipped_at: shippedAt ?? item.exchange_shipped_at })
+    .eq("id", itemId);
+  if (error) return { message: "記録できませんでした。もう一度お試しください" };
   if (shippedAt) {
-    await admin.from("shipments").insert({ order_id: order.id, kind: "exchange", shipped_at: shippedAt, tracking_no: trackingNo || null });
+    const { error: shipError } = await admin.from("shipments").insert({ order_id: order.id, kind: "exchange", shipped_at: shippedAt, tracking_no: trackingNo || null });
+    if (shipError) return { message: "発送の記録ができませんでした。もう一度お試しください" };
   }
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange", targetType: "order", targetId: orderNo, detail: { item_id: itemId, note, shipped_on: shippedOn, tracking_no: trackingNo } });
   return done(orderNo, "交換対応を記録しました");
@@ -97,7 +109,8 @@ export async function retryRefundAction(orderNo: string, refundId: string): Prom
 /** Stripe 以外の方法で返金した（返金の失敗のあと、現金や振込で返した）ことを記録する */
 export async function markRefundManual(orderNo: string, refundId: string): Promise<FormState> {
   const staff = await requireStaff();
-  await createAdminClient().from("refunds").update({ status: "succeeded", method: "manual", failure_reason: "Stripe 以外の方法で返金" }).eq("id", refundId);
+  const { error } = await createAdminClient().from("refunds").update({ status: "succeeded", method: "manual", failure_reason: "Stripe 以外の方法で返金" }).eq("id", refundId);
+  if (error) return { message: "記録できませんでした。もう一度お試しください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.refund_retry", targetType: "order", targetId: orderNo, detail: { refund_id: refundId, manual: true } });
   return done(orderNo, "別の方法で返金したことを記録しました");
 }

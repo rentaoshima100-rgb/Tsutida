@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CodeCardSample } from "@/components/site/code-card";
 import { Notice } from "@/components/site/notice";
 import { getMember } from "@/lib/server/auth";
+import { TelLink } from "@/components/site/tel-link";
 import { fillText, getPublicSettings, textVariables } from "@/lib/server/settings";
 
 // G01 トップ。Stripe に登録するURL。ログインなしで、何をいくらで売っているかがわかるようにする（仕様書8章）
@@ -110,7 +111,7 @@ export default async function TopPage(props: PageProps<"/">) {
         </h2>
         <p>
           {b.name}
-          {b.phone && b.phone !== "（未設定）" ? `　お電話：${b.phone}` : ""}
+          {b.phone && b.phone !== "（未設定）" ? <>　お電話：<TelLink phone={b.phone} /></> : null}
         </p>
         {b.hours ? <p className="text-muted-foreground">受付時間：{b.hours}</p> : null}
         <p>

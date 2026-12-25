@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/server/auth";
 import { writeAudit } from "@/lib/server/audit";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { FormState } from "@/lib/form";
 
@@ -24,7 +25,7 @@ export async function revokeMemberLink(memberId: string, linkId: string): Promis
 /** メールが届くようになったことを確かめたら、状態を戻す */
 export async function resetEmailStatus(memberId: string): Promise<FormState> {
   const staff = await requireStaff();
-  await createAdminClient().from("members").update({ email_status: "ok", email_status_at: null }).eq("id", memberId);
+  await must(createAdminClient().from("members").update({ email_status: "ok", email_status_at: null }).eq("id", memberId));
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "member.consent", targetType: "member", targetId: memberId, detail: { email_status: "ok" } });
   revalidatePath(`/admin/members/${memberId}`);
   return { ok: true, message: "メールの状態を「届く」に戻しました" };

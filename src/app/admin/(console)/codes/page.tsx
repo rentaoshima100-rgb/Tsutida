@@ -37,6 +37,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
     registeredChildren(classes.map((c) => c.id), year),
   ]);
   const classId = typeof sp.class === "string" && classes.some((c) => c.id === sp.class) ? sp.class : "";
+  const linkedCount = children.filter((c) => c.links.length > 0).length;
   const shown = classId ? children.filter((c) => c.classId === classId) : children;
   const labelOf = new Map(classes.map((c) => [c.id, `${c.grade_label} ${c.name}`]));
   const capacity = classes.reduce((n, c) => n + c.capacity, 0);
@@ -90,7 +91,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
             )}
           </Panel>
 
-          <Panel title={`登録しているお子さま　${children.length}人（クラスの人数の合計 ${capacity}人）`}>
+          <Panel title={`登録しているお子さま　${linkedCount}人（クラスの人数の合計 ${capacity}人）${children.length > linkedCount ? `　ほかに、電話注文だけのお子さま ${children.length - linkedCount}人` : ""}`}>
             <div className="mb-3 flex flex-wrap gap-1.5">
               {[{ id: "", label: "すべて", n: children.length }, ...classes.map((c) => ({ id: c.id, label: `${c.grade_label} ${c.name}`, n: children.filter((x) => x.classId === c.id).length }))].map((t) => (
                 <Link key={t.id} href={`?school=${school.id}&year=${year}${t.id ? `&class=${t.id}` : ""}`} className={`rounded-lg border px-3 py-1.5 text-sm ${t.id === classId ? "border-brand bg-brand text-white" : "bg-white"}`}>
@@ -109,6 +110,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
                       <td className="py-2"><span className="font-bold">{c.name}</span><span className="block text-xs text-muted-foreground">{c.kana}</span></td>
                       <td className="py-2">{labelOf.get(c.classId)}</td>
                       <td className="py-2">
+                        {c.links.length === 0 ? <span className="text-xs text-muted-foreground">電話注文のお子さま（会員登録なし）</span> : null}
                         {c.links.map((l) => (
                           <div key={l.id} className="flex items-center gap-2">
                             <Link href={`/admin/members/${l.memberId}`} className="text-brand underline">{l.memberName}</Link>
@@ -125,7 +127,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
                             <label className="space-y-1"><span className="block text-muted-foreground">お名前</span><input name="name" defaultValue={c.name} className={`${inputClass} w-full`} /></label>
                             <label className="space-y-1"><span className="block text-muted-foreground">ふりがな</span><input name="kana" defaultValue={c.kana} className={`${inputClass} w-full`} /></label>
                             <label className="space-y-1"><span className="block text-muted-foreground">クラス</span>
-                              <select name="classId" defaultValue={c.classId} className={`${selectClass} w-full`}>{classes.map((k) => <option key={k.id} value={k.id}>{k.grade_label} {k.name}</option>)}</select>
+                              <select key={c.classId} name="classId" defaultValue={c.classId} className={`${selectClass} w-full`}>{classes.map((k) => <option key={k.id} value={k.id}>{k.grade_label} {k.name}</option>)}</select>
                             </label>
                             <p className="text-muted-foreground">クラスを変えると、まだ納品・発送していないご注文のクラスも変わります。</p>
                             <SubmitButton size="sm" variant="outline">直す</SubmitButton>

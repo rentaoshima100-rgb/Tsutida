@@ -5,13 +5,13 @@ import { selectClass } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/server";
 
 /** 行事を選ぶ（A10〜A12・A06）。年度の新しい順に、すべての行事 */
-export async function EventPicker({ value }: { value: string }) {
-  const events = await eventOptions();
+export async function EventPicker({ value, publishedOnly }: { value: string; publishedOnly?: boolean }) {
+  const events = await eventOptions({ publishedOnly });
   return (
     <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
-      <label className="space-y-1">
+      <label className="min-w-0 max-w-full space-y-1">
         <span className="block text-xs text-muted-foreground">行事</span>
-        <AutoSubmitSelect name="event" defaultValue={value} className={`${selectClass} min-w-80`}>
+        <AutoSubmitSelect name="event" defaultValue={value} className={`${selectClass} min-w-0 w-[40rem]`}>
           <option value="" disabled>選ぶ</option>
           <EventOptions events={events} />
         </AutoSubmitSelect>

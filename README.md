@@ -12,7 +12,7 @@
 | --- | --- |
 | 画面・サーバー | Next.js 16（App Router、`src/proxy.ts` でログインを確認）、React 19、Tailwind CSS v4、shadcn/ui |
 | データベース・ログイン | Supabase（Postgres、Auth のメール確認番号、管理者の TOTP 2段階認証、Storage） |
-| 決済 | Stripe（Checkout：カード・PayPay・コンビニ払い・銀行振込。代理注文は PaymentIntent） |
+| 決済 | Stripe（カード・PayPay は Checkout。コンビニ払い・銀行振込は、保護者の注文も代理注文も PaymentIntent を直接作る） |
 | メール | Amazon SES（東京）。送る前にキュー（`email_messages`）に入れ、5分ごとに送る |
 | 置き場所・定期処理 | Vercel（東京 `hnd1`、Vercel Cron） |
 | PDF・CSV | @react-pdf/renderer と Noto Sans JP（`assets/fonts`、OFL）、BOM つき UTF-8／Shift_JIS |
@@ -25,7 +25,9 @@ src/lib/domain        金額・期限・コード・ふりがなの計算（画�
 src/lib/server        注文・決済・メール・定期処理・集計などサーバーだけで動く処理
 supabase/migrations   テーブル、RLS、関数、初期値、権限（0900 で権限をまとめて決める。関数を足す移行は、最後に 0900 と同じ内容を入れる）
 supabase/templates    Supabase Auth のメール（確認番号だけを送る）
-tests/                単体テストと、データベースの権限（RLS）のテスト
+tests/unit            計算・入力のゆれ・期限の単体テスト
+tests/db              データベースの関数・権限（RLS）・同時の登録と注文のテスト
+tests/server          サーバーの処理のテスト（決済の通知の遅れ・再送、取り消し、定期処理、管理画面の保存、大きい件数）
 e2e/                  画面を通したテスト（Playwright）
 ```
 
@@ -70,10 +72,13 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/hour
 ```bash
 npm run typecheck   # ルートの型を作ってから tsc
 npm test            # 単体テストと RLS のテスト（ローカルの Supabase が必要）
+VOLUME=1200 npx vitest run tests/server/volume.test.ts   # 1,200家庭が一斉に注文して、行事を中止する（ふだんは300家庭）
 npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabase・Mailpit が必要。PAYMENT_GATEWAY=fake）
 ```
 
 - 画面のテストは iPhone 13 の大きさで、会員登録 → 確認番号 → 登録コード → 注文 → 擬似決済 → メール、コンビニ払いの入金、管理者の TOTP ログイン、代理注文（コンビニ払い・銀行振込・現金）、チラシ PDF、売上 CSV、定期処理の認証までを通す
+- `e2e/inspection.spec.ts` は、2026-12-26 の点検で見つかったつまずき（ログイン切れ、2つのタブ、家族で1台、登録のやり直しなど）を、同じ操作でもう一度確かめる
+- `tests/db`・`tests/server` は、ローカルの Supabase に自分用の学校・会員を作り、終わったら消す。ほかの作業と分けたいときは `TEST_DATABASE_URL`・`TEST_SERVER_SUPABASE_URL`・`TEST_SERVER_SECRET_KEY` で別の DB に向ける
 - 管理者の TOTP は、テストの最初に前回の登録を消してから登録し直す（`e2e/helpers.ts` の `resetAdminMfa`）。決まった秘密の値を使うときは `E2E_ADMIN_TOTP_SECRET` を渡す
 - 画面の写真は `test-results/shots/` に出る
 
@@ -89,6 +94,7 @@ npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabas
    - メールの文面：`supabase/templates/` の5つ（確認番号だけを載せ、リンクは載せない）
    - SMTP：Amazon SES の SMTP の認証情報を入れる（送信元は SES で認証したドメイン）
    - 送信の上限（Rate limits）：メールの送信数を、学校・園の配布の山に合わせて上げる
+   - **IP アドレスの転送（Enable IP address forwarding）をオンにする**。オフのままだと、ログイン・会員登録がすべてサーバーの1つの IP からに見え、5分に30人ほどで全員が「混み合っています」になる（アプリは `Sb-Forwarded-For` で保護者の IP を渡している）
    - 2段階認証：TOTP をオン（管理者だけが使う。管理画面は aal2 でなければ入れない）
 3. Storage：ジャケット画像の非公開バケット `jackets` はマイグレーション（0700）で作られる
 4. 最初の管理者：`node --env-file=.env.production.local scripts/create-staff.mts --email <メール> --name <名前> --role admin`（パスワードを渡さなければ、本人が `/admin/login` の「パスワードを設定する」から決める）
@@ -97,14 +103,15 @@ npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabas
 
 1. 支払い方法を有効にする：カード、PayPay、コンビニ払い、銀行振込（customer_balance・jp_bank_transfer）。有効にしたものだけを管理画面 A16 の「支払い方法」でオンにする
 2. Webhook：`https://<ドメイン>/api/webhooks/stripe`。受けるイベント：
-   `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`、`payment_intent.succeeded`、`payment_intent.payment_failed`、`payment_intent.canceled`、`payment_intent.partially_funded`、`refund.updated`、`refund.failed`、`charge.dispute.created`
-3. 署名の鍵を `STRIPE_WEBHOOK_SECRET` に入れる。API のバージョンは SDK に合わせる（stripe 23.1.0 ＝ `2026-10-28.endive`。支払い方法の指定は `allowed_payment_method_types`）
+   （コンビニ払い・銀行振込は `payment_intent.*` だけで動く）`checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`、`payment_intent.succeeded`、`payment_intent.payment_failed`、`payment_intent.canceled`、`payment_intent.partially_funded`、`cash_balance.funds_available`（銀行振込の払いすぎ・取り消したあとの振込。入れ忘れると、残ったお金に気づけない）、`refund.updated`、`refund.failed`、`charge.dispute.created`
+3. **公開の前に、本物の Stripe のテスト環境で、コンビニ払いと銀行振込の「発行 → 取り消し → 払込票・振込先が使えなくなっている」を1回ずつ、銀行振込は「多く振り込む」「取り消したあとに振り込む」「返金する」も確かめる**（手元の擬似決済では確かめられない）
+4. 署名の鍵を `STRIPE_WEBHOOK_SECRET` に入れる。API のバージョンは SDK に合わせる（stripe 23.1.0 ＝ `2026-10-28.endive`。支払い方法の指定は `allowed_payment_method_types`）
 
 ### 3. Amazon SES（東京）
 
 1. 送信元のドメインを認証する（DKIM、カスタム MAIL FROM で SPF、DMARC）。本番の送信の申請（サンドボックスの解除）をする
 2. 設定セット（`SES_CONFIGURATION_SET`）を作り、配信・バウンス・苦情のイベントを SNS のトピックに送る
-3. SNS のトピックに HTTPS の購読 `https://<ドメイン>/api/webhooks/ses` を足す（確認は自動。署名とトピックの ARN を確かめる）
+3. トピックの ARN を `SES_SNS_TOPIC_ARN` に入れる（入れないと、届かなかったメールの知らせを受け取らない）。SNS のトピックに HTTPS の購読 `https://<ドメイン>/api/webhooks/ses` を足す（確認は自動。署名とトピックの ARN を確かめる）
 4. SES の送信だけを許可した IAM ユーザーのアクセスキーを `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` に入れる
 
 ### 4. Vercel
@@ -121,14 +128,14 @@ npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabas
 
 | 名前 | いつ | すること |
 | --- | --- | --- |
-| S1 | 5分ごと | キューのメールを SES の送信速度の上限を守って送る（失敗は5回までやり直す） |
+| S1 | 5分ごと | キューのメールを SES の送信速度の上限を守って送る（送り先の間違いなどは3回まで、混雑や通信の失敗は間をあけて3日までやり直す） |
 | J1 | 毎時 | 販売開始のお知らせ（21時〜翌8時に始まる行事は朝8時に） |
 | J2 | 毎時 | 締切前のお知らせ（締切を延ばしたら新しい締切で送り直す） |
 | J3 | 毎時 | 支払期限の前日のお知らせ |
 | J4 | 毎時 | 期限切れの注文の取り消し |
 | J5 | 毎時 | 本数の確定（締切日の2日後の23:59） |
 | J6 | 毎時 | 途中でやめた注文（下書き）の掃除 |
-| J7 | 毎時 | 新年度の登録コードの入力のお願い（年度に1回） |
+| J7 | 毎時 | 新年度の登録コードの入力のお願い（年度に1回。設定した日から31日を過ぎたら、その年度は送らない＝年度の途中で公開しても、全員に届かない） |
 | J8 | 毎時 | 監視（Stripe の通知の処理の失敗、メールの送信の失敗・滞り、Stripe に送れていない返金、定期処理のエラーを保守担当へ。同じ知らせは1日1回） |
 
 同じ処理が重ならないよう、`job_locks` で15分の貸し出しをとってから動きます。
@@ -138,9 +145,14 @@ npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabas
 - 代理注文のコンビニ払いは、注文者のメールアドレスを必須にした（Stripe が氏名とメールを求めるため。17章の未決）。メールがない方は銀行振込か現金で受ける
 - システム利用料は学校・園ごとの料率（初期値5%。`schools.system_fee_percent`）。商品代金の合計にかけ、1円未満は切り捨て、送料にはかけない。注文のときの料率と額を注文に残し、取り消しの返金はその料率で計算し直す
 - 商品名を出すところは `productLabel()` を使い、種類（DVD・Blu-ray）を付ける。集計は商品名でなく商品の ID でまとめる
+- 会員のコンビニ払い・銀行振込は Checkout を使わない。Stripe の決まりで、Checkout で発行した払込票・振込先は、こちらから取り消せないため（取り消したあとに入金されてしまう）。確定するとすぐに発行し、注文完了の画面・マイページ・メールに番号を出す
+- 確認画面の金額（`quoteKey`）と、確定するときに計算し直した金額が違えば、確定せずに知らせる。同じ確認画面からの確定は、何回届いても1件（`orders.request_key`）
+- 管理画面の保存は、画面を開いたあとに別の画面で変わっていたら止める（`src/lib/server/stale.ts`）
+- 締切は、画面に出す「分」の終わり（59秒）まで受け付ける
 - 締切後の注文は、受付期限（初期値は締切の3年後）を待たずに制作・発送できる。会員は制作に入るまで取り消せる
 - `20261223000100` の移行は `apply_paid_cancellation` の引数を変えるので、移行を入れたら続けてすぐに新しいアプリをデプロイする（その間、支払い済みの注文の取り消しだけが動かない）
-- 代理注文は、受付中（締切後の受付を含む）の行事だけに作れる。銀行振込は注文ごとに Stripe の顧客を作る（振込先の口座が注文ごとに分かれる）。現金は支払期限を持たず、自動では取り消さない
+- `20261226000100` の移行も、入れたら続けてすぐに新しいアプリをデプロイする（移行だけだと古いアプリの注文完了などのメールが送れず、アプリだけだと会員の注文がエラーになる）。入れる前に、同じ会員に支払い待ちの銀行振込が2件ないかを確かめる（あると移行が止まる）：`select member_id, count(*) from orders where payment_method='bank_transfer' and payment_status='pending' and member_id is not null group by 1 having count(*)>1;`
+- 代理注文は、受付中（締切後の受付を含む）の行事だけに作れる。銀行振込は、会員の注文も代理注文も、注文ごとに Stripe の顧客を作る（振込先の口座と残高が注文ごとに分かれ、前の注文の払いすぎが次の注文に混ざらない。`members.stripe_customer_id` は使っていない）。現金は支払期限を持たず、自動では取り消さない
 - 案内チラシには、お子さまが写ることがあるジャケット画像を載せない。チラシに載せる事項は弁護士の確認待ち（17章）
 - 注文の明細に、注文時の商品名と価格を残す（あとで商品を変えても、取り消しの返金は注文時の価格で計算する）
 - 管理画面の PDF・CSV は保存せず、その場で作る

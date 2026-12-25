@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Field, bigInput } from "@/components/forms/field";
+import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
@@ -17,11 +18,12 @@ export function ContactForm({
   orders: { orderNo: string; label: string }[];
 }) {
   const [state, action] = useActionState(sendContact, initialFormState);
+  const [formRef, keepInput] = useKeepInput(state);
   if (state.ok) return <Notice tone="success" title={state.message} />;
   const v = state.values ?? {};
   const e = state.errors ?? {};
   return (
-    <form action={action} className="space-y-5" noValidate>
+    <form ref={formRef} onSubmit={keepInput} action={action} className="space-y-5" noValidate>
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       <Field id="name" label="お名前" required error={e.name}>
         <Input id="name" name="name" autoComplete="name" defaultValue={v.name ?? defaults.name} className={bigInput} aria-invalid={Boolean(e.name)} />

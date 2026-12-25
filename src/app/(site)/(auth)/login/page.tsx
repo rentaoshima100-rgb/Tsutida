@@ -17,6 +17,11 @@ export default async function LoginPage(props: PageProps<"/login">) {
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <h1 className="text-2xl font-bold">ログイン</h1>
+      {sp.reason === "expired" ? (
+        <Notice tone="warning" title="もう一度ログインしてください">
+          時間がたったか、別の画面でログアウトしたため、ログインが切れていました。ログインすると、続きの画面に戻ります。
+        </Notice>
+      ) : null}
       <InAppBrowserNotice />
       {isDemo() ? (
         <Notice tone="info" title="デモ環境です">

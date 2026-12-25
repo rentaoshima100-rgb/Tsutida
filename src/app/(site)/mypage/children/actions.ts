@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { isSchoolCode, normalizeCode } from "@/lib/domain/codes";
-import { isKana, tidyKana } from "@/lib/domain/kana";
+import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
+import { hasEmoji } from "@/lib/domain/text";
+import { writeAudit } from "@/lib/server/audit";
 import { requireMember, type MemberRow } from "@/lib/server/auth";
 import { notifyAccountLinked, requestIpHash } from "@/lib/server/children";
 import { getSettings } from "@/lib/server/settings";
@@ -37,6 +40,8 @@ export type CodeInfo = {
 export type RegisterState = FormState & {
   /** コードを確かめ終わったら入る。入っていれば、クラスと名前の画面を出す */
   info?: CodeInfo | null;
+  /** 同じふりがなのお子さまが、ほかのクラスに登録されている。クラスを確かめてもらう */
+  confirmClass?: boolean;
   /** 登録のあと、同じコードできょうだいを続けて登録するとき用 */
   again?: CodeInfo;
 };
@@ -95,7 +100,12 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   const intent = str(fd, "intent");
   if (intent === "reset") return { values: { code: "" } };
   const code = normalizeCode(values.code);
-  if (!code) return { errors: { code: "コードは8文字です（ハイフンは入れなくても大丈夫です）" }, values };
+  if (!code) {
+    const typed = values.code.normalize("NFKC").toUpperCase().replace(/[\s\-‐‑‒–—―ー－]/gu, "");
+    if (typed.length === 8 && /[^0-9A-Z]/.test(typed)) return { errors: { code: "コードは、数字と英字だけの8文字です。もう一度確かめてください" }, values };
+    if (typed.length === 8 && typed.includes("U")) return { errors: { code: "「U」はコードに使っていません。「V」ではないか、もう一度確かめてください" }, values };
+    return { errors: { code: `コードは8文字です（いま${typed.length}文字です。ハイフンは入れなくても大丈夫です）` }, values };
+  }
 
   if (intent === "lookup") {
     const r = await codeInfo(member, code);
@@ -127,11 +137,24 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     targetChildId = link.child.id;
     kana = link.child.full_name_kana;
   } else {
-    if (isSchoolCode(code) && !values.classId) return stay({ errors: { classId: "お子さまのクラスを選んでください" } });
-    if (!values.fullName) return stay({ errors: { fullName: "お子さまのお名前を入力してください" } });
-    if (!isKana(values.fullNameKana)) return stay({ errors: { fullNameKana: "ふりがなは、ひらがなかカタカナで入力してください" } });
+    const errors: Record<string, string> = {};
+    if (isSchoolCode(code) && !values.classId) errors.classId = "お子さまのクラスを選んでください";
+    if (!values.fullName) errors.fullName = "お子さまのお名前を入力してください";
+    else if (hasEmoji(values.fullName)) errors.fullName = "お名前に絵文字は使えません";
+    if (!isKana(values.fullNameKana)) errors.fullNameKana = "ふりがなは、ひらがなかカタカナで入力してください";
+    if (Object.keys(errors).length > 0) return stay({ errors });
   }
   if (isSchoolCode(code) && !/^[0-9a-f-]{36}$/.test(values.classId)) return stay({ errors: { classId: "お子さまのクラスを選んでください" } });
+
+  // クラスを選び間違えると、別のお子さまとして登録され、商品が違うクラスに届く。家族が先に登録したクラスと違うときは、確かめてもらう
+  if (info?.kind === "school" && !targetChildId && fd.get("classConfirmed") !== "on") {
+    const others = info.classes.map((c) => c.id).filter((id) => id !== values.classId);
+    const { data: same } = others.length
+      ? await admin.from("child_enrollments").select("id, child:children!inner(name_key, member_children!inner(member_id))").in("class_id", others).eq("child.name_key", nameKey(kana)).eq("child.member_children.fiscal_year", info.fiscalYear!).is("child.member_children.revoked_at", null).limit(20)
+      : { data: [] };
+    // 自分が登録済みのお子さまは、このあとの登録の処理が「○組で登録済み」と知らせる
+    if ((same ?? []).some((e) => !e.child.member_children.some((l) => l.member_id === member.id))) return stay({ confirmClass: true, message: "同じふりがなのお子さまが、ほかのクラスで登録されています。クラスが合っているか、もう一度確かめてください。" });
+  }
 
   const settings = await getSettings();
   const common = {
@@ -173,8 +196,37 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   }
   if (r.result === "locked") return stay({ message: lockedMessage(settings.code_attempt_limit.window_minutes) });
   if (r.result === "other_class") {
-    return stay({ message: `このお子さまは「${r.class_label}」で登録済みです。クラスを直したいときは、お問い合わせください。` });
+    return stay({ message: `このお子さまは「${r.class_label}」で登録済みです。クラスを直したいときは、上の「登録を取り消す」を押してから登録し直してください（ご注文があるときは、お問い合わせください）。` });
   }
   if (r.result === "already_linked") return { ok: true, message: MESSAGES.already_linked, again: info?.kind === "school" ? info : undefined };
   return stay({ message: MESSAGES[r.result] ?? "登録できませんでした" });
+}
+
+/** 間違えて登録したお子さまの登録を取り消す。ご注文があるときは、お届けのクラスに関わるので、お問い合わせいただく */
+export async function unlinkChild(childId: string, fiscalYear: number): Promise<FormState> {
+  const member = await requireMember("/mypage/children");
+  const admin = createAdminClient();
+  const { data: ordered } = await admin
+    .from("order_items")
+    .select("id, order:orders!inner(member_id, payment_status), class:classes!inner(fiscal_year)")
+    .eq("child_id", childId)
+    .eq("order.member_id", member.id)
+    .in("order.payment_status", ["pending", "paid", "partially_refunded"])
+    .eq("class.fiscal_year", fiscalYear)
+    .limit(1);
+  if (ordered?.length) return { message: "このお子さまのご注文があるため、ここでは取り消せません。クラスやお名前を直したいときは、お問い合わせください。", link: { href: "/contact", label: "お問い合わせ" } };
+  const { data, error } = await admin
+    .from("member_children")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("member_id", member.id)
+    .eq("child_id", childId)
+    .eq("fiscal_year", fiscalYear)
+    .is("revoked_at", null)
+    .select("id");
+  if (error || !data?.length) return { message: "取り消せませんでした。画面を読み込み直してください" };
+  await writeAudit({ actorId: member.id, actorType: "member", action: "link.revoke", targetType: "member_child", targetId: data[0].id, detail: { child_id: childId, fiscal_year: fiscalYear } });
+  revalidatePath("/mypage/children");
+  revalidatePath("/events");
+  // 値は毎回変える（前に出ていた「登録しました」の表示を消して、取り消したことを出す）
+  redirect(`/mypage/children?removed=${Date.now()}`);
 }

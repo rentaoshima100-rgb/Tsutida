@@ -15,7 +15,8 @@ export function SchoolFields({ school }: { school?: SchoolRow | null }) {
       </label>
       <label className="space-y-1">
         <span className="block text-xs text-muted-foreground">種別</span>
-        <select name="kind" defaultValue={school?.kind ?? "preschool"} className={`${selectClass} w-full`}>
+        {/* key：保存したあとのフォームの初期化で、選択欄だけ「画面を開いたときの選択」に戻るのを防ぐ（保存した値で作り直す） */}
+        <select key={school?.kind} name="kind" defaultValue={school?.kind ?? "preschool"} className={`${selectClass} w-full`}>
           {SCHOOL_KINDS.map((k) => <option key={k} value={k}>{SCHOOL_KIND_LABEL[k]}</option>)}
         </select>
       </label>

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
 import { Field, bigInput } from "@/components/forms/field";
+import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
@@ -95,16 +96,13 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
   const [target, setTarget] = useState(v.target ?? "new");
   const [classId, setClassId] = useState(v.classId ?? "");
   const [name, setName] = useState(v.fullName ?? "");
-  const classRef = useRef<HTMLSelectElement>(null);
-  // React は処理のあとフォームを初期値に戻す。エラーで戻ったときに、選んでいたクラスが消えないようにする
-  useEffect(() => {
-    if (classRef.current && classRef.current.value !== classId) classRef.current.value = classId;
-  }, [state, classId]);
+  // エラーで戻ったときに、選んでいたお子さまとクラスが最初の選択に戻らないようにする
+  const [formRef, keepInput] = useKeepInput(state);
 
   const classLabel = info.classes.find((c) => c.id === classId)?.label;
   const childName = target === "new" ? name.trim() : (options.find((o) => o.id === target)?.label ?? "");
   return (
-    <form action={action} className="space-y-5" noValidate>
+    <form ref={formRef} onSubmit={keepInput} action={action} className="space-y-5" noValidate>
       <input type="hidden" name="code" value={info.code} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4">
@@ -142,7 +140,6 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
       {school ? (
         <Field id="classId" label={`${info.fiscalYear}年度のクラス`} required error={classId ? null : e.classId}>
           <select
-            ref={classRef}
             id="classId"
             name="classId"
             value={classId}
@@ -169,6 +166,12 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
         <p className="rounded-xl border border-border p-4 leading-7">
           <span className="font-bold">{info.schoolName}　{classLabel}　{childName}{target === "new" ? "さん" : ""}</span> で登録します。商品のお届けに使うので、クラスとお名前に間違いがないか確かめてください。
         </p>
+      ) : null}
+      {state.confirmClass ? (
+        <label className="flex items-start gap-3 rounded-xl border border-border px-4 py-3">
+          <input type="checkbox" name="classConfirmed" className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />
+          <span>クラスは合っています（同じお名前の、別のお子さまです）</span>
+        </label>
       ) : null}
       <SubmitButton size="xl" className="w-full sm:w-auto">登録する</SubmitButton>
     </form>

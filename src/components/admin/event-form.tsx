@@ -37,7 +37,7 @@ export function EventFields({
   return (
     <div className="grid gap-3 text-sm sm:grid-cols-2">
       {L("学校・園", (
-        <select name="schoolId" defaultValue={event?.school_id ?? ""} className={`${selectClass} w-full`} disabled={Boolean(event)}>
+        <select key={event?.school_id} name="schoolId" defaultValue={event?.school_id ?? ""} className={`${selectClass} w-full`} disabled={Boolean(event)}>
           <option value="" disabled>選ぶ</option>
           {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
@@ -47,7 +47,7 @@ export function EventFields({
       {L("行事名", <input name="name" defaultValue={event?.name ?? ""} placeholder="例：2026年度 運動会" className={`${inputClass} w-full`} />, "sm:col-span-2")}
       {L("開催日", <input name="heldOn" type="date" defaultValue={event?.held_on ?? ""} className={`${inputClass} w-full`} />)}
       {L("受け取り方法", (
-        <select name="deliveryMethod" defaultValue={event?.delivery_method ?? "either"} className={`${selectClass} w-full`}>
+        <select key={event?.delivery_method} name="deliveryMethod" defaultValue={event?.delivery_method ?? "either"} className={`${selectClass} w-full`}>
           <option value="either">選択制（学校・園か郵送）</option>
           <option value="school">学校・園への納品のみ</option>
           <option value="mail">郵送のみ（卒園式・卒業式など）</option>

@@ -1,4 +1,5 @@
 import "server-only";
+import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { SCHOOL_KIND_LABEL, SCHOOL_KINDS, type SchoolKind } from "@/lib/domain/status";
 import { jstParts } from "@/lib/domain/time";
@@ -41,14 +42,17 @@ export type SalesSummary = {
 
 export async function salesDataset(fiscalYear: number): Promise<{ events: SalesEvent[]; orders: SalesOrder[] }> {
   const admin = createAdminClient();
-  const { data: evs, error } = await admin
-    .from("events")
-    .select("id, name, school_id, school:schools!inner(name, kind), targets:event_targets(class:classes!inner(capacity))")
-    .eq("fiscal_year", fiscalYear)
-    .neq("status", "draft")
-    .order("deadline_at");
-  if (error) throw error;
-  const events: SalesEvent[] = (evs ?? []).map((e) => ({
+  const evs = await readAll((a, b) =>
+    admin
+      .from("events")
+      .select("id, name, school_id, school:schools!inner(name, kind), targets:event_targets(class:classes!inner(capacity))")
+      .eq("fiscal_year", fiscalYear)
+      .neq("status", "draft")
+      .order("deadline_at")
+      .order("id")
+      .range(a, b),
+  );
+  const events: SalesEvent[] = evs.map((e) => ({
     id: e.id,
     name: e.name,
     school_id: e.school_id,
@@ -56,23 +60,19 @@ export async function salesDataset(fiscalYear: number): Promise<{ events: SalesE
     school_kind: e.school.kind as SchoolKind,
     capacity: e.targets.reduce((s, t) => s + t.class.capacity, 0),
   }));
-  const orders: SalesOrder[] = [];
-  if (events.length > 0) {
-    for (let from = 0; ; from += 1000) {
-      const { data, error: e2 } = await admin
-        .from("orders")
-        .select(
-          "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, system_fee, event_id, items:order_items(child_id, product_name_snapshot, media_snapshot, quantity, amount, canceled_amount, canceled_at)",
-        )
-        .in("event_id", events.map((e) => e.id))
-        .in("payment_status", PAID)
-        .order("paid_at")
-        .range(from, from + 999);
-      if (e2) throw e2;
-      orders.push(...((data ?? []) as SalesOrder[]));
-      if (!data || data.length < 1000) break;
-    }
-  }
+  const orders = await readAll((a, b) =>
+    admin
+      .from("orders")
+      .select(
+        "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, system_fee, event_id, event:events!inner(fiscal_year, status), items:order_items(child_id, product_name_snapshot, media_snapshot, quantity, amount, canceled_amount, canceled_at)",
+      )
+      .eq("event.fiscal_year", fiscalYear)
+      .neq("event.status", "draft")
+      .in("payment_status", PAID)
+      .order("paid_at")
+      .order("id")
+      .range(a, b),
+  );
   return { events, orders };
 }
 

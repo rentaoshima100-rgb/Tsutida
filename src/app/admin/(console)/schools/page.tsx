@@ -5,6 +5,7 @@ import { SchoolFields } from "@/components/admin/school-fields";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { requireStaff } from "@/lib/server/auth";
+import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { SCHOOL_KIND_LABEL, type SchoolKind } from "@/lib/domain/status";
 import { fiscalYearOf } from "@/lib/domain/time";
@@ -17,9 +18,9 @@ export default async function SchoolsPage() {
   await requireStaff();
   const admin = createAdminClient();
   const fy = fiscalYearOf(new Date());
-  const [{ data: schools }, { data: classes }] = await Promise.all([
+  const [{ data: schools }, classes] = await Promise.all([
     admin.from("schools").select("*").order("name"),
-    admin.from("classes").select("school_id, capacity").eq("fiscal_year", fy),
+    readAll((a, b) => admin.from("classes").select("school_id, capacity").eq("fiscal_year", fy).order("id").range(a, b)),
   ]);
   return (
     <div className="space-y-5">
@@ -29,7 +30,7 @@ export default async function SchoolsPage() {
           <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">名前</th><th>種別</th><th className="text-right">システム利用料</th><th className="text-right">クラス</th><th className="px-3 text-right">人数</th></tr></thead>
           <tbody>
             {(schools ?? []).map((s) => {
-              const cs = (classes ?? []).filter((c) => c.school_id === s.id);
+              const cs = classes.filter((c) => c.school_id === s.id);
               return (
                 <tr key={s.id} className="border-t">
                   <td className="px-3 py-2"><Link href={`/admin/schools/${s.id}`} className="font-bold text-brand underline">{s.name}</Link></td>

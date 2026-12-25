@@ -5,6 +5,7 @@ import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { requireStaff } from "@/lib/server/auth";
 import { getSettings } from "@/lib/server/settings";
+import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatCode } from "@/lib/domain/codes";
 import { fiscalYearOf } from "@/lib/domain/time";
@@ -20,9 +21,9 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
   const year = Number(sp.year ?? current + 1);
   const admin = createAdminClient();
   const settings = await getSettings();
-  const [{ data: schools }, { data: classes }, { data: marker }, { data: codes }] = await Promise.all([
+  const [{ data: schools }, classes, { data: marker }, { data: codes }] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
-    admin.from("classes").select("id, school_id, fiscal_year, capacity").in("fiscal_year", [year - 1, year]),
+    readAll((a, b) => admin.from("classes").select("id, school_id, fiscal_year, capacity").in("fiscal_year", [year - 1, year]).order("id").range(a, b)),
     admin.from("settings").select("value").eq("key", "new_year_mail_sent_year").maybeSingle(),
     admin.from("school_codes").select("school_id, code").eq("fiscal_year", year).eq("status", "active"),
   ]);
@@ -39,8 +40,8 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
           <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="text-right">{year - 1}年度のクラス</th><th className="text-right">{year}年度のクラス</th><th className="text-right">人数</th><th className="pl-6">登録コード（全員共通）</th><th className="px-3" /></tr></thead>
           <tbody>
             {(schools ?? []).map((s) => {
-              const prev = (classes ?? []).filter((c) => c.school_id === s.id && c.fiscal_year === year - 1);
-              const next = (classes ?? []).filter((c) => c.school_id === s.id && c.fiscal_year === year);
+              const prev = classes.filter((c) => c.school_id === s.id && c.fiscal_year === year - 1);
+              const next = classes.filter((c) => c.school_id === s.id && c.fiscal_year === year);
               const cap = next.reduce((n, c) => n + c.capacity, 0);
               const code = (codes ?? []).find((c) => c.school_id === s.id)?.code ?? null;
               return (

@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { createAdminClient } from "@/lib/supabase/server";
 
 // 設定（settings テーブル）。プログラムに直接書かず、管理画面（A16）で変えられる値（仕様書11章）

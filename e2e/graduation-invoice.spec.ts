@@ -108,7 +108,6 @@ test("インボイスの登録番号を設定すると、領収書に番号と�
     await page.getByText("コンビニ払い").first().click();
     await page.getByRole("button", { name: "確認へ進む" }).click();
     await page.getByRole("button", { name: "注文を確定して支払う" }).click();
-    await page.getByRole("button", { name: "払込票を発行する" }).click();
     await expect(page.getByText("お支払いのご案内")).toBeVisible();
     const { data: order } = await db.from("orders").select("id, order_no, total, member:members!inner(full_name)").eq("member.full_name", "領収 花子").order("created_at", { ascending: false }).limit(1).single();
     const paid = await db.rpc("mark_order_paid", { p_order_id: order!.id, p_from: ["pending"] });

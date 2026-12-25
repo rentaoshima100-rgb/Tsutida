@@ -5,13 +5,15 @@ import { getSettings, type BusinessInfo } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatCode, registrationUrl } from "@/lib/domain/codes";
 import { formatYen } from "@/lib/domain/pricing";
+import { printable } from "@/lib/domain/text";
 import { PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstDate, formatJstDateTime, formatJstMonthDayTime } from "@/lib/domain/time";
 
 // A06 案内チラシ・告知文（13章）。お子さまの写真が写りうるジャケット画像は載せない（会員ページだけで出す）
 
 /** name は、種類（DVD・Blu-ray）を付けた名前 */
-export type FlyerProduct = { id: string; name: string; price: number; secondPrice: number | null; latePrice: number | null };
+/** limited は、一部のクラスだけの商品のとき、そのクラス */
+export type FlyerProduct = { id: string; name: string; limited: string | null; price: number; secondPrice: number | null; latePrice: number | null };
 
 export type FlyerData = {
   eventId: string;
@@ -38,15 +40,21 @@ export type FlyerData = {
   codeUrl: string | null;
 };
 
+function limitedTo(targets: { class: { grade_label: string; name: string; grade_order: number } | null }[]): string | null {
+  const classes = targets.flatMap((t) => (t.class ? [t.class] : [])).sort((a, b) => a.grade_order - b.grade_order || a.name.localeCompare(b.name, "ja"));
+  return classes.length ? `${classes.map((c) => `${c.grade_label} ${c.name}`).join("・")}だけ` : null;
+}
+
 export async function flyerData(eventId: string): Promise<FlyerData | null> {
   if (!/^[0-9a-f-]{36}$/.test(eventId)) return null;
   const admin = createAdminClient();
   const [{ data: event }, settings] = await Promise.all([
     admin
       .from("events")
-      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, late_sale, status, sort_order)")
+      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, late_sale, status, sort_order, product_targets(class:classes(grade_label, name, grade_order)))")
       .eq("id", eventId)
-      .neq("status", "draft")
+      // 中止した行事のチラシを、間違えて配らないようにする
+      .eq("status", "published")
       .maybeSingle(),
     getSettings(),
   ]);
@@ -55,20 +63,20 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
   const methods = (["card", "paypay", "konbini", "bank_transfer"] as const).filter((m) => settings.payment_methods[m]).map((m) => PAYMENT_METHOD_LABEL[m]);
   return {
     eventId: event.id,
-    schoolName: event.school.name,
-    eventName: event.name,
+    schoolName: printable(event.school.name),
+    eventName: printable(event.name),
     heldOn: event.held_on,
-    contents: event.contents,
+    contents: event.contents ? printable(event.contents) : null,
     deadlineAt: event.deadline_at,
     lateUntil: event.late_enabled && event.products.some((p) => p.status === "on_sale" && p.late_sale) ? event.late_until : null,
     deliveryMethod: event.delivery_method as FlyerData["deliveryMethod"],
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
     systemFeePercent: Number(event.school.system_fee_percent),
-    deliveryNote: event.delivery_note,
+    deliveryNote: event.delivery_note ? printable(event.delivery_note) : null,
     products: event.products
       .filter((p) => p.status === "on_sale")
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((p) => ({ id: p.id, name: productLabel(p.name, p.media), price: p.price, secondPrice: p.second_price, latePrice: p.late_sale ? p.late_price : null })),
+      .map((p) => ({ id: p.id, name: productLabel(printable(p.name), p.media), limited: limitedTo(p.product_targets), price: p.price, secondPrice: p.second_price, latePrice: p.late_sale ? p.late_price : null })),
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),
@@ -93,7 +101,7 @@ export function systemFeeText(d: FlyerData): string {
 /** 学校・園の連絡アプリに貼る文（販売開始・締切前の2つ） */
 export function announcementTexts(d: FlyerData): { key: string; label: string; text: string }[] {
   const contact = [d.business.name, d.business.phone ? `電話 ${d.business.phone}` : "", d.business.hours ? `（${d.business.hours}）` : ""].filter(Boolean).join("　");
-  const prices = d.products.map((p) => `・${p.name} ${formatYen(p.price)}${p.secondPrice !== null ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}`).join("\n");
+  const prices = d.products.map((p) => `・${p.name}${p.limited ? `（${p.limited}）` : ""} ${formatYen(p.price)}${p.secondPrice !== null ? `（2枚目から ${formatYen(p.secondPrice)}）` : ""}`).join("\n");
   const firstTime = d.code
     ? [
         `■ 登録コード：${d.code}（${d.schoolName} ${d.fiscalYear}年度・皆さん共通）`,

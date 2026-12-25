@@ -1,5 +1,6 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
+import { eachIds, must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSettings, type Settings } from "@/lib/server/settings";
 import { MissingVariableError, renderEmail, type FooterInfo } from "./render";
@@ -67,17 +68,12 @@ export async function enqueueMails(templateKey: string, items: MailItem[]): Prom
   if (tErr || !template) throw new Error(`メールのテンプレートがありません: ${templateKey}`);
 
   // 会員の状態（同意・届いているか）
-  const memberIds = [...new Set(items.map((i) => i.memberId).filter((v): v is string => Boolean(v)))];
+  const memberIds = items.map((i) => i.memberId).filter((v): v is string => Boolean(v));
   const memberState = new Map<string, { optIn: boolean; emailStatus: string; withdrawn: boolean }>();
-  for (let i = 0; i < memberIds.length; i += 500) {
-    const { data } = await admin
-      .from("members")
-      .select("id, marketing_opt_in, email_status, withdrawn_at")
-      .in("id", memberIds.slice(i, i + 500));
-    for (const m of data ?? []) {
-      memberState.set(m.id, { optIn: m.marketing_opt_in, emailStatus: m.email_status, withdrawn: Boolean(m.withdrawn_at) });
-    }
-  }
+  const members = await eachIds(memberIds, (ids) =>
+    admin.from("members").select("id, marketing_opt_in, email_status, withdrawn_at").in("id", ids),
+  );
+  for (const m of members) memberState.set(m.id, { optIn: m.marketing_opt_in, emailStatus: m.email_status, withdrawn: Boolean(m.withdrawn_at) });
 
   const base = commonVars(settings);
   const footer = footerInfo(settings);
@@ -145,7 +141,23 @@ export async function enqueueMail(templateKey: string, item: MailItem) {
   return enqueueMails(templateKey, [item]);
 }
 
-const MAX_ATTEMPTS = 5;
+/** 「締切は明日です」のように、送る日で意味が変わるメール。1日近く送れなかったら、間違った案内になるので送らない */
+const TIMELY = new Set(["sale_started", "deadline_d3", "deadline_d1", "deadline_extended", "payment_due_reminder"]);
+const TIMELY_FOR_MS = 18 * 60 * 60 * 1000;
+
+/** 宛先や内容が悪くて断られた：何度送っても同じなので、少しだけやり直してあきらめる */
+const MAX_REJECTED = 3;
+/** 送信サービスにつながらない・混み合っている：直れば送れるので、間をあけながら3日は続ける（払込の案内などを失わないため） */
+const RETRY_FOR_MS = 3 * 24 * 60 * 60 * 1000;
+
+function isRejected(e: unknown): boolean {
+  const err = e as { name?: string; responseCode?: number; message?: string };
+  return (
+    ["MessageRejected", "BadRequestException", "NotFoundException"].includes(err?.name ?? "") ||
+    (err?.responseCode !== undefined && err.responseCode >= 500) ||
+    Boolean(err?.message?.startsWith("テスト環境のため送信しません"))
+  );
+}
 
 /**
  * キューのメールを送る（S1。5分ごと）。SES の送信速度の上限を守り、時間の上限までに送れる分だけ送る
@@ -168,8 +180,29 @@ export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?
     if (error) throw error;
     if (!batch || batch.length === 0) break;
 
+    // 待っている間に、お知らせを止めた人・退会した人には送らない
+    const stopped = new Set(
+      (
+        await eachIds(batch.filter((m) => m.is_marketing && m.member_id).map((m) => m.member_id!), (ids) =>
+          admin.from("members").select("id, marketing_opt_in, withdrawn_at").in("id", ids),
+        )
+      )
+        .filter((m) => !m.marketing_opt_in || m.withdrawn_at)
+        .map((m) => m.id),
+    );
+
     for (const msg of batch) {
       const t0 = Date.now();
+      if (msg.member_id && stopped.has(msg.member_id) && msg.is_marketing) {
+        await must(admin.from("email_messages").update({ status: "failed", error: "お知らせの停止・退会のため送りませんでした", locked_until: null }).eq("id", msg.id).eq("status", "queued"));
+        continue;
+      }
+      if (TIMELY.has(msg.template_key) && Date.now() - new Date(msg.queued_at).getTime() > TIMELY_FOR_MS) {
+        await must(admin.from("email_messages").update({ status: "failed", error: "送れないまま時期を過ぎたため、送りませんでした", locked_until: null }).eq("id", msg.id).eq("status", "queued"));
+        failed++;
+        continue;
+      }
+      let messageId: string | null = null;
       try {
         const headers: Record<string, string> = {};
         if (msg.is_marketing && msg.member_id) {
@@ -185,18 +218,26 @@ export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?
           headers,
           tags: { template: msg.template_key, email_message_id: msg.id },
         });
-        await admin
+        messageId = res.messageId;
+        await must(admin
           .from("email_messages")
           .update({ status: "sent", ses_message_id: res.messageId, sent_at: new Date().toISOString(), error: null, locked_until: null })
           .eq("id", msg.id)
-          .eq("status", "queued");
+          .eq("status", "queued"));
         sent++;
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        const giveUp = msg.attempts >= MAX_ATTEMPTS || message.startsWith("テスト環境のため送信しません");
+        if (messageId) {
+          // 送れたのに、記録だけ失敗した。送り直すと2通届くので、記録をもう一度だけ試す
+          await admin.from("email_messages").update({ status: "sent", ses_message_id: messageId, sent_at: new Date().toISOString(), locked_until: null }).eq("id", msg.id);
+          sent++;
+          continue;
+        }
+        const giveUp = message.startsWith("テスト環境のため送信しません") || (isRejected(e) ? msg.attempts >= MAX_REJECTED : Date.now() - new Date(msg.queued_at).getTime() > RETRY_FOR_MS);
+        const waitMinutes = Math.min(5 * 2 ** Math.min(msg.attempts - 1, 6), 120);
         await admin
           .from("email_messages")
-          .update(giveUp ? { status: "failed", error: message, locked_until: null } : { error: message })
+          .update(giveUp ? { status: "failed", error: message, locked_until: null } : { error: message, locked_until: new Date(Date.now() + waitMinutes * 60_000).toISOString() })
           .eq("id", msg.id)
           .eq("status", "queued");
         if (giveUp) failed++;

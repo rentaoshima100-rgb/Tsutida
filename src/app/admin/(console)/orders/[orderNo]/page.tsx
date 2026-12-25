@@ -5,15 +5,18 @@ import { ActionForm } from "@/components/admin/action-form";
 import { FulfillmentBadge, PageHeader, Panel, PaymentBadge, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireStaff } from "@/lib/server/auth";
-import { loadOrderByNo } from "@/lib/server/orders/load";
+import { recalcInput } from "@/lib/server/orders/cancel";
+import { buyerOf, loadOrderByNo } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
-import { formatJstCompact } from "@/lib/domain/time";
+import { formatJstCompact, formatJstDate } from "@/lib/domain/time";
 import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveMemo } from "./actions";
+import { StaffCancelForm } from "./staff-cancel-form";
 
 export const metadata: Metadata = { title: "注文の詳細" };
 
@@ -46,7 +49,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
       />
       {order.needs_attention ? (
         <Notice tone="warning" title="要対応">
-          <p>{order.needs_attention}</p>
+          <ul className="space-y-1">{order.needs_attention.split(" ／ ").map((r, i) => <li key={i}>{r}</li>)}</ul>
           <ActionForm action={clearAttention.bind(null, order.order_no)} className="mt-2">
             <SubmitButton size="sm" variant="outline">対応済みにする</SubmitButton>
           </ActionForm>
@@ -61,7 +64,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               {order.member ? (
                 <Link href={`/admin/members/${order.member.id}`} className="font-bold text-brand underline">{order.member.full_name}</Link>
               ) : (
-                <span className="font-bold">{order.buyer_name}（{order.buyer_kana}）</span>
+                <span className="font-bold">{order.buyer_name}{order.buyer_kana ? `（${order.buyer_kana}）` : ""}</span>
               )}
               <span className="block text-muted-foreground">{order.member?.email ?? order.buyer_email ?? "メールなし"}　{order.member?.phone ?? order.buyer_phone ?? ""}</span>
             </dd>
@@ -98,11 +101,32 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               {order.payment_method === "cash" ? "注文の控えを印刷する" : "払込票・振込先を印刷する"}
             </Link>
           ) : null}
+          {isPaid && order.total > 0 ? (
+            <form action={`/api/admin/orders/${order.order_no}/receipt`} method="get" target="_blank" className="mt-3 flex flex-wrap items-end gap-2 text-sm">
+              <label className="min-w-0 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">領収書の宛名</span><input name="name" defaultValue={buyerOf(order).name} maxLength={40} className={`${inputClass} w-full`} /></label>
+              <Button type="submit" variant="outline" size="lg">領収書（PDF）を開く</Button>
+            </form>
+          ) : null}
         </Panel>
       </div>
 
+      {order.shipments.length > 0 ? (
+        <Panel title="発送の記録">
+          <ul className="space-y-1 text-sm">
+            {order.shipments.map((s) => (
+              <li key={s.id} className="flex flex-wrap gap-x-4">
+                <span>{formatJstDate(s.shipped_at)}{s.kind === "exchange" ? "（交換品）" : ""}</span>
+                <span>{s.carrier || "配送会社の記録なし"}</span>
+                <span>追跡番号 <span className="font-bold">{s.tracking_no ?? "なし"}</span></span>
+              </li>
+            ))}
+          </ul>
+          {order.shipments.some((s) => s.kind === "original") ? <p className="mt-2 text-xs text-muted-foreground">追跡番号を間違えたときは、「発送」の画面で、正しい番号をもう一度取り込んでください。直した番号を、お客様にもう一度お知らせします。</p> : null}
+        </Panel>
+      ) : null}
+
       <Panel title="明細">
-        <ActionForm action={cancelItems.bind(null, order.order_no)} confirm="選んだ商品を取り消して、差額を返金します。よろしいですか？" className="space-y-3">
+        <StaffCancelForm action={cancelItems.bind(null, order.order_no)} total={order.total} cash={order.payment_method === "cash"} pending={order.payment_status === "pending"} recalc={recalcInput(order)}>
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr><th className="w-8"></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="text-right">金額</th><th className="pl-3">お届け</th></tr>
@@ -113,7 +137,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                   <td className="py-2">{cancellable.some((c) => c.id === i.id) && isPaid ? <input type="checkbox" name="item" value={i.id} className="size-4" aria-label={`${i.child.full_name}の${productLabel(i.product_name_snapshot, i.media_snapshot)}を取り消す`} /> : null}</td>
                   <td className="py-2">{i.child.full_name}<span className="block text-xs text-muted-foreground">{i.child.full_name_kana}</span></td>
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>
-                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstCompact(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
+                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstDate(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
                   <td className="text-right">{i.quantity}</td>
                   <td className="text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? i.amount)}</span> : formatYen(i.amount)}</td>
                   <td className="pl-3"><FulfillmentBadge status={i.canceled_at && !i.fulfillment_status ? "canceled" : i.fulfillment_status} /></td>
@@ -136,7 +160,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               )}
             </div>
           ) : null}
-        </ActionForm>
+        </StaffCancelForm>
       </Panel>
 
       {order.refunds.length > 0 ? (
@@ -147,8 +171,8 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                 <tr key={r.id} className="border-t first:border-t-0">
                   <td className="py-2">{formatJstCompact(r.created_at)}</td>
                   <td>{formatYen(r.amount)}</td>
-                  <td>{r.method === "manual" ? "Stripe 以外" : "Stripe"}</td>
-                  <td>{REFUND_STATUS[r.status as keyof typeof REFUND_STATUS]}{r.failure_reason ? `（${r.failure_reason}）` : ""}</td>
+                  <td>{r.method === "manual" ? "お客様に直接（現金・振込）" : "Stripe"}</td>
+                  <td>{r.method === "manual" && r.status === "succeeded" ? "記録のみ（自動では返りません）" : REFUND_STATUS[r.status as keyof typeof REFUND_STATUS]}{r.failure_reason ? `（${r.failure_reason}）` : ""}</td>
                   <td>{r.reason}</td>
                   <td className="text-right">
                     {r.method === "stripe" && !r.stripe_refund_id ? (

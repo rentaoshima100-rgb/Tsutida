@@ -157,14 +157,14 @@ isOneToOne: false
                   ]
                 },"email_templates": {
                   Row: {
-                    "body": string,"is_marketing": boolean,"key": string,"subject": string,"updated_at": string,"updated_by": string | null
+                    "body": string,"default_body": string | null,"default_subject": string | null,"is_marketing": boolean,"key": string,"subject": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"is_marketing"?: boolean,"key": string,"subject": string,"updated_at"?: string,"updated_by"?: string | null
+                    "body": string,"default_body"?: string | null,"default_subject"?: string | null,"is_marketing"?: boolean,"key": string,"subject": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "body"?: string,"is_marketing"?: boolean,"key"?: string,"subject"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "body"?: string,"default_body"?: string | null,"default_subject"?: string | null,"is_marketing"?: boolean,"key"?: string,"subject"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     
@@ -361,14 +361,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "amount_received": number,"buyer_email": string | null,"buyer_kana": string | null,"buyer_name": string | null,"buyer_phone": string | null,"cancel_reason": string | null,"canceled_at": string | null,"channel": string,"created_at": string,"created_by": string | null,"delivery_method": string,"event_id": string,"id": string,"is_late": boolean,"member_id": string | null,"memo": string | null,"needs_attention": string | null,"order_no": string,"paid_amount": number | null,"paid_at": string | null,"payment_details": Json | null,"payment_due_at": string | null,"payment_method": string,"payment_status": string,"ship_address": string | null,"ship_name": string | null,"ship_phone": string | null,"ship_postal_code": string | null,"shipping_fee": number,"stripe_checkout_session_id": string | null,"stripe_payment_intent_id": string | null,"subtotal": number,"system_fee": number,"system_fee_percent": number,"total": number,"updated_at": string
+                    "amount_received": number,"buyer_email": string | null,"buyer_kana": string | null,"buyer_name": string | null,"buyer_phone": string | null,"cancel_reason": string | null,"canceled_at": string | null,"channel": string,"created_at": string,"created_by": string | null,"delivery_method": string,"event_id": string,"id": string,"is_late": boolean,"member_id": string | null,"memo": string | null,"needs_attention": string | null,"order_no": string,"paid_amount": number | null,"paid_at": string | null,"payment_details": Json | null,"payment_due_at": string | null,"payment_method": string,"payment_status": string,"request_key": string | null,"ship_address": string | null,"ship_name": string | null,"ship_phone": string | null,"ship_postal_code": string | null,"shipping_fee": number,"stripe_checkout_session_id": string | null,"stripe_payment_intent_id": string | null,"subtotal": number,"system_fee": number,"system_fee_percent": number,"total": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel": string,"created_at"?: string,"created_by"?: string | null,"delivery_method": string,"event_id": string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method": string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal": number,"system_fee"?: number,"system_fee_percent"?: number,"total": number,"updated_at"?: string
+                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel": string,"created_at"?: string,"created_by"?: string | null,"delivery_method": string,"event_id": string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method": string,"payment_status"?: string,"request_key"?: string | null,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal": number,"system_fee"?: number,"system_fee_percent"?: number,"total": number,"updated_at"?: string
                   }
                   Update: {
-                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"delivery_method"?: string,"event_id"?: string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal"?: number,"system_fee"?: number,"system_fee_percent"?: number,"total"?: number,"updated_at"?: string
+                    "amount_received"?: number,"buyer_email"?: string | null,"buyer_kana"?: string | null,"buyer_name"?: string | null,"buyer_phone"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"delivery_method"?: string,"event_id"?: string,"id"?: string,"is_late"?: boolean,"member_id"?: string | null,"memo"?: string | null,"needs_attention"?: string | null,"order_no"?: string,"paid_amount"?: number | null,"paid_at"?: string | null,"payment_details"?: Json | null,"payment_due_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"request_key"?: string | null,"ship_address"?: string | null,"ship_name"?: string | null,"ship_phone"?: string | null,"ship_postal_code"?: string | null,"shipping_fee"?: number,"stripe_checkout_session_id"?: string | null,"stripe_payment_intent_id"?: string | null,"subtotal"?: number,"system_fee"?: number,"system_fee_percent"?: number,"total"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -702,6 +702,8 @@ isOneToOne: false
 "release_job_lock":
 { Args: { "p_error"?: string,"p_holder": string,"p_name": string }; Returns: undefined
                            },
+"pending_signup":
+{ Args: { "p_email": string }; Returns: { "user_id": string, "code_sent_at": string | null, "signup_id": string | null }[] }
 "resolve_proxy_child":
 { Args: { "p_class_id": string,"p_full_name": string,"p_full_name_kana": string }; Returns: string
                            }

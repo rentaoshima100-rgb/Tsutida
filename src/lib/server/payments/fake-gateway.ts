@@ -1,15 +1,17 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
-import type { CheckoutParams, PaymentDetails, PaymentGateway, ProxyPaymentParams, RefundParams } from "./types";
+import type { CheckoutParams, DeferredPaymentParams, PaymentDetails, PaymentGateway, RefundParams } from "./types";
 
 // 開発・自動テスト用の擬似決済（PAYMENT_GATEWAY=fake）。Stripe の鍵がなくても注文の流れを最後まで通せる。
 // 決済画面の代わりに /dev/fake-checkout を開き、そこで「支払う」「入金する」などを選ぶ。本番では使えない（env.ts）。
 
-export function fakeDetails(method: "konbini" | "bank_transfer", amount: number): PaymentDetails {
+export function fakeDetails(method: "konbini" | "bank_transfer", amount: number, orderId: string): PaymentDetails {
+  // 払込票のリンク先で、入金と期限切れを試せる
+  const url = appUrl(`/dev/fake-checkout?session=fake_cs_${orderId}`);
   if (method === "konbini") {
     return {
       kind: "konbini",
-      hostedVoucherUrl: appUrl("/dev/fake-checkout/voucher"),
+      hostedVoucherUrl: url,
       expiresAt: null,
       stores: [
         { store: "ファミリーマート", paymentCode: "123456789012", confirmationNumber: "1234567890" },
@@ -19,7 +21,7 @@ export function fakeDetails(method: "konbini" | "bank_transfer", amount: number)
   }
   return {
     kind: "bank_transfer",
-    hostedInstructionsUrl: appUrl("/dev/fake-checkout/voucher"),
+    hostedInstructionsUrl: url,
     amountRemaining: amount,
     reference: null,
     bank: {
@@ -45,14 +47,17 @@ export class FakeGateway implements PaymentGateway {
     return { sessionId, url };
   }
 
-  async expireCheckoutSession() {}
-
-  async ensureCustomer(p: { existingId?: string | null; memberId?: string }) {
-    return p.existingId ?? `fake_cus_${p.memberId ?? Date.now()}`;
+  async closeCheckoutSession() {
+    // 擬似決済は、押した瞬間に注文へ反映するので、通知が遅れることはない
+    return { closed: true as const };
   }
 
-  async createProxyPayment(p: ProxyPaymentParams) {
-    return { paymentIntentId: `fake_pi_${p.orderId}`, details: fakeDetails(p.method, p.amount) };
+  async createOrderCustomer(p: { orderId: string }) {
+    return `fake_cus_${p.orderId}`;
+  }
+
+  async createDeferredPayment(p: DeferredPaymentParams) {
+    return { paymentIntentId: `fake_pi_${p.orderId}`, details: fakeDetails(p.method, p.amount, p.orderId), paid: false };
   }
 
   async cancelPaymentIntent() {}

@@ -72,6 +72,11 @@ export function fromJstLocalInput(value: string): Date {
   return jstAt(match[1], Number(match[2]), Number(match[3]));
 }
 
+/** その「分」の終わり（59秒）。「18:00 まで」と案内した締切を、18:00:59 まで受け付けるため */
+export function endOfMinute(value: Date): Date {
+  return new Date(Math.floor(value.getTime() / 60_000) * 60_000 + 59_000);
+}
+
 /** Date を日本時間の datetime-local の入力値にする */
 export function toJstLocalInput(value: Date | string): string {
   const p = jstParts(value);

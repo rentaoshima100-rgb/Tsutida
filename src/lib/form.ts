@@ -11,7 +11,15 @@ export type FormState = {
 
 export const initialFormState: FormState = {};
 
+/** 数字の欄：全角・カンマ・「円」「枚」・空白を取り除く（3,000円 → 3000）。数字でなければ、そのまま返して確認の処理に任せる */
+export function numText(fd: FormData, key: string): string {
+  const raw = str(fd, key);
+  const cleaned = raw.normalize("NFKC").replace(/[,、\s¥\\円枚人%]/g, "");
+  return /^-?\d*\.?\d*$/.test(cleaned) ? cleaned : raw;
+}
+
 export function str(fd: FormData, key: string): string {
   const v = fd.get(key);
-  return typeof v === "string" ? v.trim() : "";
+  // 複数行の欄は、ブラウザが改行を CRLF にして送る。保存・比べるときに違いが出ないよう、LF にそろえる
+  return typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "";
 }

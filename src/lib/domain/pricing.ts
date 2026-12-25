@@ -120,6 +120,10 @@ export function formatYen(value: number): string {
 /** これより高い送料は、打ち間違いでないかを管理画面で確かめる（円） */
 export const SHIPPING_FEE_CHECK = 2_000;
 
+/** 商品1枚の価格として受け付ける範囲（円）。桁の打ち間違いを止める */
+export const PRICE_MIN = 100;
+export const PRICE_MAX = 30_000;
+
 /** Stripe のコンビニ払いで受け付けられる金額（120円以上30万円以下。9.1） */
 export const KONBINI_MIN = 120;
 export const KONBINI_MAX = 300_000;

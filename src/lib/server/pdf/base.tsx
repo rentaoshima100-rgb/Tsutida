@@ -3,6 +3,7 @@ import path from "node:path";
 import { Font, renderToBuffer, StyleSheet } from "@react-pdf/renderer";
 import QRCode from "qrcode";
 import type { ReactElement } from "react";
+import { toSjisText } from "@/lib/domain/text";
 
 // PDF はサーバーでその場で作り、保存しない（13章）。日本語フォントは Noto Sans JP（OFL）
 
@@ -66,6 +67,12 @@ export function pdfResponse(buffer: Buffer, filename: string, inline = true): Re
   });
 }
 
+/** Shift_JIS では「?」になってしまう字（送り状に使う前に、画面で知らせる） */
+export async function sjisMissing(text: string): Promise<string[]> {
+  const iconv = await import("iconv-lite");
+  return [...new Set(Array.from(toSjisText(text)).filter((c) => c !== "?" && iconv.default.encode(c, "CP932").toString("latin1") === "?"))];
+}
+
 /** CSV（Excel 向けは BOM つき UTF-8、発送サービスによっては Shift_JIS。13章） */
 export async function csvResponse(rows: (string | number | null | undefined)[][], filename: string, encoding: "utf8bom" | "sjis" = "utf8bom"): Promise<Response> {
   const text = rows
@@ -83,7 +90,7 @@ export async function csvResponse(rows: (string | number | null | undefined)[][]
   let body: Buffer;
   if (encoding === "sjis") {
     const iconv = await import("iconv-lite");
-    body = iconv.default.encode(text + "\r\n", "Shift_JIS");
+    body = iconv.default.encode(toSjisText(text.replace(/\r\n/g, "\n")).replace(/\n/g, "\r\n") + "\r\n", "CP932");
   } else {
     body = Buffer.from("\uFEFF" + text + "\r\n", "utf8");
   }

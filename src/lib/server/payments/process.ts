@@ -1,17 +1,49 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
 import { alertStaff } from "@/lib/server/alerts";
+import { addAttention } from "@/lib/server/orders/attention";
 import { loadOrderById } from "@/lib/server/orders/load";
 import { sendOrderMail } from "@/lib/server/orders/mail";
 import { writeAudit } from "@/lib/server/audit";
 import type { Json } from "@/lib/database.types";
+import { getGateway } from "@/lib/server/payments";
 import type { PaymentEvent } from "./types";
 
 // 決済の通知を DB に反映する（10.2）。状態はどれも条件付きで進め、何回呼ばれても結果は同じ。
 // 戻り先のページ（G13）では状態を変えない。
 
-async function flagAttention(orderId: string, reason: string) {
-  await createAdminClient().from("orders").update({ needs_attention: reason }).eq("id", orderId);
+/** お金や払込票はあるのに、注文がない。だれかが気づいて返金できるよう、必ず知らせる */
+async function alertOrphan(ev: { orderId: string; paymentIntentId: string | null }, what: string) {
+  await alertStaff({
+    to: "both",
+    title: `注文が見つからない${what}がありました`,
+    body: `${what}の通知が届きましたが、注文（${ev.orderId}）が見つかりません。Stripe の管理画面で ${ev.paymentIntentId ?? "この支払い"} を確かめて、必要なら返金してください。`,
+    key: `orphan:${ev.orderId}`,
+  });
+}
+
+/**
+ * 途中の注文（draft）を片づける。決済画面を先に使えなくしてから消すので、消えた注文に支払われることはない。
+ * すでに手続きが済んでいた注文は消さずに、遅れている通知の内容をここで反映する。
+ * ・deleted：消した　・settled：支払い済み・支払い待ちになった　・kept：決済サービスにつながらず、そのまま残した（あとの定期処理で片づける）
+ */
+export async function settleDraft(draft: { id: string; stripe_checkout_session_id: string | null }): Promise<"deleted" | "settled" | "kept"> {
+  if (draft.stripe_checkout_session_id) {
+    let result;
+    try {
+      result = await getGateway().closeCheckoutSession(draft.stripe_checkout_session_id);
+    } catch (e) {
+      console.error("[draft] could not close the checkout", e instanceof Error ? e.message : e);
+      return "kept";
+    }
+    if (!result.closed) {
+      await processPaymentEvent(result.event);
+      return "settled";
+    }
+  }
+  const { data, error } = await createAdminClient().rpc("delete_draft_order", { p_order_id: draft.id });
+  if (error) throw error;
+  return data ? "deleted" : "settled";
 }
 
 export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
@@ -30,20 +62,16 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
       if (error) throw error;
       const order = await loadOrderById(ev.orderId);
       if (!order) {
-        await alertStaff({
-          to: "both",
-          title: "注文が見つからない支払いがありました",
-          body: `Checkout ${ev.sessionId} の支払いが完了しましたが、注文（${ev.orderId}）が見つかりません。Stripe の管理画面で確認してください。`,
-          key: `orphan:${ev.sessionId}`,
-        });
+        await alertOrphan(ev, "支払い");
         return "order not found";
       }
-      if (moved) {
+      // メールは、同じ通知が再送されたときにも頼む（前の回がメールの手前で止まっていても届くように。同じメールは1通だけ）
+      if (moved || order.payment_status === "paid") {
         await sendOrderMail("order_completed", order, { dedupeKey: `order_completed:${order.id}` });
-        return "paid";
+        return moved ? "paid" : "no change (paid)";
       }
       if (order.payment_status === "canceled") {
-        await flagAttention(order.id, "取り消したあとに支払いがありました。返金が必要か確認してください");
+        await addAttention(order.id, "取り消したあとに支払いがありました。返金が必要か確認してください");
         await alertStaff({
           to: "both",
           title: `取り消した注文に支払いがありました（${order.order_no}）`,
@@ -61,10 +89,16 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
         p_details: (ev.details ?? null) as Json,
       });
       if (error) throw error;
-      if (!moved) return "no change";
       const order = await loadOrderById(ev.orderId);
-      if (order) await sendOrderMail("payment_instructions", order, { dedupeKey: `payment_instructions:${order.id}` });
-      return "pending";
+      if (!order) {
+        // 注文がないまま払込票だけが残ると、あとで支払われてしまう。払込票を使えなくして、知らせる
+        if (ev.paymentIntentId) await getGateway().cancelPaymentIntent(ev.paymentIntentId).catch(() => {});
+        await alertOrphan(ev, "払込票・振込先の発行");
+        return "order not found";
+      }
+      if (!moved && order.payment_status !== "pending") return `no change (${order.payment_status})`;
+      await sendOrderMail("payment_instructions", order, { dedupeKey: `payment_instructions:${order.id}` });
+      return moved ? "pending" : "no change (pending)";
     }
 
     case "checkout.expired": {
@@ -81,14 +115,17 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
       });
       if (error) throw error;
       const order = await loadOrderById(ev.orderId);
-      if (!order) return "order not found";
-      if (moved) {
+      if (!order) {
+        await alertOrphan(ev, "入金");
+        return "order not found";
+      }
+      if (moved || order.payment_status === "paid") {
         await sendOrderMail("payment_received", order, { dedupeKey: `payment_received:${order.id}` });
-        return "paid";
+        return moved ? "paid" : "no change (paid)";
       }
       if (order.payment_status === "canceled") {
         // 取り消したあとの入金は、状態を自動で戻さず「要対応」にする（10.2）
-        await flagAttention(order.id, "取り消したあとに入金がありました。返金するか、注文を受け付けるかを決めてください");
+        await addAttention(order.id, "取り消したあとに入金がありました。返金するか、注文を受け付けるかを決めてください");
         await alertStaff({
           to: "both",
           title: `取り消した注文に入金がありました（${order.order_no}）`,
@@ -105,10 +142,10 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
         p_reason: "支払期限切れ",
       });
       if (error) throw error;
-      if (!moved) return "no change";
       const order = await loadOrderById(ev.orderId);
-      if (order) {
-        await sendOrderMail("order_auto_canceled", order, { dedupeKey: `order_auto_canceled:${order.id}` });
+      if (!order || (!moved && order.cancel_reason !== "支払期限切れ")) return "no change";
+      await sendOrderMail("order_auto_canceled", order, { dedupeKey: `order_auto_canceled:${order.id}` });
+      if (moved) {
         await writeAudit({
           actorId: null,
           actorType: "system",
@@ -118,7 +155,7 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
           detail: { reason: "支払期限切れ（決済代行からの通知）" },
         });
       }
-      return "canceled";
+      return moved ? "canceled" : "no change (canceled)";
     }
 
     case "payment.partially_funded": {
@@ -126,7 +163,9 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
         .from("orders")
         .update({ amount_received: ev.amountReceived })
         .eq("id", ev.orderId)
-        .eq("payment_status", "pending");
+        // 発行の直後は、まだ draft のことがある。通知が前後しても、少ない額には戻さない
+        .in("payment_status", ["draft", "pending"])
+        .lt("amount_received", ev.amountReceived);
       if (error) throw error;
       return "partially funded";
     }
@@ -138,10 +177,12 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
         stripe_refund_id: ev.stripeRefundId,
       });
       query = ev.refundId ? query.eq("id", ev.refundId) : query.eq("stripe_refund_id", ev.stripeRefundId);
+      // 通知は順番どおりに届くとは限らない。結果が出たあとに届いた「処理中」では、元に戻さない
+      if (ev.status === "pending") query = query.eq("status", "pending");
       const { data, error } = await query.select("order_id").maybeSingle();
       if (error) throw error;
       if (data && ev.status === "failed") {
-        await flagAttention(data.order_id, "返金に失敗しました。Stripe 以外の方法で返金してください");
+        await addAttention(data.order_id, "返金に失敗しました。Stripe 以外の方法で返金してください");
         const order = await loadOrderById(data.order_id);
         await alertStaff({
           to: "both",
@@ -153,6 +194,21 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
       return `refund ${ev.status}`;
     }
 
+    case "balance.leftover": {
+      const order = ev.orderId ? await loadOrderById(ev.orderId) : null;
+      const yen = `${ev.amount.toLocaleString("ja-JP")}円`;
+      const how = order?.payment_status === "canceled" ? "取り消したあとに振り込まれました" : "多く振り込まれました";
+      const todo = `Stripe の管理画面で顧客（${ev.customerId}）を開き、残高 ${yen} を返金してください`;
+      if (order) await addAttention(order.id, `銀行振込で、${how}（残り ${yen}）。${todo}`);
+      await alertStaff({
+        to: "both",
+        title: `銀行振込のお金が ${yen} 残っています${order ? `（${order.order_no}）` : ""}`,
+        body: `${order ? `注文番号 ${order.order_no}（${order.member?.full_name ?? order.buyer_name ?? ""} 様）で、${how}。` : "注文が見つからない振込がありました。"}${todo}。`,
+        key: `leftover:${ev.customerId}:${ev.amount}`,
+      });
+      return "leftover";
+    }
+
     case "dispute.created": {
       if (ev.paymentIntentId) {
         const { data } = await admin
@@ -160,7 +216,7 @@ export async function processPaymentEvent(ev: PaymentEvent): Promise<string> {
           .select("id, order_no")
           .eq("stripe_payment_intent_id", ev.paymentIntentId)
           .maybeSingle();
-        if (data) await flagAttention(data.id, "カードの支払いに異議の申し立て（チャージバック）がありました");
+        if (data) await addAttention(data.id, "カードの支払いに異議の申し立て（チャージバック）がありました");
         await alertStaff({
           to: "both",
           title: `チャージバックの申し立てがありました${data ? `（${data.order_no}）` : ""}`,

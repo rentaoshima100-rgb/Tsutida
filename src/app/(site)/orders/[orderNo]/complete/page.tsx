@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { OrderLines } from "@/components/orders/order-lines";
 import { PaymentInstructions } from "@/components/orders/payment-instructions";
 import { Notice } from "@/components/site/notice";
@@ -18,6 +18,7 @@ export default async function CompletePage(props: PageProps<"/orders/[orderNo]/c
   const order = await loadOrderByNo(orderNo);
   if (!order || order.member_id !== member.id) notFound();
 
+  if (order.payment_status === "canceled" || order.payment_status === "refunded") redirect(`/mypage/orders/${order.order_no}`);
   if (order.payment_status === "draft") {
     return (
       <div className="space-y-4">

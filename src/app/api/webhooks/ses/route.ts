@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { isValidSnsUrl, verifySnsMessage, type SesEvent, type SnsMessage } from "@/lib/server/mail/sns";
 import { setMarketingConsent } from "@/lib/server/members";
@@ -47,9 +48,9 @@ export async function POST(request: Request) {
 
   const markMembers = async (emails: string[], status: "bounced" | "complained") => {
     for (const email of emails) {
-      const { data: members } = await admin.from("members").select("id").ilike("email", email);
+      const { data: members } = await admin.from("members").select("id").eq("email", email.toLowerCase());
       for (const m of members ?? []) {
-        await admin.from("members").update({ email_status: status, email_status_at: now }).eq("id", m.id);
+        await must(admin.from("members").update({ email_status: status, email_status_at: now }).eq("id", m.id));
         if (status === "complained") await setMarketingConsent({ memberId: m.id, optIn: false, source: "complaint" });
       }
     }
