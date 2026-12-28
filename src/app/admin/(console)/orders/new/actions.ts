@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/server/auth";
 import { placeProxyOrder, proxySchema } from "@/lib/server/orders/proxy";
@@ -21,8 +22,14 @@ export async function createProxyOrder(eventId: string, _prev: ProxyState, fd: F
     return { message: "入力を読み取れませんでした。画面を読み込み直してください" };
   }
   const parsed = proxySchema.safeParse({ ...(raw as object), eventId });
-  if (!parsed.success) return { message: parsed.error.issues[0].message };
+  if (!parsed.success) {
+    const { message, path } = parsed.error.issues[0];
+    // きょうだいがいるときは、何人目のことかを書く
+    const kids = (raw as { children?: unknown[] })?.children?.length ?? 0;
+    return { message: path[0] === "children" && typeof path[1] === "number" && kids > 1 ? `${path[1] + 1}人目：${message}` : message };
+  }
   const r = await placeProxyOrder(staff.user_id, parsed.data);
+  if (!r.ok && r.changed) revalidatePath("/admin/orders/new");
   if (!r.ok) return { message: r.error, sameKana: r.sameKana, confirm: r.confirm };
   redirect(`/admin/orders/${r.orderNo}/slip`);
 }

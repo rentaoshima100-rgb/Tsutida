@@ -91,7 +91,7 @@ export default async function SlipPage(props: PageProps<"/admin/orders/[orderNo]
             <p>代金 <span className="font-bold">{formatYen(order.total)}</span> は、現金でお支払いください。入金を確認したあと、制作に入ります。</p>
           </section>
         ) : (
-          <PaymentInstructions method={order.payment_method} details={details} dueAt={order.payment_due_at} amountDue={amountDue} />
+          <PaymentInstructions method={order.payment_method} details={details} dueAt={order.payment_due_at} amountDue={amountDue} canSeeInMypage={order.member_id !== null} />
         )}
 
         <footer className="border-t pt-3 text-sm">

@@ -4,14 +4,28 @@ import { classNameKey, gradesFor, tidyClassName, type Grade } from "../grades";
 import { schoolNameKey } from "../schools";
 import type { SchoolKind } from "../status";
 
-/** 全角・半角、ダッシュの違いをそろえる（改行は残す） */
+/** 全角・半角、ダッシュの違いをそろえる（改行は残す。空の行が何千も続く文で止まらないよう、続く改行は2つまでにする） */
 export function flat(text: string): string {
-  return text.normalize("NFKC").replace(/[‐‑‒–—―−]/g, "-").replace(/\r\n?/g, "\n").replace(/[ \t　]+/g, " ");
+  return text.normalize("NFKC").replace(/[‐‑‒–—―−]/g, "-").replace(/\r\n?/g, "\n").replace(/\u0000/g, "").replace(/[ \t　]+/g, " ").replace(/(?: ?\n){3,}/g, "\n\n");
 }
 
 export type SchoolRef = { id: string; name: string; kind: SchoolKind };
 
-/** 「森の里小学校」「森の里小」「森の里」のどれでも見つける。2つ以上に当てはまれば、いちばん長く合うもの。同じ長さなら決めない */
+/** 名前の前にある字が、別の名前の一部ではないか。partial：市の名前などを省いた形で当てたとき */
+function standsAlone(before: string, partial: boolean): boolean {
+  const c = before.at(-1);
+  if (!c) return true;
+  // 「越前市あさひ小学校」は「福井あさひ小学校」ではない
+  if (/[市町村区郡県]/.test(c)) return !partial;
+  if (/[立校園組日回方様件先]/.test(c)) return true;
+  if (/\p{Script=Hiragana}/u.test(c)) return /(の|は|が|を|に|で|も|と|や|から|より|まで|です|ます|した|して)$/.test(before);
+  return !/[\p{Script=Han}\p{Script=Katakana}ー]/u.test(c);
+}
+
+/**
+ * 「森の里小学校」「森の里小」「森の里」のどれでも見つける。2つ以上に当てはまれば、いちばん長く合うもの。同じ長さなら決めない。
+ * 前に別の字が付いているとき（「越前あさひ小学校」と「福井あさひ小学校」、「東みどり小」と「みどり小」）は、別の学校とみなして決めない
+ */
 export function findSchool(text: string, schools: SchoolRef[]): { school: SchoolRef; word: string } | null {
   const t = schoolNameKey(text);
   let best: { school: SchoolRef; word: string; score: number }[] = [];
@@ -20,22 +34,34 @@ export function findSchool(text: string, schools: SchoolRef[]): { school: School
     const core = full.replace(/(立)?(小学校|中学校|幼稚園|保育園|保育所|認定こども園|こども園|学園)$/, "");
     const kindWord = full.slice(core.length);
     // 「福井あさひこども園」を「あさひこども園」と書いたとき（前の市の名前などを省いた形）
-    const tails = kindWord ? Array.from({ length: Math.max(0, core.length - 2) }, (_, i) => core.slice(i + 1) + kindWord) : [];
-    const short = [full, full.replace(/学校$/, ""), ...tails, ...(core.length >= 2 ? [core] : [])];
-    const hit = short.find((w) => w.length >= 2 && t.includes(w));
-    if (!hit) continue;
-    // 「みどり小」と書いてあるのに「みどり中学校」を選ばない
-    const after = t.slice(t.indexOf(hit) + hit.length, t.indexOf(hit) + hit.length + 1);
-    if (hit === core && ((s.kind === "elementary" && /中/.test(after)) || (s.kind === "junior_high" && /小/.test(after)))) continue;
-    best.push({ school: s, word: hit, score: hit.length });
+    const kana = /\p{Script=Hiragana}/u;
+    const tails = kindWord ? Array.from({ length: Math.max(0, core.length - 2) }, (_, i) => i + 1).filter((i) => !(kana.test(core[i - 1]) && kana.test(core[i]))).map((i) => core.slice(i) + kindWord) : [];
+    const forms = [...new Set([full, full.replace(/学校$/, ""), ...tails, ...tails.map((w) => w.replace(/学校$/, "")), ...(core.length >= 2 ? [core] : [])])].filter((w) => w.length >= 2);
+    const at = (w: string): number => {
+      for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) {
+        const before = t.slice(0, i);
+        const cut = full.indexOf(w);
+        const dropped = cut > 0 ? full.slice(0, cut) : "";
+        const natural = (dropped !== "" && before.endsWith(dropped)) || standsAlone(before, dropped !== "");
+        // 「みどり小」と書いてあるのに「みどり中学校」を選ばない
+        const after = t.slice(i + w.length, i + w.length + 1);
+        const other = w === core && ((s.kind === "elementary" && after === "中") || (s.kind === "junior_high" && after === "小"));
+        if (natural && !other) return i;
+      }
+      return -1;
+    };
+    const hit = forms.find((w) => at(w) >= 0);
+    if (hit) best.push({ school: s, word: hit, score: hit.length });
   }
   best = best.sort((a, b) => b.score - a.score);
   if (best.length === 0 || (best[1] && best[1].score === best[0].score)) return null;
   return best[0];
 }
 
-const EVENT_WORDS = ["運動会", "体育祭", "体育大会", "学習発表会", "生活発表会", "発表会", "おゆうぎ会", "お遊戯会", "学芸会", "音楽会", "音楽発表会", "合唱祭", "合唱コンクール", "文化祭", "学校祭", "夏まつり", "夏祭り", "秋まつり", "卒業式", "卒園式", "入学式", "入園式", "修了式", "クリスマス会", "マラソン大会", "なわとび大会", "修学旅行", "親子遠足", "遠足", "もちつき"];
+export const EVENT_WORDS = ["運動会", "体育祭", "体育大会", "学習発表会", "生活発表会", "発表会", "おゆうぎ会", "お遊戯会", "学芸会", "音楽会", "音楽発表会", "合唱祭", "合唱コンクール", "文化祭", "学校祭", "夏まつり", "夏祭り", "秋まつり", "卒業式", "卒園式", "入学式", "入園式", "修了式", "クリスマス会", "マラソン大会", "なわとび大会", "修学旅行", "親子遠足", "遠足", "もちつき"];
 
+
+/** 言葉の中の行事名（いちばん長いもの）。画面を探すときだけに使う */
 export function findEventWord(text: string): string | null {
   const t = flat(text).replace(/\s/g, "");
   return EVENT_WORDS.filter((w) => t.includes(w)).sort((a, b) => b.length - a.length)[0] ?? null;
@@ -52,7 +78,8 @@ export function findClass(text: string, kind: SchoolKind, classes: { grade: stri
   };
   const m = /([1-6])\s*年\s*(?:生\s*)?(?:の\s*)?(?:([0-9]{1,2}|[A-Za-z])\s*組|([^\s\d、。,.()（）]{1,6}組))?/.exec(t);
   if (m && grades.some((g) => g.label === `${m[1]}年`)) return settle(`${m[1]}年`, m[2] ? `${m[2]}組` : (m[3] ?? null), m[0].trim());
-  const dash = /(?<![\d-])([1-6])\s*-\s*([1-9])(?![\d-])/.exec(t);
+  // 「大手3-2」（住所の番地）を、3年2組と読まない
+  const dash = /(?<![\d\-]|[\p{Script=Han}\p{Script=Katakana}ー]\s?)([1-6])\s*-\s*([1-9])(?![\d\-])/u.exec(t);
   if (dash && kind !== "preschool" && kind !== "general" && grades.some((g) => g.label === `${dash[1]}年`)) return settle(`${dash[1]}年`, `${dash[2]}組`, dash[0]);
   for (const g of grades) {
     const at = t.indexOf(g.label);
@@ -67,62 +94,81 @@ export function findClass(text: string, kind: SchoolKind, classes: { grade: stri
   return null;
 }
 
-/** 「全校」「6年だけ」「年少から上」「1・2年」「卒園児」を、学年の一覧にする */
-export function findTargetGrades(text: string, kind: SchoolKind): { scope: "all" | "grades"; grades: string[]; word: string } | null {
-  const t = flat(text).replace(/\s/g, "");
+export type TargetRead = { scope: "all" | "grades" | null; grades: string[]; words: string[]; /** 学年ごとにディスクが分かれていそう */ split: boolean; /** 2通りに読めて、決められない */ unsure: boolean };
+
+/**
+ * 「全校」「6年だけ」「年少から上」「1・2年」「年中と年長のみ」を、学年の一覧にする。
+ * 文の中の学年のまとまりを全部見て、合わせて全学年なら「全員」、食い違えば決めない
+ */
+export function findTargetGrades(text: string, kind: SchoolKind): TargetRead {
+  const t = flat(text).replace(/ /g, "");
   const all = gradesFor(kind).map((g) => g.label);
+  const none: TargetRead = { scope: null, grades: [], words: [], split: false, unsure: false };
+  if (kind === "general") return { ...none, scope: "all", words: ["一般"] };
   const last = all.at(-1)!;
-  const pick = (grades: string[], word: string) => (grades.length === 0 ? null : grades.length === all.length ? { scope: "all" as const, grades: [], word } : { scope: "grades" as const, grades, word });
-  if (kind === "general") return { scope: "all", grades: [], word: "" };
-  const grad = /卒業生だけ|卒園児(だけ|のみ)?|卒業生(のみ)?|年長(さん)?(だけ|のみ)|(6年生?|六年生?)(だけ|のみ)/.exec(t);
-  if (grad && !(kind !== "elementary" && /6年|六年/.test(grad[0]))) return pick([last], grad[0]);
-  const up = /(年少|年中|[1-6]年生?|[0-5]歳児)(さん)?(から上|以上)/.exec(t);
-  if (up) {
-    const from = all.indexOf(up[1].replace(/生$/, ""));
-    if (from >= 0) return pick(all.slice(from), up[0]);
+  const hits: { at: number; end: number; word: string; grades: string[]; only: boolean }[] = [];
+  const add = (m: RegExpExecArray | RegExpMatchArray, grades: string[], only: boolean) => {
+    const at = m.index!;
+    if (grades.length && !hits.some((h) => at < h.end && at + m[0].length > h.at)) hits.push({ at, end: at + m[0].length, word: m[0], grades, only });
+  };
+  if (kind === "preschool") {
+    const G = "(?:年少|年中|年長|[0-5]歳児?)";
+    const label = (w: string) => ({ "3歳": "年少", "4歳": "年中", "5歳": "年長" })[w.slice(0, 2)] ?? (/^\d歳/.test(w) ? `${w[0]}歳児` : w);
+    for (const m of t.matchAll(new RegExp(`(${G})(?:さん|組|児)?(?:から上|以上)`, "g"))) add(m, all.slice(Math.max(0, all.indexOf(label(m[1])))), true);
+    for (const m of t.matchAll(new RegExp(`(${G})(?:さん|児)?(?:から|~|〜|-)(${G})`, "g"))) add(m, all.slice(all.indexOf(label(m[1])), all.indexOf(label(m[2])) + 1), true);
+    for (const m of t.matchAll(new RegExp(`(?:${G}(?:さん|児|組)?[・、,と])+${G}(?:さん|児|組)?(?:だけ|のみ)?`, "g"))) add(m, all.filter((g) => [...m[0].matchAll(new RegExp(G, "g"))].some((x) => label(x[0]) === g)), true);
+    for (const m of t.matchAll(new RegExp(`(${G})(?:さん|児|組)?(?:だけ|のみ)`, "g"))) add(m, [label(m[1])], true);
+    for (const m of t.matchAll(/卒園児(?:だけ|のみ)/g)) add(m, [last], true);
+  } else {
+    const of = (from: number, to: number) => all.filter((g) => Number(g[0]) >= from && Number(g[0]) <= to);
+    for (const m of t.matchAll(/([1-6])年?生?(?:から|~|〜|-)([1-6])年/g)) if (Number(m[1]) < Number(m[2])) add(m, of(Number(m[1]), Number(m[2])), true);
+    for (const m of t.matchAll(/(?:[1-6]年?生?[・、,と])+[1-6]年生?(?:だけ|のみ)?/g)) add(m, all.filter((g) => m[0].includes(g[0])), true);
+    for (const m of t.matchAll(/([1-6])年生?(?:から上|以上)/g)) add(m, of(Number(m[1]), 9), true);
+    for (const m of t.matchAll(/([1-6])年生?(?:だけ|のみ)/g)) add(m, of(Number(m[1]), Number(m[1])), true);
+    for (const m of t.matchAll(/卒業生(?:だけ|のみ)/g)) add(m, [last], true);
+    // 部ごとに書いてある「1年」「2年の部」
+    for (const m of t.matchAll(/([1-6])年生?の部/g)) add(m, of(Number(m[1]), Number(m[1])), true);
   }
-  const range = /([1-6])(?:年生?)?(?:から|~|〜|-)([1-6])年/.exec(t);
-  if (range && kind !== "preschool") {
-    const [a, b] = [Number(range[1]), Number(range[2])];
-    if (a < b) return pick(all.filter((g) => Number(g[0]) >= a && Number(g[0]) <= b), range[0]);
-  }
-  const list = /((?:[1-6]年?生?[・、,と])+[1-6])年(?:生)?/.exec(t);
-  if (list && kind !== "preschool") return pick(all.filter((g) => list[1].includes(g[0])), list[0]);
-  const whole = /全校|全学年|全園児|全員|全クラス|全児童|全生徒|みんな/.exec(t);
-  if (whole) return { scope: "all", grades: [], word: whole[0] };
-  const only = new RegExp(`(${all.join("|")})(?:生|さん)?(?:だけ|のみ)`).exec(t);
-  if (only) return pick([only[1]], only[0]);
-  return null;
+  hits.sort((a, b) => a.at - b.at);
+  const whole = /全校|全学年|全園児|全員|全クラス|全児童|全生徒|在校生/.exec(t);
+  const union = all.filter((g) => hits.some((h) => h.grades.includes(g)));
+  const words = [...new Set([...(whole ? [whole[0]] : []), ...hits.map((h) => h.word)])];
+  const sets = new Set(hits.map((h) => h.grades.join()));
+  if (hits.length === 0) return whole ? { ...none, scope: "all", words } : none;
+  if (union.length === all.length) return { ...none, scope: "all", words, split: sets.size > 1 };
+  if (whole) return { ...none, scope: "all", words, unsure: true };
+  if (sets.size === 1) return { ...none, scope: "grades", grades: union, words: [hits[0].word] };
+  return { ...none, words, unsure: true };
 }
 
-export type FoundDate = { index: number; end: number; month: number; day: number; year: number | null; word: string };
+export type FoundDate = { index: number; end: number; month: number; /** 0：月末 */ day: number; year: number | null; word: string };
 
-/** 「10/17」「1月5日」「2027/1/5」「1/5〜1/25」「1月5日から25日」を読む */
+/** 「10/17」「1月5日」「2027/1/5」「2027.1.5」「令和9年1月5日」「1月末」「1/5〜1/25」「1月5日から25日」を読む */
 export function findDates(text: string): FoundDate[] {
   const t = flat(text);
   const out: FoundDate[] = [];
-  const re = /(?:(20\d{2})\s*[年/.-]\s*)?(?<![\d/])(\d{1,2})\s*(?:月|\/)\s*(\d{1,2})(?!\d)\s*日?/g;
-  for (let m = re.exec(t); m; m = re.exec(t)) {
-    const [month, day] = [Number(m[2]), Number(m[3])];
-    if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(2028, month, 0)).getUTCDate()) continue;
-    out.push({ index: m.index, end: m.index + m[0].length, month, day, year: m[1] ? Number(m[1]) : null, word: m[0].trim() });
+  const era = "(?:(20\\d{2})|(?:令和|R)\\s*(\\d{1,2}|元))";
+  const re = new RegExp(`${era}\\s*[年/.\\-]\\s*(\\d{1,2})\\s*[月/.\\-]\\s*(\\d{1,2})(?!\\d)\\s*日?|(?<![\\d/.])(\\d{1,2})\\s*(?:月|/)\\s*(\\d{1,2})(?![\\d/])\\s*日?|(?<!\\d)(\\d{1,2})月末日?`, "g");
+  for (const m of t.matchAll(re)) {
+    const year = m[1] ? Number(m[1]) : m[2] ? 2018 + (m[2] === "元" ? 1 : Number(m[2])) : null;
+    const month = Number(m[3] ?? m[5] ?? m[7]);
+    const day = m[7] ? 0 : Number(m[4] ?? m[6]);
+    if (month < 1 || month > 12 || day > new Date(Date.UTC(2028, month, 0)).getUTCDate() || (!m[7] && day < 1)) continue;
+    const end = m.index + m[0].length;
+    out.push({ index: m.index, end, month, day, year, word: m[0].trim() });
     // 「1月5日〜25日」の後ろだけ日のとき
-    const tail = /^\s*(?:\([月火水木金土日]\)|（[月火水木金土日]）)?\s*(?:から|~|〜|-)\s*(\d{1,2})日(?!間)/.exec(t.slice(m.index + m[0].length));
+    const tail = /^\s*(?:\([月火水木金土日]\))?\s*(?:から|~|〜|-)\s*(\d{1,2})日(?!間)/.exec(t.slice(end));
     if (tail && Number(tail[1]) <= 31 && Number(tail[1]) > day) {
-      const at = m.index + m[0].length + tail.index + tail[0].length - tail[1].length - 1;
-      out.push({ index: at, end: at + tail[1].length + 1, month, day: Number(tail[1]), year: m[1] ? Number(m[1]) : null, word: `${tail[1]}日` });
+      const at = end + tail[0].length - tail[1].length - 1;
+      out.push({ index: at, end: at + tail[1].length + 1, month, day: Number(tail[1]), year, word: `${tail[1]}日` });
     }
   }
   return out;
 }
 
-export const isoDate = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-
-/** 年の書いてない月日に、年を付ける。past：いまより前でいちばん近い日 / future：いま以後でいちばん近い日 */
-export function withYear(d: FoundDate, today: string, direction: "past" | "future"): string {
-  if (d.year) return isoDate(d.year, d.month, d.day);
-  const y = Number(today.slice(0, 4));
-  const same = isoDate(y, d.month, d.day);
-  if (direction === "future") return same >= today ? same : isoDate(y + 1, d.month, d.day);
-  return same <= today ? same : isoDate(y - 1, d.month, d.day);
+/** その年の日付（2月29日のように、その年にない日は null） */
+export function dateInYear(d: Pick<FoundDate, "month" | "day">, year: number): string | null {
+  const lastDay = new Date(Date.UTC(year, d.month, 0)).getUTCDate();
+  if (d.day > lastDay) return null;
+  return `${year}-${String(d.month).padStart(2, "0")}-${String(d.day || lastDay).padStart(2, "0")}`;
 }

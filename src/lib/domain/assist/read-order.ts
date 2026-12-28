@@ -17,7 +17,7 @@ export type OrderContext = {
 };
 
 const HONOR = "(?:くん|君|ちゃん|さん|様|さま)";
-const FAMILY = "(?:お?母さん|お?父さん|母親|父親|母|父|保護者|祖母|祖父|おばあちゃん|おじいちゃん|おばあさん|おじいさん|注文者|申込者|申込み者|お名前|氏名)";
+const FAMILY = "(?:お?母さん|お?父さん|母親|父親|(?<!祖父|祖)母(?!校|国)|(?<!祖)父(?!兄|母)|保護者(?!会)|祖母|祖父(?!母)|おばあちゃん|おじいちゃん|おばあさん|おじいさん|注文者|申込者|申込み者|お名前|氏名)";
 const NAME = "[\\p{Script=Han}々ヶ]{1,4}[ ]?[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}々ーヶ]{1,6}";
 
 function mediaOf(word: string): "dvd" | "bluray" {
@@ -29,19 +29,77 @@ function tidyChild(raw: string): string {
   return raw.replace(/^.*[組年](?:生)?(?:の|\s)*/u, "").replace(/^の\s*/, "").trim();
 }
 
-/** 「DVD2枚」「BD 1」「両方1枚ずつ」 */
-function readQuantities(t: string): { media: "dvd" | "bluray"; n: number; word: string }[] {
-  const out: { media: "dvd" | "bluray"; n: number; word: string }[] = [];
-  const both = /(?:DVD\s*(?:と|・|\/|も)\s*(?:blu-?ray|ブルーレイ|BD)(?:も)?|両方|どっちも|どちらも)\s*(?:を)?\s*(?:(?:各|それぞれ)\s*)?(\d{1,2})?\s*(?:枚|本|つ)?/i.exec(t);
-  if (both) {
-    const n = Number(both[1] ?? 1);
-    return [{ media: "dvd", n, word: both[0].trim() }, { media: "bluray", n, word: both[0].trim() }];
+type Quantity = { media: "dvd" | "bluray"; /** null：枚数が書いてない */ n: number | null; word: string };
+const NOT = "(?:いらな|要らな|いりません|不要|なし|やめ|じゃな|ではな|でなく|でなくて|見れな|見られな|見(?:ら)?れん|見えな|再生でき|使えな|使わな|持って(?:い)?な|ありません|の違い|違いを|キャンセル|取り消|無理)";
+const KANJI_NUM: Record<string, string> = { 一: "1", 二: "2", 三: "3", 四: "4", 五: "5", 六: "6", 七: "7", 八: "8", 九: "9", 十: "10" };
+
+/**
+ * 「DVD2枚」「BD 1」「2枚DVD」「両方1枚ずつ」「3000円×2枚」を読む。
+ * 「DVDはいらない」「DVD1枚じゃなくて」は外す。枚数が書いてなければ null（呼ぶ側で「聞くこと」に出す）
+ */
+function readQuantities(raw: string): Quantity[] {
+  // 漢数字の枚数を数字に。値段は枚数と間違えないよう外す（「3000円×2枚」の 2 は残す）
+  const t = raw.replace(/([一二三四五六七八九十])\s*(枚|本)/g, (_, k: string, u: string) => `${KANJI_NUM[k]}${u}`).replace(/¥?\s*\d[\d,]*\s*円/g, " ").replace(/2\s*枚(目|め)(以降|から)?/g, " ");
+  const re = /(DVD|blu-?ray|ブルーレイ|ブルレイ|(?<![A-Za-z])BD(?![A-Za-z]))|(両方|どっちも|どちらも)/gi;
+  const marks = [...t.matchAll(re)].map((m) => ({ at: m.index, end: m.index + m[0].length, media: m[2] ? (["dvd", "bluray"] as const) : ([mediaOf(m[1])] as const), word: m[0] }));
+  const groups: { at: number; end: number; media: ("dvd" | "bluray")[]; word: string }[] = [];
+  for (const m of marks) {
+    const last = groups.at(-1);
+    if (last && /^\s*(と|・|\/|も|、|,|&|と、)?\s*$/.test(t.slice(last.end, m.at)) && !last.media.includes(m.media[0])) {
+      last.media.push(...m.media);
+      last.end = m.end;
+      last.word = t.slice(last.at, m.end);
+    } else groups.push({ at: m.at, end: m.end, media: [...m.media], word: m.word });
   }
-  const re = /(DVD|blu-?ray|ブルーレイ|ブルレイ|(?<![A-Za-z])BD(?![A-Za-z]))\s*(?:を|が|は|:|：|x|×|\*)?\s*(?:(\d{1,2})(?!\d|円|,)\s*(?:枚|本|つ)?)?/gi;
-  for (let m = re.exec(t); m; m = re.exec(t)) {
-    const media = mediaOf(m[1]);
-    if (out.some((o) => o.media === media)) continue;
-    out.push({ media, n: m[2] ? Number(m[2]) : 1, word: m[0].trim() });
+  const got = new Map<"dvd" | "bluray", { n: number | null; word: string; changed: boolean }>();
+  const off = new Set<"dvd" | "bluray">();
+  let usedTo = 0;
+  groups.forEach((g, i) => {
+    const next = groups[i + 1]?.at ?? t.length;
+    const after = t.slice(g.end, next).split(/[。\n]/)[0];
+    const phrase = after.split("、")[0];
+    // 打ち消し：「DVDはいらない」「DVD1枚じゃなくて」。すぐ後ろの、読点までの間だけを見る
+    if (new RegExp(`^[^、]{0,16}${NOT}`).test(phrase)) {
+      for (const m of g.media) {
+        off.add(m);
+        got.delete(m);
+      }
+      usedTo = g.end + phrase.length;
+      return;
+    }
+    const behind = /^[^\d。]{0,12}?(?:x|×|\*)?\s*(\d{1,2})(?!\d|年|月|\/|組|時|-)\s*(枚|本|つ|セット)?/i.exec(after);
+    const front = /(\d{1,2})\s*(?:枚|本)(?:ずつ)?\s*(?:の)?\s*$/.exec(t.slice(usedTo, g.at));
+    let n: number | null = null;
+    let word = g.word;
+    if (behind && (behind[2] || behind[0].trim().length <= 5)) {
+      n = Number(behind[1]);
+      word = `${g.word}${behind[0]}`;
+      usedTo = g.end + behind[0].length;
+    } else if (front) {
+      n = Number(front[1]);
+      word = `${front[0]}${g.word}`;
+      usedTo = g.end;
+    }
+    for (const m of g.media) {
+      const old = got.get(m);
+      // 同じ種類が2回出たら、枚数の書いてある方・あとに書いてある方を使う
+      if (!old || n !== null) got.set(m, { n: n ?? old?.n ?? null, word: word.trim(), changed: Boolean(old && old.n !== null && n !== null && old.n !== n) });
+      off.delete(m);
+    }
+  });
+  return (["dvd", "bluray"] as const).filter((m) => got.has(m) && !off.has(m)).map((media) => ({ media, n: got.get(media)!.n, word: got.get(media)!.changed ? `${got.get(media)!.word}（あとに書いてある方）` : got.get(media)!.word }));
+}
+
+/** 「コンビニは遠いので振込で」のように、打ち消した言葉を外して残ったもの */
+function chosen<K extends string>(t: string, table: Record<K, RegExp>): { key: K; word: string }[] {
+  const out: { key: K; word: string }[] = [];
+  for (const key of Object.keys(table) as K[]) {
+    for (const m of t.matchAll(table[key])) {
+      const after = t.slice(m.index + m[0].length).split(/[。\n、]/)[0];
+      if (new RegExp(`^(?:払い|振込)?(?:は|が|だと|も)?[^。]{0,8}(?:遠|近くにな|使わな|使えな|じゃな|ではな|でなく|無理|嫌|しな|できな|せず|なし|不要|やめ|いらな)`).test(after)) continue;
+      out.push({ key, word: m[0] });
+      break;
+    }
   }
   return out;
 }
@@ -61,14 +119,17 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     sources["メールアドレス"] = email;
     rest = rest.replace(email, " ");
   }
-  const phoneWord = /(?<![\d-])0\d{1,4}[-(\s]?\d{1,4}[-)\s]?\d{3,4}(?![\d-])/.exec(rest)?.[0];
-  const phone = phoneWord ? normalizePhone(phoneWord) : null;
-  if (phone) {
-    draft.buyerPhone = phoneWord!.trim();
-    sources["電話番号"] = phoneWord!.trim();
-    rest = rest.replace(phoneWord!, " ");
+  // 〒の付いた番号を先に外してから、電話番号を全部読む（2つ目の電話番号を、郵便番号と間違えない）
+  const marked = /〒\s*(\d{3})\s?-?\s?(\d{4})(?!\d)/.exec(rest)?.[0];
+  if (marked) rest = rest.replace(marked, " 〒 ");
+  const phones = [...rest.matchAll(/(?<![\d-])0\d{1,4}[-(\s]?\d{1,4}[-)\s]?\d{3,4}(?![\d-])/g)].map((m) => m[0]).filter((w) => normalizePhone(w));
+  if (phones.length) {
+    draft.buyerPhone = phones[0].trim();
+    sources["電話番号"] = phones[0].trim();
+    if (phones.length > 1) warnings.push(`電話番号が${phones.length}つあります。はじめの ${phones[0].trim()} を入れました。ほかの番号（${phones.slice(1).map((w) => w.trim()).join("、")}）は、必要なら「メモ」に書いてください`);
+    for (const w of phones) rest = rest.replace(w, " 、 ");
   } else asks.push("電話番号");
-  const postalWord = /〒?\s*(?<!\d)(\d{3})\s?-\s?(\d{4})(?!\d)/.exec(rest)?.[0];
+  const postalWord = marked ?? /(?<![\d-])(\d{3})\s?-\s?(\d{4})(?![\d-])/.exec(rest)?.[0];
   if (postalWord && normalizePostalCode(postalWord.replace(/[〒\s]/g, ""))) {
     draft.postalCode = postalWord.replace(/[〒\s]/g, "");
     sources["郵便番号"] = draft.postalCode;
@@ -86,24 +147,24 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     rest = rest.replace((full ?? partial)!, " ");
   }
 
-  // 受け取りと支払い
-  const mail = /郵送|自宅(へ|に)|送って|宅配/.exec(rest);
-  const hand = /学校(で|渡し|受け?取り?)|園(で|渡し|受け?取り?)/.exec(rest);
+  // 受け取りと支払い（打ち消した言葉は外す。2つ残ったら、決めずに聞く）
+  const ways = chosen(rest, { mail: /郵送|自宅(?:へ|に)|送って|宅配/g, school: /学校(?:で|渡し|受け?取り?)|園(?:で|渡し|受け?取り?)/g });
   if (ctx.fixedDelivery) draft.deliveryMethod = ctx.fixedDelivery;
-  else if (mail || (address && !hand)) {
+  else if (ways.length === 1) {
+    draft.deliveryMethod = ways[0].key;
+    sources["受け取り"] = ways[0].word;
+  } else if (ways.length > 1) asks.push(`受け取り方法（「${ways.map((w) => w.word).join("」「")}」と書いてあります）`);
+  else if (address) {
     draft.deliveryMethod = "mail";
-    sources["受け取り"] = mail?.[0] ?? "住所があるので郵送";
-  } else if (hand) {
-    draft.deliveryMethod = "school";
-    sources["受け取り"] = hand[0];
+    sources["受け取り"] = "住所があるので郵送";
   } else asks.push("受け取り方法（学校・園か、郵送か）");
   if (draft.deliveryMethod === "mail" && (!address || !draft.postalCode)) asks.push(!address && !draft.postalCode ? "送り先の郵便番号と住所" : !address ? "送り先の住所" : "送り先の郵便番号");
-  const pay = /(コンビニ|払込票)|(銀行|振り?込み?|振込)|(現金|集金)/.exec(rest);
-  if (pay) {
-    draft.paymentMethod = pay[1] ? "konbini" : pay[2] ? "bank_transfer" : "cash";
-    sources["支払い方法"] = pay[0];
+  const pays = chosen(rest, { konbini: /コンビニ|払込票/g, bank_transfer: /銀行|振り?込み?|振込/g, cash: /現金|集金/g });
+  if (pays.length === 1) {
+    draft.paymentMethod = pays[0].key;
+    sources["支払い方法"] = pays[0].word;
     if (draft.paymentMethod === "konbini" && !email) asks.push("メールアドレス（コンビニ払いに必要。なければ銀行振込か現金に変える）");
-  } else asks.push("支払い方法");
+  } else asks.push(pays.length ? `支払い方法（「${pays.map((p) => p.word).join("」「")}」と書いてあります）` : "支払い方法");
 
   // 読み終えた言葉（支払い・受け取り）を、となりの名前にくっつけて読まないよう区切る
   rest = rest.replace(/コンビニ払?い?|払込票|銀行振?り?込?み?|振り?込み?|現金|集金|郵送|宅配|自宅|(?:学校|園)(?=で|渡|受|に)/g, "、");
@@ -171,12 +232,13 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     const own = readQuantities(near);
     const each = /ずつ|各|それぞれ/.test(rest);
     const q = own.length ? own : kids.length === 1 || each ? common : [];
+    for (const x of q) if (x.n === null) asks.push(`${x.media === "dvd" ? "DVD" : "Blu-ray"}の枚数（書いてないので、1枚にしてあります）${who}`);
     for (const x of q) {
       const p = ctx.products.filter((y) => y.media === x.media && (y.grades.length === 0 || (k.grade !== undefined && y.grades.includes(k.grade))));
       if (p.length === 1) {
-        k.quantities[p[0].id] = x.n;
+        k.quantities[p[0].id] = Math.min(x.n ?? 1, 20);
         sources[`枚数${who}`] = [...new Set([...(sources[`枚数${who}`] ? [sources[`枚数${who}`]] : []), x.word])].join("、");
-        if (x.n > 5) warnings.push(`枚数が ${x.n} 枚と多めです${who}`);
+        if (x.n !== null && x.n > 5) warnings.push(`枚数が ${x.n} 枚と多めです${who}`);
       } else if (p.length > 1) asks.push(`${x.media === "dvd" ? "DVD" : "Blu-ray"}が2種類以上あります。どれかを選んでください${who}`);
       else warnings.push(`${x.media === "dvd" ? "DVD" : "Blu-ray"}は、この行事${k.grade ? `の${k.grade}` : ""}では売っていません${who}`);
     }

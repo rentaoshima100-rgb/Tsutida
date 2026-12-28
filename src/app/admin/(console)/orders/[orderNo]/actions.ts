@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/server/auth";
+import { isStale, rowVersion, STALE_MESSAGE } from "@/lib/server/stale";
 import { writeAudit } from "@/lib/server/audit";
 import { retryRefund, staffCancel } from "@/lib/server/orders/cancel";
 import { loadOrderByNo } from "@/lib/server/orders/load";
@@ -123,6 +124,7 @@ export async function saveContact(orderNo: string, _prev: FormState, fd: FormDat
   const staff = await requireStaff();
   const order = await loadOrderByNo(orderNo);
   if (!order) return { message: "注文が見つかりません" };
+  if (isStale(fd, rowVersion("contacts", order))) return { message: STALE_MESSAGE };
   const row: { buyer_name?: string; buyer_kana?: string | null; buyer_phone?: string | null; buyer_email?: string | null; ship_name?: string; ship_postal_code?: string; ship_address?: string; ship_phone?: string | null } = {};
   if (order.channel === "proxy") {
     const name = str(fd, "buyerName");
@@ -150,7 +152,8 @@ export async function saveContact(orderNo: string, _prev: FormState, fd: FormDat
     const shipPhoneText = str(fd, "shipPhone");
     const shipPhone = shipPhoneText ? normalizePhone(shipPhoneText) : null;
     if (shipPhoneText && !shipPhone) return { message: "お届け先の電話番号を、市外局番から入力してください" };
-    row.ship_phone = shipPhone;
+    // 電話を「あとで聞く」で作った注文は、注文者の電話を入れたら、送り状に載るお届け先の電話にも入れる
+    row.ship_phone = shipPhone ?? (order.ship_phone ? null : (row.buyer_phone ?? order.buyer_phone ?? null));
   }
   const changed = Object.entries(row).filter(([k, v]) => (order as unknown as Record<string, unknown>)[k] !== v).map(([k]) => k);
   if (changed.length === 0) return { ok: true, message: "変わったところはありません" };

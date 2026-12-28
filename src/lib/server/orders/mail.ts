@@ -88,6 +88,10 @@ export function orderVars(order: FullOrder): MailVars {
     delivery_note: deliveryNote || "行事のページに記載のとおり",
     ship_name: order.ship_name ?? "",
     order_url: order.member_id ? appUrl(`/mypage/orders/${order.order_no}`) : appUrl("/"),
+    // 電話・申込書の注文は、マイページでは見られない
+    order_check: order.member_id
+      ? `ご注文の内容は、マイページでもご確認いただけます。\n${appUrl(`/mypage/orders/${order.order_no}`)}`
+      : "ご注文のことでご不明な点がありましたら、注文番号をそえて、お問い合わせください。",
     event_url: appUrl(`/events/${order.event_id}`),
   };
 }

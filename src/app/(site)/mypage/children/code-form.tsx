@@ -194,10 +194,13 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
         </p>
       ) : null}
       {state.confirmClass ? (
-        <label className="flex items-start gap-3 rounded-xl border border-border px-4 py-3">
-          <input type="checkbox" name="classConfirmed" className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />
-          <span>クラスは合っています（同じお名前の、別のお子さまです）</span>
-        </label>
+        <div className="space-y-2 rounded-xl border border-border px-4 py-3">
+          <label className="flex items-start gap-3">
+            <input type="checkbox" name="classConfirmed" className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />
+            <span>クラスは合っています（同じお名前の、別のお子さまです）</span>
+          </label>
+          <p className="text-sm leading-6">ご家族が先に登録していて、そちらのクラスが間違っているときは、チェックを入れずに、先に登録した方の「お子さま」の画面で「登録を取り消す」を押してから、登録し直してもらってください。分からないときは <Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link> ください。</p>
+        </div>
       ) : null}
       <SubmitButton size="xl" className="w-full sm:w-auto">登録する</SubmitButton>
     </form>

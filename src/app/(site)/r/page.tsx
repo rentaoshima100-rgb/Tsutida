@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getMember } from "@/lib/server/auth";
 import { canOpenEvent } from "@/lib/server/children";
+import { createAdminClient } from "@/lib/supabase/server";
 import { CodeEntry } from "./code-entry";
 
 export const metadata: Metadata = { title: "登録コード", robots: { index: false } };
@@ -16,5 +17,6 @@ export default async function CodeEntryPage(props: PageProps<"/r">) {
     : eventId && (await canOpenEvent(eventId))
       ? `/events/${eventId}`
       : "/mypage/children";
-  return <CodeEntry next={next} registered={next.startsWith("/events/")} />;
+  const { count } = member && !eventId ? await createAdminClient().from("member_children").select("id", { count: "exact", head: true }).eq("member_id", member.id).is("revoked_at", null) : { count: 0 };
+  return <CodeEntry next={next} registered={next.startsWith("/events/")} hasChildren={Boolean(count)} />;
 }

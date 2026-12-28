@@ -69,8 +69,10 @@ export async function analyzeInquiry(input: { fromName: string; fromEmail: strin
   if (!member && mine.length === 0) {
     const phone = text.normalize("NFKC").match(/0\d{1,4}[-(\s]?\d{1,4}[-)\s]?\d{3,4}/)?.[0]?.replace(/\D/g, "");
     if (phone && phone.length >= 10) {
-      const { data } = await admin.from("orders").select("order_no, buyer_name, buyer_phone, ship_phone").neq("payment_status", "draft").or(`buyer_phone.eq.${phone},ship_phone.eq.${phone}`).limit(3);
-      for (const o of data ?? []) maybe.push(`電話番号が同じ注文があります：${o.order_no}（本人かどうかは、確かめてください）`);
+      // 保存してある番号は、ハイフンの位置が人によって違う。数字の並びだけで比べる
+      const loose = phone.split("").join("*");
+      const { data } = await admin.from("orders").select("order_no, buyer_name, buyer_phone, ship_phone").neq("payment_status", "draft").or(`buyer_phone.ilike.${loose},ship_phone.ilike.${loose}`).limit(20);
+      for (const o of (data ?? []).filter((x) => [x.buyer_phone, x.ship_phone].some((p) => p?.replace(/\D/g, "") === phone)).slice(0, 3)) maybe.push(`電話番号が同じ注文があります：${o.order_no}（本人かどうかは、確かめてください）`);
     }
     const name = input.fromName.normalize("NFKC").replace(/\s/g, "");
     if (maybe.length === 0 && name.length >= 3) {
@@ -95,7 +97,7 @@ export async function analyzeInquiry(input: { fromName: string; fromEmail: strin
   }
 
   const orders = mine.map(toFact);
-  const order = pickOrder(text, orders);
+  const order = pickOrder(text, orders, category);
   const facts: InquiryFacts = {
     fromName: input.fromName,
     orders,
@@ -156,7 +158,13 @@ export async function receiveInquiry(input: { source: "form" | "mail" | "manual"
 
 /** 調べ直して、結果と下書きを書き換える */
 export async function refreshInquiry(id: string, input: { fromName: string; fromEmail: string; subject: string; body: string }, staffId: string | null): Promise<Analysis> {
-  const a = await analyzeInquiry(input, { staffId });
+  // 外から届いたものは、続けて大量に送られても AI の1か月の上限を使い切られないようにする
+  let useAi = true;
+  if (!staffId) {
+    const { count } = await createAdminClient().from("inquiries").select("id", { count: "exact", head: true }).gte("received_at", new Date(Date.now() - 3_600_000).toISOString());
+    useAi = (count ?? 0) <= 20;
+  }
+  const a = await analyzeInquiry(input, { staffId, useAi });
   const { error } = await createAdminClient()
     .from("inquiries")
     .update({ category: a.category, findings: a.findings, draft_subject: a.draftSubject, draft_body: a.draftBody, drafted_by: a.draftedBy, member_id: a.memberId, order_id: a.orderId, checked_at: new Date().toISOString() })

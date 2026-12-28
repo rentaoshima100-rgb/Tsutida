@@ -3,6 +3,7 @@
 import { z } from "@/lib/zod";
 import { graduatingGrade } from "./grades";
 import { formatYen, PRICE_MAX, PRICE_MIN } from "./pricing";
+import { schoolNameKey } from "./schools";
 import { MEDIA_LABEL, type SchoolKind } from "./status";
 
 export type Media = "dvd" | "bluray";
@@ -10,8 +11,9 @@ export type Disc = { media: Media; on: boolean; price: number | null; secondPric
 /** 学年ごとにディスクを分けるときの1組（「1・2年の部」など） */
 export type DiscGroup = { label: string; grades: string[] };
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const time = z.string().regex(/^\d{2}:\d{2}$/);
+// 2月29日のない年の「2/29」や「99:99」が、黙って別の日時にならないようにする
+const date = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, "ない日付が入っています。日付を確かめてください");
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻を確かめてください");
 const yen = z.number().int("価格は1円単位の数字で入力してください").min(PRICE_MIN, `価格は${formatYen(PRICE_MIN)}以上で入力してください`).max(PRICE_MAX, `価格は${formatYen(PRICE_MAX)}以下で入力してください`);
 
 export const newEventSchema = z
@@ -51,6 +53,11 @@ export function shortEventName(name: string): string {
   return name.normalize("NFKC").replace(/^\s*(\d{4}|令和\s*\d+|R\d+)\s*年度?\s*/i, "").trim() || name.trim();
 }
 
+/** 「運動会」と「2026年度 運動会」のように、年度の書き方だけが違う行事名を同じとみなす */
+export function sameEventName(a: string, b: string): boolean {
+  return schoolNameKey(shortEventName(a)) === schoolNameKey(shortEventName(b));
+}
+
 /** 入力から、作る商品の一覧にする。分けたディスクは、学年ごとに DVD・Blu-ray を作る */
 export function productRows(v: Pick<NewEventInput, "name" | "discs" | "groups">, latePriceAdd: number) {
   const base = shortEventName(v.name);
@@ -84,6 +91,7 @@ export type CheckLevel = "stop" | "warn" | "info";
 export type EventCheck = { level: CheckLevel; text: string };
 
 export type CheckInput = {
+  name?: string;
   now: Date;
   schoolKind: SchoolKind;
   fiscalYear: number;
@@ -93,6 +101,8 @@ export type CheckInput = {
   deliveryMethod: string;
   scope: "all" | "grades" | "classes";
   grades: string[];
+  /** この学校・園の全学年 */
+  gradeList: string[];
   classCount: number;
   contents: string | null;
   hasJacket: boolean;
@@ -102,6 +112,12 @@ export type CheckInput = {
 };
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** 行事の対象なのに、買える商品が1つもない学年（保護者には「受付中」と出て、開くと商品が0個になる） */
+export function gradesWithoutProduct(scope: "all" | "grades" | "classes", grades: string[], gradeList: string[], products: { targetGrades: string[] }[]): string[] {
+  if (scope === "classes" || products.length === 0) return [];
+  return (scope === "all" ? gradeList : grades).filter((g) => !products.some((p) => p.targetGrades.length === 0 || p.targetGrades.includes(g)));
+}
 
 /** 公開の前に、間違いやすい所を決まった条件で確かめる。stop は公開できない、warn は見てほしい、info は知らせるだけ */
 export function eventChecks(v: CheckInput): EventCheck[] {
@@ -115,6 +131,8 @@ export function eventChecks(v: CheckInput): EventCheck[] {
   if (v.scope === "grades") {
     for (const p of v.products) if (p.targetGrades.length > 0 && !p.targetGrades.some((g) => v.grades.includes(g))) add("stop", `「${p.name}」は、対象の学年がだれも買えない設定です`);
   }
+  const left = gradesWithoutProduct(v.scope, v.grades, v.gradeList, v.products);
+  if (left.length) add("stop", `${left.join("・")}の保護者が買える商品がありません。商品を足すか、「対象」からその学年を外してください`);
   if (deadline <= v.now) add("warn", "締切を過ぎています。公開すると、締切後の受付（郵送・締切後の価格）になります");
   else if (sale <= v.now) add("warn", "販売開始の日時を過ぎています。公開するとすぐに受付が始まり、お知らせメールが出ます");
   const days = (deadline.getTime() - sale.getTime()) / DAY;
@@ -136,7 +154,11 @@ export function eventChecks(v: CheckInput): EventCheck[] {
       else if (normal === null && discount > p.price * 0.3) add("warn", `「${p.name}」の2枚目からの割引が ${formatYen(discount)} と大きめです`);
     }
   }
+  for (const p of v.products) if (p.secondPrice === null && v.usual[p.media as Media]?.discount) add("warn", `「${p.name}」に、2枚目からの割引がありません（いつもは ${formatYen(v.usual[p.media as Media]!.discount!)} 引き）`);
   const last = graduatingGrade(v.schoolKind);
+  const graduation = /卒業|卒園/.test(v.name ?? "");
+  if (last && graduation && v.scope === "all") add("warn", `卒業・卒園の行事ですが、対象が「全員」です。${last}以外の保護者にも、お知らせのメールが届きます`);
+  if (v.scope === "grades" && v.grades.length > 0 && !(graduation && v.grades.length === 1 && v.grades[0] === last)) add("warn", `${v.grades.join("・")}の保護者だけに見えます。ほかの学年は買えません`);
   if (last && v.scope === "grades" && v.grades.length === 1 && v.grades[0] === last && v.deliveryMethod !== "mail") {
     add("warn", `${last}だけの行事ですが、受け取り方法が「郵送のみ」ではありません。卒業のあとは学校・園で渡せません`);
   }

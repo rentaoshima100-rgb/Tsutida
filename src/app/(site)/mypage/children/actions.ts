@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { isSchoolCode, normalizeCode } from "@/lib/domain/codes";
 import { classNameKey, GENERAL_CLASS, GENERAL_GRADE, gradesFor, tidyClassName } from "@/lib/domain/grades";
 import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
+import { schoolNameKey } from "@/lib/domain/schools";
 import type { SchoolKind } from "@/lib/domain/status";
 import { hasEmoji } from "@/lib/domain/text";
 import { writeAudit } from "@/lib/server/audit";
@@ -210,7 +211,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     console.error("[register_code]", error.message);
     return stay({ message: "登録できませんでした。時間をおいて、もう一度お試しください" });
   }
-  const r = result as { result: string; child_id?: string; fiscal_year?: number; notify_member_ids?: string[]; class_label?: string };
+  const r = result as { result: string; child_id?: string; fiscal_year?: number; notify_member_ids?: string[]; class_label?: string; child_name?: string };
   if (r.result === "linked") {
     await notifyAccountLinked({
       childId: r.child_id!,
@@ -222,7 +223,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     revalidatePath("/events");
     return {
       ok: true,
-      message: "お子さまを登録しました。対象の行事が「販売中の行事」に表示されます。",
+      message: `お子さまを登録しました。対象の行事が「販売中の行事」に表示されます。${r.child_name && !targetChildId && schoolNameKey(r.child_name) !== schoolNameKey(values.fullName || "") ? `先に登録されていたお名前「${r.child_name}」のお子さまにつなぎました。違うお子さまのときは、お問い合わせください。` : ""}`,
       again: info?.kind === "school" ? info : undefined,
     };
   }
@@ -259,6 +260,9 @@ export async function unlinkChild(childId: string, fiscalYear: number): Promise<
     .is("revoked_at", null)
     .select("id");
   if (error || !data?.length) return { message: "取り消せませんでした。画面を読み込み直してください" };
+  // 間違えたお名前・クラス名を、次の登録やほかの保護者の画面に残さない（失敗しても、取り消し自体は済んでいる）
+  const { error: tidy } = await admin.rpc("drop_unused_enrollment", { p_child_id: childId, p_fiscal_year: fiscalYear });
+  if (tidy) console.error("[unlinkChild]", tidy.message);
   await writeAudit({ actorId: member.id, actorType: "member", action: "link.revoke", targetType: "member_child", targetId: data[0].id, detail: { child_id: childId, fiscal_year: fiscalYear } });
   revalidatePath("/mypage/children");
   revalidatePath("/events");

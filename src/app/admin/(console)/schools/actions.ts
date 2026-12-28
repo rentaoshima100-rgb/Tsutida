@@ -7,7 +7,6 @@ import { requireStaff } from "@/lib/server/auth";
 import { isStale, rowVersion, STALE_MESSAGE } from "@/lib/server/stale";
 import { writeAudit } from "@/lib/server/audit";
 import { activeSchoolCode, ensureSchoolCode } from "@/lib/server/codes";
-import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { SCHOOL_KINDS, type SchoolKind } from "@/lib/domain/status";
 import { schoolNameKey } from "@/lib/domain/schools";
@@ -161,6 +160,8 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   // 空白や全角・半角だけが違うクラスを2つ作らせない（保護者が違うほうを選ぶと、行事が見えなくなる）
   const { data: siblings } = await admin.from("classes").select("id, fiscal_year, grade_label, grade_order, name, capacity").eq("school_id", schoolId).eq("fiscal_year", row.fiscal_year);
   const current = (siblings ?? []).find((c) => c.id === classId);
+  // この学校・年度にあるクラスだけを直せる
+  if (classId && !current) return { message: "クラスが見つかりません。画面を読み込み直してください" };
   if (current && isStale(fd, rowVersion("classes", current))) return { message: STALE_MESSAGE };
   // 並び順は学年で決まる。人には入れさせない
   const { data: school } = await admin.from("schools").select("kind").eq("id", schoolId).single();
@@ -190,6 +191,7 @@ export async function mergeClass(schoolId: string, fromId: string, _prev: FormSt
   const from = both?.find((c) => c.id === fromId);
   const to = both?.find((c) => c.id === toId);
   if (!from || !to) return { message: "クラスが見つかりません。画面を読み込み直してください" };
+  if (from.grade_label !== to.grade_label) return { message: `学年が違うので、まとめられません（${from.grade_label} と ${to.grade_label}）。お子さまの学年の間違いは、「登録コード」の画面でお子さまごとに直してください` };
   const { data, error } = await admin.rpc("merge_classes", { p_from: fromId, p_to: toId });
   if (error) return { message: "まとめられませんでした。画面を読み込み直してください" };
   const r = data as { children: number; items: number };
@@ -202,27 +204,23 @@ export async function mergeClass(schoolId: string, fromId: string, _prev: FormSt
 export async function deleteClass(schoolId: string, classId: string): Promise<FormState> {
   const staff = await requireStaff();
   const admin = createAdminClient();
-  const [{ count: children }, { count: items }] = await Promise.all([
-    admin.from("child_enrollments").select("id", { count: "exact", head: true }).eq("class_id", classId),
-    admin.from("order_items").select("id", { count: "exact", head: true }).eq("class_id", classId),
-  ]);
-  if (children || items) return { message: "お子さまの登録か注文があるため、消せません。書き間違いのクラスは「ほかのクラスにまとめる」を使ってください" };
-  // 「全員」「学年」の行事の対象は自動でそろうので、クラスと一緒に外す。クラスを1つずつ選んだ行事が残っていれば、DB が止める
-  const { data: auto } = await admin.from("event_targets").select("event_id, event:events!inner(target_scope)").eq("class_id", classId).neq("event.target_scope", "classes");
-  if (auto?.length) await must(admin.from("event_targets").delete().eq("class_id", classId).in("event_id", auto.map((t) => t.event_id)));
-  const { data, error } = await admin.from("classes").delete().eq("id", classId).eq("school_id", schoolId).select("grade_label, name, fiscal_year");
-  if (error) return { message: "お子さまの登録があるか、行事の対象になっているため、消せません" };
-  if (!data?.length) return { message: "クラスが見つかりません。画面を読み込み直してください" };
-  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.delete", targetType: "school", targetId: schoolId, detail: data[0] });
+  const { data, error } = await admin.rpc("delete_unused_class", { p_school_id: schoolId, p_class_id: classId });
+  if (error) return { message: "消せませんでした。もう一度お試しください" };
+  const r = data as { result: string; grade_label?: string; name?: string; fiscal_year?: number };
+  if (r.result === "used") return { message: "お子さまの登録か注文があるため、消せません。書き間違いのクラスは「同じ学年のクラスにまとめる」を使ってください" };
+  if (r.result === "targeted") return { message: "クラスを1つずつ選んだ行事の対象になっているため、消せません。先に、行事の画面の「対象」から外してください" };
+  if (r.result !== "ok") return { message: "クラスが見つかりません。画面を読み込み直してください" };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.delete", targetType: "school", targetId: schoolId, detail: { grade_label: r.grade_label!, name: r.name!, fiscal_year: r.fiscal_year! } });
   revalidatePath(`/admin/schools/${schoolId}`);
-  return { ok: true, message: `「${data[0].grade_label} ${data[0].name}」を消しました` };
+  return { ok: true, message: `「${r.grade_label} ${r.name}」を消しました` };
 }
 
 /** 作り間違えた学校・園を消す。クラスか行事が1つでもあれば消せない */
 export async function deleteSchool(schoolId: string): Promise<FormState> {
   const staff = await requireStaff();
-  const { data, error } = await createAdminClient().from("schools").delete().eq("id", schoolId).select("name");
-  if (error || !data?.length) return { message: "クラス・登録コード・行事があるため、消せません" };
-  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.delete", targetType: "school", targetId: schoolId, detail: { name: data[0].name } });
+  const { data: name, error } = await createAdminClient().rpc("delete_unused_school", { p_school_id: schoolId });
+  if (error) return { message: "消せませんでした。もう一度お試しください" };
+  if (!name) return { message: "登録したお子さまか行事があるため、消せません" };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.delete", targetType: "school", targetId: schoolId, detail: { name } });
   redirect("/admin/schools");
 }

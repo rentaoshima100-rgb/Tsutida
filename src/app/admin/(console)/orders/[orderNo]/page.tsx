@@ -8,6 +8,7 @@ import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireStaff } from "@/lib/server/auth";
+import { rowVersion } from "@/lib/server/stale";
 import { recalcInput } from "@/lib/server/orders/cancel";
 import { buyerOf, loadOrderByNo } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
@@ -83,7 +84,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
           {canEditContact ? (
             <details className="mt-3 border-t pt-3 text-sm">
               <summary className="cursor-pointer font-bold text-brand underline">連絡先とお届け先を直す</summary>
-              <ActionForm unsaved="連絡先とお届け先" action={saveContact.bind(null, order.order_no)} className="mt-3 grid gap-2 sm:grid-cols-2">
+              <ActionForm unsaved="連絡先とお届け先" version={rowVersion("contacts", order)} action={saveContact.bind(null, order.order_no)} className="mt-3 grid gap-2 sm:grid-cols-2">
                 {order.channel === "proxy" ? (
                   <>
                     <label className="space-y-1"><span className="block text-xs text-muted-foreground">注文者のお名前</span><input name="buyerName" defaultValue={order.buyer_name ?? ""} maxLength={40} className={`${inputClass} w-full`} /></label>

@@ -250,6 +250,8 @@ input[type="checkbox"], input[type="radio"] { flex-shrink: 0; }
   /* 指で押せる高さ。ボタンの文字は途中で折り返さない */
   .admin-console main :is(button, summary, a[class*="rounded"]) { min-height: 2.25rem; }
   .admin-console main button { white-space: nowrap; }
+  /* 文字の長いボタンは、狭い画面でだけ折り返す（右で切れないように） */
+  @media (max-width: 480px) { .admin-console main button { white-space: normal; } }
   .admin-console main a[class*="underline"] { display: inline-block; padding-block: 0.375rem; }
   .admin-console main :is(input[type="checkbox"], input[type="radio"]) { width: 1.25rem; height: 1.25rem; }
 }

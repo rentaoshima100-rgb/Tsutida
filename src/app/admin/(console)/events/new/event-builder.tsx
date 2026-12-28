@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { AssistPaste } from "@/components/admin/assist-paste";
 import { inputClass, selectClass } from "@/components/admin/ui";
 import { noReset } from "@/components/forms/keep-input";
@@ -79,7 +79,19 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
     if (v === "graduates") setDelivery("mail");
   };
 
+  // 前に貼った文から入った値は、別の文を読み直したときに残さない（手で入れた値は残す）
+  const read = useRef<EventDraft>({});
   const applyDraft = ({ draft: d }: ReadResult<EventDraft>) => {
+    const old = read.current;
+    if (old.name && old.name === name && !d.name) setName("");
+    if (old.heldOn && old.heldOn === heldOn && !d.heldOn) setHeldOn("");
+    if (old.saleDate && old.saleDate === saleDate && !d.saleDate) setSaleDate("");
+    if (old.deadlineDate && old.deadlineDate === deadlineDate && !d.deadlineDate) setDeadlineDate("");
+    if (old.saleTime && old.saleTime === saleTime && !d.saleTime) setSaleTime("10:00");
+    if (old.deadlineTime && old.deadlineTime === deadlineTime && !d.deadlineTime) setDeadlineTime("23:59");
+    if (old.contents && old.contents === contents && !d.contents) setContents("");
+    if (old.scope && !d.scope) pickScope("all");
+    const base = old.discs || old.notSold ? { dvd: first("dvd"), bluray: first("bluray") } : discs;
     if (d.schoolId && schools.some((s) => s.id === d.schoolId)) pickSchool(d.schoolId);
     if (d.name) setName(d.name);
     if (d.heldOn) setHeldOn(d.heldOn);
@@ -99,11 +111,19 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
     }
     if (d.deliveryMethod) setDelivery(d.deliveryMethod);
     if (d.contents) setContents(d.contents);
-    if (d.discs?.length) {
-      const next = { dvd: { ...discs.dvd, on: false }, bluray: { ...discs.bluray, on: false } };
-      for (const x of d.discs) next[x.media] = { on: true, price: x.price !== null ? String(x.price) : discs[x.media].price, secondPrice: x.secondPrice !== null ? String(x.secondPrice) : x.price !== null ? "" : discs[x.media].secondPrice };
+    {
+      const next = { ...base };
+      for (const x of d.discs ?? []) {
+        const old = base[x.media];
+        // 2枚目からの値段が書いてなければ、いつもの割引（円）のままにする
+        const cut = (yen(old.price) ?? 0) - (yen(old.secondPrice) ?? 0);
+        const kept = x.price === null ? old.secondPrice : yen(old.secondPrice) && cut > 0 && cut < x.price ? String(x.price - cut) : "";
+        next[x.media] = { on: true, price: x.price !== null ? String(x.price) : old.price, secondPrice: x.secondPrice !== null ? String(x.secondPrice) : kept };
+      }
+      for (const m of d.notSold ?? []) next[m] = { ...next[m], on: false };
       setDiscs(next);
     }
+    read.current = d;
   };
 
   const payload = JSON.stringify({

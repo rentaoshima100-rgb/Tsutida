@@ -26,7 +26,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   await requireStaff();
   const sp = await props.searchParams;
   const get = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), attention: get("attention") === "1" ? "1" : "", progress: get("progress") === "todo" ? "todo" : "", q: get("q").trim(), page: Math.max(1, Math.floor(Number(get("page"))) || 1) };
+  const f = { event: get("event"), name: get("name").slice(0, 40), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), attention: get("attention") === "1" ? "1" : "", progress: get("progress") === "todo" ? "todo" : "", q: get("q").trim(), page: Math.max(1, Math.floor(Number(get("page"))) || 1) };
   const admin = createAdminClient();
 
   const [{ data: schools }, events] = await Promise.all([
@@ -59,6 +59,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
     .range((f.page - 1) * PAGE, f.page * PAGE - 1);
   if (f.event) query = query.eq("event_id", f.event);
   if (f.school) query = query.eq("event.school_id", f.school);
+  if (f.name && !f.event) query = query.ilike("event.name", `%${f.name.replace(/[\\%_]/g, "\\$&")}%`);
   if (f.klass) query = query.eq("class_hit.class_id", f.klass);
   if (f.status) query = query.eq("payment_status", f.status);
   if (f.method) query = query.eq("payment_method", f.method);
@@ -96,6 +97,9 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">行事</span>
           <select name="event" defaultValue={f.event} className={`${selectClass} max-w-64`}><option value="">すべて</option><EventOptions events={events.filter((e) => !f.school || e.schoolId === f.school)} withSchool={!f.school} /></select>
         </label>
+        {f.name && !f.event ? (
+          <label className="space-y-1"><span className="block text-xs text-muted-foreground">行事の名前に含む言葉</span><input name="name" defaultValue={f.name} className={`${inputClass} w-36`} /></label>
+        ) : null}
         {f.event ? (
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">クラス</span>
             <select name="class" defaultValue={f.klass} className={selectClass}><option value="">すべて</option>{(classes ?? []).map((c) => c.class).sort((a, b) => a.grade_order - b.grade_order).map((c) => <option key={c.id} value={c.id}>{c.grade_label} {c.name}</option>)}</select>

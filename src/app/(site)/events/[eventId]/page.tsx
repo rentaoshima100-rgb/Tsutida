@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { EventView } from "@/components/events/event-view";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { requireMember } from "@/lib/server/auth";
+import { createAdminClient } from "@/lib/supabase/server";
 import { eventViewData } from "@/lib/server/events";
 import { loadOrderContext } from "@/lib/server/orders/context";
 import { getSettings } from "@/lib/server/settings";
@@ -17,7 +18,12 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
   const { eventId } = await props.params;
   const member = await requireMember(`/events/${eventId}`);
   const ctx = await loadOrderContext(member.id, eventId);
-  if (!ctx) notFound();
+  if (!ctx) {
+    // 会員登録をしたばかりで、お子さまの登録がまだ（チラシのアドレスから来た方）。登録コードの画面へ進む
+    const { count } = await createAdminClient().from("member_children").select("id", { count: "exact", head: true }).eq("member_id", member.id).is("revoked_at", null);
+    if (!count) redirect("/mypage/children");
+    notFound();
+  }
   // 締切のあとに再販売しない行事は、商品も画像も見られないようにする
   if (ctx.window === "closed") {
     return (

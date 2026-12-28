@@ -16,11 +16,14 @@ export const INQUIRY_CATEGORIES = {
   code: "登録コード",
   late: "締切のあとの注文",
   contents: "収録内容",
+  sales: "営業・宣伝",
   other: "そのほか",
 } as const;
 export type InquiryCategory = keyof typeof INQUIRY_CATEGORIES;
 
 const RULES: [InquiryCategory, RegExp][] = [
+  // 保護者がまず使わない言葉だけで見分ける（取りこぼしてもよいが、保護者の問い合わせを営業と間違えない）
+  ["sales", /SEO対策|集客(支援|アップ|代行)|弊社(の)?(サービス|製品|ソリューション)|業務提携|広告(掲載|運用)|(ホームページ|サイト)制作の(ご案内|ご提案)|営業代行/i],
   ["login", /ログイン|パスワード|確認番号|(メール|コード)が(届か|来な|来ませ|こな)|入れな|会員登録(が|でき)/],
   ["wrong", /(違う|別の|間違った|間違って)(商品|もの|物|ディスク|子|お子|クラス|学校)|(違うの|別の.{0,6})が(届|入)/],
   ["defect", /再生(でき|され|しな|が|出来)|映ら|映りませ|音(が|声が)(出|しな|き|聞|途切)|(途中|画面)で?.{0,6}(止ま|固ま|乱れ)|傷|割れ|不良|読み込(め|ま|みま)|見(ら)?れな|見(ら)?れませ|観(ら)?れな/],
@@ -87,17 +90,36 @@ const ACTIVE = (o: OrderFact) => o.paymentStatus !== "canceled" && o.paymentStat
 const live = (o: OrderFact) => o.items.filter((i) => !i.canceled);
 const itemsText = (o: OrderFact) => live(o).map((i) => `${i.product} ${i.quantity}枚`).join("、");
 
-/** どの注文の話かを決める。本文の注文番号 → 行事名 → いちばん新しい注文 */
-export function pickOrder(text: string, orders: OrderFact[]): OrderFact | null {
+/**
+ * どの注文の話かを決める。本文の注文番号 → 行事名 → DVD か Blu-ray か・届いたと書いてあるか。
+ * それでも2つ以上残ったら決めない（違う注文の状況を答えてしまわないように、どの行事のことかを聞く）
+ */
+export function pickOrder(text: string, orders: OrderFact[], category: InquiryCategory = "other"): OrderFact | null {
   const nos = orderNosIn(text);
   const byNo = orders.find((o) => nos.includes(o.orderNo));
   if (byNo) return byNo;
+  // 番号が書いてあるのに本人の注文ではないとき、別の注文の話にすり替えない
+  if (nos.length > 0) return null;
   const t = text.normalize("NFKC").replace(/\s/g, "");
-  const byEvent = orders.filter(ACTIVE).filter((o) => t.includes(o.eventName.normalize("NFKC").replace(/\s|\d{4}年度/g, "")));
-  if (byEvent.length > 0) return byEvent[0];
-  const active = orders.filter(ACTIVE);
-  return active[0] ?? orders[0] ?? null;
+  let list = orders.filter(ACTIVE);
+  if (list.length === 0) return orders.length === 1 ? orders[0] : null;
+  const narrow = (keep: (o: OrderFact) => boolean) => {
+    const rest = list.filter(keep);
+    if (rest.length > 0) list = rest;
+  };
+  narrow((o) => t.includes(o.eventName.normalize("NFKC").replace(/\s|\d{4}年度/g, "")));
+  const says = { bluray: /blu-?ray|ブルーレイ|(^|[^A-Z])BD(?![A-Z])/i.test(t), dvd: /DVD/i.test(t) };
+  if (says.bluray !== says.dvd) narrow((o) => live(o).some((i) => i.media === (says.bluray ? "bluray" : "dvd")));
+  const done = (o: OrderFact) => ["delivered", "shipped"].includes(stageOf(o));
+  const arrived = category === "defect" || category === "wrong" || /届いた|届きました|届いてい(る|ます)|受け取(った|りました)|しか(届|入って)/.test(t);
+  if (arrived) narrow(done);
+  else if (category === "delivery") narrow((o) => !done(o) || o.shipments.length > 0);
+  if (category === "payment") narrow((o) => o.paymentStatus === "pending");
+  return list.length === 1 ? list[0] : null;
 }
+
+/** 注文を見ないと答えられない問い合わせ */
+const NEEDS_ORDER: InquiryCategory[] = ["defect", "wrong", "delivery", "cancel", "change", "payment", "receipt"];
 
 type Stage = "unpaid" | "accepted" | "in_production" | "delivered" | "shipped" | "canceled";
 function stageOf(o: OrderFact): Stage {
@@ -117,7 +139,8 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
   const add = (kind: Finding["kind"], s: string, href?: string) => out.push({ kind, text: s, ...(href ? { href } : {}) });
   for (const no of f.foreignOrderNos) add("warn", `本文の注文番号 ${no} は、差出人とは別の方の注文です。返信に注文の内容を書かないでください`, `/admin/orders/${no}`);
   for (const no of f.unknownOrderNos) add("warn", `注文番号 ${no} は見つかりません。打ち間違いかもしれません`);
-  if (!f.member.found && f.orders.length === 0) {
+  if (category === "sales") add("action", "営業や宣伝のメールのようです。返信せずに、「送らずに対応済みにする」を押しても大丈夫です");
+  else if (!f.member.found && f.orders.length === 0) {
     add("warn", "このメールアドレスの会員・注文は見つかりません。別のアドレスで登録しているかもしれません");
     for (const m of f.maybe) add("fact", m);
   }
@@ -141,13 +164,16 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
     if (says.bluray && !says.dvd && !has.bluray && has.dvd) add("warn", "本文は「Blu-ray」ですが、注文は DVD だけです");
     if (says.dvd && !says.bluray && !has.dvd && has.bluray) add("warn", "本文は「DVD」ですが、注文は Blu-ray だけです");
     if (category === "defect" && has.bluray && !has.dvd) add("warn", "注文は Blu-ray です。DVDプレーヤーで再生しようとしていないか、先に確かめてください（DVDプレーヤーでは再生できません）");
-    if (category === "defect" && (stage === "accepted" || stage === "unpaid" || stage === "in_production")) add("warn", "まだ届けていない注文です。別の行事の話かもしれません");
+    if ((category === "defect" || category === "wrong") && (stage === "accepted" || stage === "unpaid" || stage === "in_production")) add("warn", "まだ届けていない注文です。別の行事の話かもしれません");
     if (category === "delivery" && stage === "delivered") add("warn", "納品済みです。学校・園にまだ残っていないか、先生への確認が必要かもしれません");
     if (category === "cancel" && (stage === "in_production" || stage === "delivered" || stage === "shipped")) add("warn", "制作に入ったあとです。取り消し・返金をするかは、ツチダ映像で決めてください");
     if (category === "cancel" && stage === "accepted" && order.isMember && !order.isLate && new Date(order.deadlineAt) > f.now) add("fact", "締切前なので、お客様がマイページで取り消せます");
     if (category === "change" && order.deliveryMethod === "mail" && stage !== "shipped" && stage !== "canceled") add("action", "お届け先は、注文の画面の「連絡先とお届け先を直す」で直せます", `/admin/orders/${order.orderNo}`);
     if (category === "defect" || category === "wrong") add("action", "交換するときは、注文の画面の「交換対応の記録」に残します", `/admin/orders/${order.orderNo}`);
-    if (category === "cancel" && stage !== "canceled") add("action", "取り消すときは、注文の画面で商品を選びます（返金額は自動で出ます）", `/admin/orders/${order.orderNo}`);
+    if (category === "cancel" && (stage === "accepted" || stage === "in_production")) add("action", "取り消すときは、注文の画面で商品を選びます（返金額は自動で出ます）", `/admin/orders/${order.orderNo}`);
+  } else if (f.orders.length > 1 && NEEDS_ORDER.includes(category)) {
+    add("warn", `ご注文が ${f.orders.length} 件あります。どの注文のことか、文からは決められませんでした`);
+    for (const o of f.orders.slice(0, 5)) add("fact", `${o.orderNo}　${o.schoolName}「${o.eventName}」　${itemsText(o) || "（取り消し済み）"}　${{ unpaid: "支払い待ち", accepted: "支払い済み", in_production: "制作中", delivered: "納品済み", shipped: "発送済み", canceled: "取り消し済み" }[stageOf(o)]}`, `/admin/orders/${o.orderNo}`);
   } else if (f.orders.length === 0 && f.member.found) {
     add("fact", `会員として登録があります（お子さま ${f.member.children}人）。注文はまだありません`);
   }
@@ -164,6 +190,13 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
   const stage = order ? stageOf(order) : null;
   const askOrder = "お調べしますので、ご注文番号（Tで始まる番号）か、ご注文のときのメールアドレス、行事の名前をお知らせください。";
   const note = order?.deliveryNote ? `お届けの予定は「${order.deliveryNote}」です。` : "";
+  // 番号が本人の注文ではない・見つからない。どちらの場合も同じ文にして、その番号の注文があるかどうかも伝えない
+  if (!order && (f.foreignOrderNos.length > 0 || f.unknownOrderNos.length > 0)) {
+    return "お知らせいただいた番号のご注文は、このメールアドレスのご注文としては見つかりませんでした。\nご注文の内容は、ご注文されたご本人にだけお答えしております。\n\nご本人の場合は、ご注文のときのメールアドレスか、お電話番号をお知らせください。";
+  }
+  if (!order && f.orders.length > 1 && NEEDS_ORDER.includes(category)) {
+    return `ご注文が ${f.orders.length} 件ございます。どちらのご注文のことか、お知らせください。\n\n${f.orders.slice(0, 5).map((o) => `・${plain(o)}`).join("\n")}${category === "defect" ? "\n\nあわせて、お使いの再生機器と、どのような状態かもお知らせいただけますと助かります。" : ""}`;
+  }
   switch (category) {
     case "delivery":
       if (!order) return askOrder;
@@ -195,16 +228,20 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
       return `${plain(order)}は、${order.paymentMethodLabel}でお支払い済み（${formatYen(order.total)}）と確認できております。`;
     case "receipt":
       if (order?.isMember && stage !== "unpaid" && stage !== "canceled") return `領収書は、マイページの注文の詳細から、宛名を入れて PDF で出していただけます。\n対象のご注文：${plain(order)}\n${mypage}`;
+      if (order && stage === "unpaid") return `${plain(order)}の領収書は、お支払いの確認ができたあとにお出しできます。\nお支払いが済みましたら、ご希望の宛名をお知らせください。`;
+      if (order && stage === "canceled") return `${plain(order)}は取り消されているため、領収書はお出しできません。別のご注文のことでしたら、ご注文番号をお知らせください。`;
       return order ? `${plain(order)}の領収書ですね。ご希望の宛名をお知らせください。PDFでお送りします。` : `領収書のご希望ですね。${askOrder}ご希望の宛名もあわせてお知らせください。`;
     case "login":
       return `ご不便をおかけしております。次の順にお試しください。\n\n1. 迷惑メールのフォルダに、確認番号のメールが入っていないか確かめる\n2. パスワードをお忘れのときは、ログインの画面の「パスワードを忘れた方」から、決め直す\n3. ご家族が別のメールアドレスで登録していないか確かめる\n\nそれでも入れないときは、登録したメールアドレスと、出ている言葉をお知らせください。${f.member.found ? "" : "\n\n※ いまお使いのメールアドレスでは、会員の登録が見つかりませんでした。別のアドレスで登録されているか、登録が途中で止まっているかもしれません。"}`;
     case "code":
-      return "登録コードは、学校・園から配られたチラシやカードに書いてある、8文字の英数字です。同じ学校・園の皆さんで共通です。\nお手元にないときは、おそれいりますが、学校・園にご確認ください。\n\n入力しても進まないときは、出ている言葉をお知らせください。";
+      return "登録コードは、学校・園から配られたチラシやカードに書いてある、8文字の英数字です。同じ学校・園の皆さんで共通です。\n配られたものが見つからないときは、学校・園の名前と、お子さまの学年・クラス・お名前をお知らせください。確かめてご連絡します。\n\n入力しても進まないときは、出ている言葉をお知らせください。";
     case "late":
       if (f.lateEvents.length > 0) return `締切のあとも、次の行事はご注文いただけます（郵送でのお届け・締切後の価格になります）。\n\n${f.lateEvents.slice(0, 5).map((e) => `・${e.name}${e.until ? `（${formatJstDate(e.until)}まで）` : ""}`).join("\n")}\n\nログインして「販売中の行事」からお進みください。\n${f.siteUrl}`;
       return `締切のあとの追加のご注文ですね。受け付けられるかをお調べしますので、行事の名前と、ご希望の商品（DVD・Blu-ray）と枚数をお知らせください。`;
     case "contents":
       return order?.contents ? `${plain(order)}の収録内容は、次のとおりです。\n\n${order.contents}\n\nお子さまが映っている場面までは、おひとりずつお答えできないことがございます。ご了承ください。` : "収録内容のご質問ですね。どの行事についてか、行事の名前と学校・園の名前をお知らせください。確認してご連絡します。";
+    case "sales":
+      return "ご案内ありがとうございます。必要になりましたら、こちらからご連絡します。";
     default:
       return order ? `${plain(order)}の件でよろしいでしょうか。内容を確認して、あらためてご連絡します。` : "内容を確認して、あらためてご連絡します。";
   }
@@ -217,5 +254,5 @@ export function replySubject(subject: string, category: InquiryCategory): string
 }
 
 export function wrapReply(name: string, body: string, business: { name: string; phone: string; hours: string }): string {
-  return [`${name || "お客"}様`, "", "お問い合わせありがとうございます。", `${business.name}です。`, "", body.trim(), "", "ご不明な点がありましたら、このメールにご返信ください。", "", "――――――――――", business.name, business.phone ? `電話 ${business.phone}${business.hours ? `（${business.hours}）` : ""}` : ""].join("\n").trimEnd();
+  return [`${name || "お客"}様`, "", "お問い合わせありがとうございます。", `${business.name}です。`, "", body.trim(), "", "ご不明な点がありましたら、このメールにご返信ください。", "", "――――――――――", business.name, business.phone ? `電話：${business.phone}` : "", business.phone && business.hours ? `受付時間：${business.hours}` : ""].join("\n").trimEnd();
 }

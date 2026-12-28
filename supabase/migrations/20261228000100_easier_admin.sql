@@ -6,7 +6,7 @@
 -- =====================================================================
 
 -- 1-1. クラス名を比べるための形（「１組」「1組」「一組」、「さくら」「さくら組」「サクラ組」を同じとみなす）
---      src/lib/domain/grades.ts の classNameKey と同じ決まりにする
+--      src/lib/domain/grades.ts の classNameKey と同じ決まりにする。「つぐみ」「めぐみ」の「ぐみ」は外さない
 create or replace function public.class_name_key(p text)
 returns text
 language sql
@@ -14,8 +14,9 @@ immutable
 parallel safe
 set search_path = ''
 as $$
-  select case when s.k ~ '^(組|くみ|ぐみ|くらす)$' then s.k else regexp_replace(s.k, '(組|くみ|ぐみ|くらす)$', '') end
-  from (select translate(regexp_replace(lower(public.kana_name_key(p)), '[・･._‐－—–-]', '', 'g'), '一二三四五六七八九', '123456789') as k) s;
+  select case when s.k ~ '^(組|くみ|ぐみ|くらす)$' then s.k
+              else regexp_replace(regexp_replace(s.k, '(組|くらす)$', ''), '^(.{2,}|[0-9a-z])(くみ|ぐみ)$', '\1') end
+  from (select translate(regexp_replace(lower(public.kana_name_key(p)), '[・･._‐－—–]', '', 'g'), '一二三四五六七八九', '123456789') as k) s;
 $$;
 
 -- 1-2. 対象の決め方。classes は、クラスを1つずつ選んだ行事（これまでの形）
@@ -24,6 +25,8 @@ alter table public.events
   add column target_grades text[] not null default '{}';
 -- 商品：空なら行事の対象と同じ。入っていれば、その学年だけに売る
 alter table public.products add column target_grades text[] not null default '{}';
+-- 保護者の登録で自動でできたクラス（だれもいなくなったら、選択肢から消す）
+alter table public.classes add column auto_created boolean not null default false;
 
 -- 1-3. 対象が「全員」「学年」の行事は、クラスが増えたり学年が変わったりするたびに、対象のクラスをそろえる
 create or replace function public.sync_event_targets(p_event_id uuid)
@@ -47,7 +50,10 @@ begin
   delete from public.event_targets et
   using public.classes c
   where et.event_id = v_event.id and c.id = et.class_id
-    and not (v_event.target_scope = 'all' or c.grade_label = any (v_event.target_grades));
+    and (
+      c.school_id <> v_event.school_id or c.fiscal_year <> v_event.fiscal_year
+      or not (v_event.target_scope = 'all' or c.grade_label = any (v_event.target_grades))
+    );
 end;
 $$;
 
@@ -88,6 +94,16 @@ where exists (select 1 from public.event_targets et where et.event_id = e.id)
     select 1 from public.classes c
     where c.school_id = e.school_id and c.fiscal_year = e.fiscal_year
       and not exists (select 1 from public.event_targets et where et.event_id = e.id and et.class_id = c.id)
+  )
+  -- 「全員」にするのは、その種別の学年が全部そろっているときだけ。卒業式のために6年だけ、音楽会のために5・6年だけを
+  -- 登録した学校では「学年」にする（あとから来た学年にまで売ってしまうため）
+  and exists (
+    select 1 from public.schools s
+    where s.id = e.school_id and (
+      s.kind = 'general'
+      or (select array_agg(distinct c.grade_label) from public.event_targets et join public.classes c on c.id = et.class_id where et.event_id = e.id)
+         @> case s.kind when 'preschool' then array['年少', '年中', '年長'] when 'junior_high' then array['1年', '2年', '3年'] else array['1年', '2年', '3年', '4年', '5年', '6年'] end
+    )
   );
 update public.events e set target_scope = 'grades', target_grades = g.grades
 from (
@@ -163,8 +179,8 @@ begin
   end if;
   select c.grade_order into v_order from public.classes c
   where c.school_id = p_school_id and c.fiscal_year = p_fiscal_year and c.grade_label = p_grade_label limit 1;
-  insert into public.classes (school_id, fiscal_year, grade_label, grade_order, name)
-  values (p_school_id, p_fiscal_year, p_grade_label, coalesce(v_order, p_grade_order), btrim(p_name))
+  insert into public.classes (school_id, fiscal_year, grade_label, grade_order, name, auto_created)
+  values (p_school_id, p_fiscal_year, p_grade_label, coalesce(v_order, p_grade_order), btrim(p_name), true)
   returning id into v_id;
   return query select v_id, true;
 end;
@@ -202,6 +218,21 @@ begin
     delete from public.event_targets et where et.class_id = v_class_id;
     delete from public.classes c where c.id = v_class_id;
   end if;
+  -- 名前を間違えて登録し、取り消してから登録し直したとき：前の間違った名前に戻らないよう、いま入れた名前に直す。
+  -- ほかの家族がつながっているお子さま・注文のあるお子さまの名前は変えない
+  if v_result ->> 'result' = 'linked' and p_target_child_id is null and btrim(coalesce(p_full_name, '')) <> '' then
+    update public.children ch
+    set full_name = btrim(p_full_name), full_name_kana = btrim(p_full_name_kana)
+    where ch.id = (v_result ->> 'child_id')::uuid
+      and not exists (select 1 from public.member_children mc where mc.child_id = ch.id and mc.revoked_at is null and mc.member_id <> p_member_id)
+      and not exists (
+        select 1 from public.order_items oi join public.orders o on o.id = oi.order_id
+        where oi.child_id = ch.id and oi.canceled_at is null and o.payment_status in ('pending', 'paid', 'partially_refunded')
+      );
+  end if;
+  if v_result ? 'child_id' then
+    v_result := v_result || jsonb_build_object('child_name', (select ch.full_name from public.children ch where ch.id = (v_result ->> 'child_id')::uuid));
+  end if;
   return v_result;
 end;
 $$;
@@ -218,13 +249,15 @@ declare
   v_children integer;
   v_items integer;
 begin
+  -- 登録の処理と同じ順に鍵を取る（保護者の登録と重なっても、互いに待ち続けない）
+  select * into v_to from public.classes where id = p_to;
+  perform pg_advisory_xact_lock(hashtext('register:' || v_to.school_id::text || ':' || v_to.fiscal_year::text));
   select * into v_from from public.classes where id = p_from for update;
   select * into v_to from public.classes where id = p_to for update;
   if v_from.id is null or v_to.id is null or v_from.id = v_to.id
-     or v_from.school_id <> v_to.school_id or v_from.fiscal_year <> v_to.fiscal_year then
+     or v_from.school_id <> v_to.school_id or v_from.fiscal_year <> v_to.fiscal_year or v_from.grade_label <> v_to.grade_label then
     raise exception 'classes cannot be merged' using errcode = 'P0001';
   end if;
-  perform pg_advisory_xact_lock(hashtext('register:' || v_to.school_id::text || ':' || v_to.fiscal_year::text));
   update public.child_enrollments set class_id = v_to.id where class_id = v_from.id;
   get diagnostics v_children = row_count;
   -- まだ届けていない注文は、仕分け・ラベルの名前も新しいクラスにする
@@ -233,7 +266,10 @@ begin
   get diagnostics v_items = row_count;
   update public.order_items set class_id = v_to.id where class_id = v_from.id;
   update public.registration_codes set class_id = v_to.id where class_id = v_from.id;
-  insert into public.event_targets (event_id, class_id) select et.event_id, v_to.id from public.event_targets et where et.class_id = v_from.id on conflict do nothing;
+  -- 「全員」「学年」の行事の対象は DB が決まりどおりにそろえるので、クラスを1つずつ選んだ行事だけ写す
+  insert into public.event_targets (event_id, class_id)
+  select et.event_id, v_to.id from public.event_targets et join public.events e on e.id = et.event_id
+  where et.class_id = v_from.id and e.target_scope = 'classes' on conflict do nothing;
   insert into public.product_targets (product_id, class_id) select pt.product_id, v_to.id from public.product_targets pt where pt.class_id = v_from.id on conflict do nothing;
   delete from public.product_targets where class_id = v_from.id;
   delete from public.event_targets where class_id = v_from.id;
@@ -389,6 +425,92 @@ grant execute on function public.class_name_key(text), public.sync_event_targets
   public.merge_classes(uuid, uuid), public.school_year_counts(integer), public.admin_work_queue(), public.admin_duplicate_orders() to service_role;
 
 -- ---------------------------------------------------------------------
+-- 作り間違えたクラスを消す。途中で止まったら、行事の対象も元のまま残る
+-- ---------------------------------------------------------------------
+create or replace function public.delete_unused_class(p_school_id uuid, p_class_id uuid)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_class public.classes%rowtype;
+begin
+  select * into v_class from public.classes where id = p_class_id and school_id = p_school_id for update;
+  if not found then return jsonb_build_object('result', 'missing'); end if;
+  if exists (select 1 from public.child_enrollments where class_id = p_class_id)
+     or exists (select 1 from public.order_items where class_id = p_class_id)
+     or exists (select 1 from public.registration_codes where class_id = p_class_id) then
+    return jsonb_build_object('result', 'used');
+  end if;
+  if exists (select 1 from public.event_targets et join public.events e on e.id = et.event_id where et.class_id = p_class_id and e.target_scope = 'classes')
+     or exists (select 1 from public.product_targets where class_id = p_class_id) then
+    return jsonb_build_object('result', 'targeted');
+  end if;
+  delete from public.event_targets where class_id = p_class_id;
+  delete from public.classes where id = p_class_id;
+  return jsonb_build_object('result', 'ok', 'grade_label', v_class.grade_label, 'name', v_class.name, 'fiscal_year', v_class.fiscal_year);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 登録の取り消しのあとの片づけ：だれもつながっておらず、注文もないお子さまは、その年度の在籍を外す。
+-- 自動でできたクラスにだれもいなくなったら、クラスも消す（間違えたクラス名が、ほかの保護者の選択肢に残らないように）
+-- ---------------------------------------------------------------------
+create or replace function public.drop_unused_enrollment(p_child_id uuid, p_fiscal_year integer)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_class public.classes%rowtype;
+begin
+  select c.* into v_class from public.child_enrollments ce join public.classes c on c.id = ce.class_id
+  where ce.child_id = p_child_id and ce.fiscal_year = p_fiscal_year;
+  if not found then return; end if;
+  perform pg_advisory_xact_lock(hashtext('register:' || v_class.school_id::text || ':' || v_class.fiscal_year::text));
+  if exists (select 1 from public.member_children where child_id = p_child_id and fiscal_year = p_fiscal_year and revoked_at is null)
+     or exists (select 1 from public.order_items where child_id = p_child_id and class_id = v_class.id)
+     or exists (select 1 from public.registration_codes where child_id = p_child_id) then
+    return;
+  end if;
+  delete from public.child_enrollments where child_id = p_child_id and fiscal_year = p_fiscal_year;
+  if v_class.auto_created then
+    perform public.delete_unused_class(v_class.school_id, v_class.id);
+  end if;
+end;
+$$;
+revoke all on function public.delete_unused_class(uuid, uuid), public.drop_unused_enrollment(uuid, integer) from public, anon, authenticated;
+grant execute on function public.delete_unused_class(uuid, uuid), public.drop_unused_enrollment(uuid, integer) to service_role;
+
+-- ---------------------------------------------------------------------
+-- 間違えて作った学校・園を消す：お子さま・行事がないときだけ、使われていないコードとクラスごと消す
+-- ---------------------------------------------------------------------
+create or replace function public.delete_unused_school(p_school_id uuid)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_name text;
+begin
+  select name into v_name from public.schools where id = p_school_id for update;
+  if v_name is null then return null; end if;
+  if exists (select 1 from public.events where school_id = p_school_id)
+     or exists (select 1 from public.child_enrollments ce join public.classes c on c.id = ce.class_id where c.school_id = p_school_id)
+     or exists (select 1 from public.order_items oi join public.classes c on c.id = oi.class_id where c.school_id = p_school_id)
+     or exists (select 1 from public.registration_codes rc join public.classes c on c.id = rc.class_id where c.school_id = p_school_id) then
+    return null;
+  end if;
+  delete from public.classes where school_id = p_school_id;
+  delete from public.school_codes where school_id = p_school_id;
+  delete from public.schools where id = p_school_id;
+  return v_name;
+end;
+$$;
+revoke all on function public.delete_unused_school(uuid) from public, anon, authenticated;
+grant execute on function public.delete_unused_school(uuid) to service_role;
+
+-- ---------------------------------------------------------------------
 -- 行事のお知らせの宛先：一度に大勢が登録した直後でも遅くならない引き方にする（返す中身は前と同じ）
 -- ---------------------------------------------------------------------
 create or replace function public.event_audience(p_event_id uuid, p_unordered_only boolean)
@@ -426,3 +548,46 @@ as $$
   group by m.id, m.email, m.full_name
   having not p_unordered_only or bool_or(l.unordered)
 $$;
+
+-- ---------------------------------------------------------------------
+-- 公開ページの文：クラスは「選ぶ」から「学年を選んで、クラス名を入れる」に（管理画面で書き換えた文には触れない）
+-- ---------------------------------------------------------------------
+update public.settings
+set value = replace(value::text,
+    '登録コードを入力し、お子さまのクラスを選んで、お名前とふりがなを入力します。',
+    '登録コードを入力し、お子さまの学年を選んで、クラス名・お名前・ふりがなを入力します。')::jsonb
+where key = 'page_guide';
+update public.settings
+set value = replace(value::text, '幼稚園・保育園・こども園と小学校の行事', '幼稚園・保育園・こども園・小学校・中学校などの行事')::jsonb
+where key = 'page_top';
+
+-- よくある質問：クラスやお名前を間違えたときの直し方、画面の言葉にそろえる
+update public.settings
+set value = replace(replace(value::text,
+    'マイページの「お子さまの登録」から、お一人ずつ登録してください。',
+    'マイページの「お子さま」から、お一人ずつ登録してください。'),
+    '同じ学校・園の皆さんで共通のコードなので、学校・園から配られたチラシやお知らせをもう一度ご確認ください。見つからないときは、お問い合わせください。',
+    '同じ学校・園の皆さんで共通のコードなので、学校・園から配られたチラシやお知らせをもう一度ご確認ください。見つからないときは、学校・園の名前とお子さまの学年・クラス・お名前を書いて、お問い合わせください。')::jsonb
+where key = 'page_faq';
+update public.settings
+set value = value || jsonb_build_array(jsonb_build_object(
+    'q', 'お子さまのクラスやお名前を間違えて登録しました。',
+    'a', 'ご注文の前なら、マイページの「お子さま」で「登録を取り消す」を押してから、もう一度登録してください。ご注文があるときは、お届けに関わるので、お問い合わせください。'))
+where key = 'page_faq' and jsonb_typeof(value) = 'array' and not value @> '[{"q": "お子さまのクラスやお名前を間違えて登録しました。"}]';
+
+-- 1通も送っていないのに「送信済み」と残っていた印を消す（年度の途中で始めたときに付いていた）
+delete from public.settings s
+where s.key = 'new_year_mail_sent_year'
+  and not exists (select 1 from public.email_messages m where m.dedupe_key like 'new_year:%');
+
+-- ---------------------------------------------------------------------
+-- 電話・申込書の注文の人には「マイページで見られます」と書かない（マイページに入れないため）
+-- ---------------------------------------------------------------------
+update public.email_templates set
+  body = replace(replace(body,
+    E'ご注文の確認と、締切までのキャンセルは、マイページからできます。\n{{order_url}}', '{{order_check}}'),
+    E'ご注文の内容は、マイページでもご確認いただけます。\n{{order_url}}', '{{order_check}}'),
+  default_body = replace(replace(default_body,
+    E'ご注文の確認と、締切までのキャンセルは、マイページからできます。\n{{order_url}}', '{{order_check}}'),
+    E'ご注文の内容は、マイページでもご確認いただけます。\n{{order_url}}', '{{order_check}}')
+where key in ('order_completed', 'payment_instructions');

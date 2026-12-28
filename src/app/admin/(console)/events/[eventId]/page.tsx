@@ -63,8 +63,8 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   // 公開前の点検：決まった条件だけで確かめる
   const checks = event.status === "draft"
     ? eventChecks({
-        now: new Date(), schoolKind: kind, fiscalYear: event.fiscal_year, heldOn: event.held_on, saleStartsAt: event.sale_starts_at, deadlineAt: event.deadline_at,
-        deliveryMethod: event.delivery_method, scope, grades: event.target_grades, classCount: targetSet.size, contents: event.contents, hasJacket: Boolean(event.jacket_image_path),
+        name: event.name, now: new Date(), schoolKind: kind, fiscalYear: event.fiscal_year, heldOn: event.held_on, saleStartsAt: event.sale_starts_at, deadlineAt: event.deadline_at,
+        deliveryMethod: event.delivery_method, scope, grades: event.target_grades, gradeList: gradeRows.map((g) => g.label), classCount: targetSet.size, contents: event.contents, hasJacket: Boolean(event.jacket_image_path),
         products: onSale.map((p) => ({ name: productLabel(p.name, p.media), media: p.media, price: p.price, secondPrice: p.second_price, targetGrades: p.target_grades })),
         usual,
       })
@@ -106,19 +106,20 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
       />
       {sp.created && !published ? <Notice tone="success" title="行事を作りました（まだ公開していません）">下の点検を見て、よければ右上の「公開する」を押してください。</Notice> : null}
       {sp.copied && !published ? (
-        <Notice tone={sp.dropped || sp.byclass ? "warning" : "success"} title={`${sp.copied === "school" ? `「${event.school.name}」` : `${event.fiscal_year}年度`}の行事として、非公開で作りました`}>
+        <Notice tone={sp.dropped || sp.byclass || sp.widened ? "warning" : "success"} title={`${sp.copied === "school" ? `「${event.school.name}」` : `${event.fiscal_year}年度`}の行事として、非公開で作りました`}>
           対象は「{targetText}」です。日付・締切・価格を確かめてから公開してください。
           {sp.byclass ? "元の行事はクラスを1つずつ選んでいたので、対象は学年にそろえて写しました。クラスごとに分けたディスクがあるときは、下で直してください。" : ""}
+          {sp.widened ? "学校の種別が違うため、元の行事の「一部の学年だけ」は写せず、「全員」にしました。下の「対象」で選び直してください。" : ""}
           {sp.dropped ? "学年ごとに分かれた商品は、学校の種別が違うため写していません。必要なら追加してください。" : ""}
         </Notice>
       ) : null}
       {event.status === "draft" ? (
-        <Panel title={`公開前の点検${checks.filter((c) => c.level !== "info").length ? `　見てほしい所 ${checks.filter((c) => c.level !== "info").length} つ` : "　問題は見つかりませんでした"}`}>
+        <Panel title={`公開前の点検${checks.filter((c) => c.level !== "info").length ? `　見てほしい所 ${checks.filter((c) => c.level !== "info").length} つ` : "　下の内容で合っていますか"}`}>
           <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[6rem_1fr]">
             <dt className="text-muted-foreground">販売開始</dt><dd className="font-bold">{formatJstDateTime(event.sale_starts_at)}</dd>
             <dt className="text-muted-foreground">締切</dt><dd className="font-bold">{formatJstDateTime(event.deadline_at)}</dd>
             <dt className="text-muted-foreground">対象</dt><dd className="font-bold">{targetText}</dd>
-            <dt className="text-muted-foreground">商品</dt><dd className="font-bold">{onSale.length ? onSale.map((p) => `${productLabel(p.name, p.media)} ${formatYen(p.price)}`).join("、") : "まだありません"}</dd>
+            <dt className="text-muted-foreground">商品</dt><dd className="font-bold">{onSale.length ? onSale.map((p) => `${productLabel(p.name, p.media)} ${formatYen(p.price)}${p.second_price !== null ? `（2枚目から ${formatYen(p.second_price)}）` : ""}`).join("、") : "まだありません"}</dd>
           </dl>
           {checks.length > 0 ? (
             <ul className="mt-3 space-y-1.5 border-t pt-3 text-sm">

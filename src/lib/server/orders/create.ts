@@ -206,6 +206,7 @@ export async function placeWebOrder(
   member: MemberRow,
   cart: Cart,
   quoteKey?: string,
+  again = false,
 ): Promise<{ ok: true; url: string; orderNo: string } | { ok: false; error: string; changed?: boolean }> {
   const prepared = await prepareWebOrder(member, cart);
   if (!prepared.ok) return prepared;
@@ -250,6 +251,8 @@ export async function placeWebOrder(
     if (error?.message.includes("pending_bank_transfer_exists")) {
       return { ok: false, error: "お支払い待ちの銀行振込のご注文があるため、銀行振込は選べません" };
     }
+    // 確定を押したのと同時に、管理者がクラスをまとめた。新しいクラスで読み直して、もう1回だけ作る
+    if (error?.code === "23503" && !again) return placeWebOrder(member, cart, quoteKey, true);
     throw error ?? new Error("create_order returned nothing");
   }
   const { order_id: orderId, order_no: orderNo } = created[0];

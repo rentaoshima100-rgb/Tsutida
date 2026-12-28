@@ -92,7 +92,7 @@ export function CommandBar() {
           rows={1}
           value={text}
           maxLength={8000}
-          placeholder="したいこと（例：みどり小の支払い待ち）"
+          placeholder="例：まだ払ってない人"
           onFocus={() => setOpen(true)}
           onChange={(e) => { setText(e.target.value); setItems(null); setError(null); }}
           onKeyDown={(e) => {

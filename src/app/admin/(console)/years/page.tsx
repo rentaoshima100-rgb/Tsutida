@@ -62,7 +62,7 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
       </div>
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full text-sm">
-          <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="pl-6">{year}年度の登録コード（全員共通）</th><th className="text-right">{year - 1}年度に登録したお子さま</th><th className="px-3 text-right">{year}年度に登録したお子さま</th><th className="px-3" /></tr></thead>
+          <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="pl-6">{year}年度の登録コード</th><th className="text-right">{year - 1}年度に登録したお子さま</th><th className="px-3 text-right">{year}年度に登録したお子さま</th><th className="px-3" /></tr></thead>
           <tbody>
             {(schools ?? []).map((s) => {
               const code = codeOf.get(s.id) ?? null;

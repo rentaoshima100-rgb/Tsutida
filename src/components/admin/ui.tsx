@@ -92,7 +92,7 @@ export function Stat({ label, value, note, href }: { label: string; value: React
   const body = (
     <>
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-[1.75rem] font-bold leading-tight">{value}</p>
+      <p className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-tight sm:text-[1.75rem]">{value}</p>
       {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
     </>
   );

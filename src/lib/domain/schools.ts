@@ -22,9 +22,13 @@ export function guessSchoolKind(name: string): SchoolKind | null {
 export function readSchoolNames(text: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const line of text.split(/[\n\t]/)) {
-    const name = line.replace(/^\s*[①-⑳]\s*/u, "").normalize("NFKC").replace(/^\s*(?:[・●○■\-*]|\d{1,3}[.)、:])\s*/u, "").trim();
-    if (!name || /^\d+$/.test(name)) continue;
+  for (const line of text.split("\n")) {
+    // 行の頭の番号や記号（「1.」「(6)」「No.8」「4 」「①」「・」）を外す
+    const tidy = (w: string) => w.replace(/^\s*[①-⑳]\s*/u, "").normalize("NFKC").replace(/^\s*(?:[・●○■◆\-*]\s*|no\.?\s*\d{1,3}[.:\s]*|\(\d{1,3}\)\s*|\d{1,3}(?:[.)、:]\s*|\s+))/iu, "").trim();
+    // Excel から何列もまとめて貼ったときは、学校・園の名前らしい列だけを使う（住所や電話を登録しない）
+    const cells = line.split("\t").map(tidy).filter((w) => w && !/^[\d\-()]+$/.test(w));
+    const name = cells.find((w) => guessSchoolKind(w) !== null) ?? cells[0];
+    if (!name) continue;
     const key = schoolNameKey(name);
     if (seen.has(key)) continue;
     seen.add(key);

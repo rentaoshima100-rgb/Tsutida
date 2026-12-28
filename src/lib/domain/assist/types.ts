@@ -15,6 +15,8 @@ export type EventDraft = {
   grades?: string[];
   deliveryMethod?: "either" | "school" | "mail";
   discs?: { media: "dvd" | "bluray"; price: number | null; secondPrice: number | null }[];
+  /** 「ブルーレイはいりません」「DVDのみ」と書いてあったもの */
+  notSold?: ("dvd" | "bluray")[];
   contents?: string;
 };
 

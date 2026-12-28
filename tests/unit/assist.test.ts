@@ -87,8 +87,8 @@ describe("電話メモ → 代理注文の下書き", () => {
   });
   it("長い文・記号だけの文でも止まらない", () => {
     const started = performance.now();
-    for (const t of ["あ".repeat(8000), "山".repeat(8000), "1-".repeat(4000), "DVD".repeat(2600), "（".repeat(8000), "組 ".repeat(4000), "福井市".repeat(2600)]) readOrderMemo(t, elementary);
-    for (const t of ["1/5".repeat(2600), "締切".repeat(4000), "DVDと".repeat(2000)]) readEventNote(t, { schools, today });
+    for (const t of ["あ".repeat(8000), "山".repeat(8000), "1-".repeat(4000), "DVD".repeat(2600), "（".repeat(8000), "組 ".repeat(4000), "福井市".repeat(2600), `母${"\n".repeat(7900)}x`, `母${" \n".repeat(3900)}x`, `${"母 ".repeat(3900)}`]) readOrderMemo(t, elementary);
+    for (const t of ["1/5".repeat(2600), "締切".repeat(4000), "DVDと".repeat(2000), `DVD3000円 2枚目${"\n".repeat(7900)}x`, "運動会".repeat(2600), "1月5日から".repeat(1500), "3000円".repeat(1900)]) readEventNote(t, { schools, today });
     expect(performance.now() - started).toBeLessThan(4000);
   });
 });
@@ -116,7 +116,7 @@ const facts = (o: Partial<InquiryFacts> = {}): InquiryFacts => ({ fromName: "山
 
 describe("問い合わせ", () => {
   it.each([
-    ["ブルーレイが再生できません", "defect"], ["まだ届いていないのですが", "delivery"], ["いつ頃届きますか", "delivery"], ["キャンセルしたいです", "cancel"], ["パスワードを忘れました", "login"], ["確認番号のメールが届きません", "login"], ["領収書がほしいです", "receipt"], ["登録コードをなくしました", "code"], ["締切を過ぎてしまいましたが、まだ買えますか", "late"], ["違うクラスのDVDが届きました", "wrong"], ["住所を間違えました", "change"], ["振込先を教えてください", "payment"], ["うちの子は映っていますか", "contents"], ["お世話になっております", "other"],
+    ["ブルーレイが再生できません", "defect"], ["まだ届いていないのですが", "delivery"], ["いつ頃届きますか", "delivery"], ["キャンセルしたいです", "cancel"], ["パスワードを忘れました", "login"], ["確認番号のメールが届きません", "login"], ["領収書がほしいです", "receipt"], ["登録コードをなくしました", "code"], ["締切を過ぎてしまいましたが、まだ買えますか", "late"], ["違うクラスのDVDが届きました", "wrong"], ["住所を間違えました", "change"], ["振込先を教えてください", "payment"], ["うちの子は映っていますか", "contents"], ["弊社のサービスで集客支援をいたします。お支払いは月額です", "sales"], ["お世話になっております", "other"],
   ])("%s → %s", (text, want) => expect(classifyInquiry(text)).toBe(want));
   it("記録の状態に合わせて、下書きが変わる", () => {
     const at = (o: Partial<OrderFact>) => inquiryBody("delivery", facts(), order(o));
@@ -140,17 +140,25 @@ describe("問い合わせ", () => {
     expect(inquiryBody("code", facts(), null)).not.toMatch(/[A-Z0-9]{4}-[A-Z0-9]{4}/);
     expect(say("届きません", facts({ member: { found: false, emailBad: false, children: 0 } }), null)).toContain("見つかりません");
   });
-  it("どの注文の話か：番号 → 行事名 → いちばん新しい注文", () => {
+  it("どの注文の話か：番号 → 行事名 → DVD/Blu-ray・届いたか。決められなければ聞く", () => {
     const list = [order({ orderNo: "T0000020", eventName: "卒業式" }), order({ orderNo: "T0000010", eventName: "運動会" })];
     expect(pickOrder("T0000010の件", list)?.orderNo).toBe("T0000010");
     expect(pickOrder("運動会のDVDが", list)?.orderNo).toBe("T0000010");
-    expect(pickOrder("いつ届きますか", list)?.orderNo).toBe("T0000020");
+    // 2つ以上残ったら決めない。どの行事のことかを聞く
+    expect(pickOrder("いつ届きますか", list, "delivery")).toBeNull();
+    expect(inquiryBody("delivery", facts({ orders: list }), null)).toMatch(/2 件ございます[\s\S]*卒業式[\s\S]*運動会/);
+    const shipped = order({ orderNo: "T0000025", eventName: "体育祭", items: [{ ...order().items[0], media: "bluray", status: "shipped" }] });
+    const waiting = order({ orderNo: "T0000054", eventName: "合唱祭", paymentStatus: "pending", items: [{ ...order().items[0], status: null }] });
+    expect(pickOrder("先日届いたブルーレイですが、途中で固まります", [waiting, shipped], "defect")?.orderNo).toBe("T0000025");
+    expect(pickOrder("2枚頼んだのに1枚しか届いていません", [waiting, shipped], "delivery")?.orderNo).toBe("T0000025");
+    expect(pickOrder("支払いの期限を教えて", [waiting, shipped], "payment")?.orderNo).toBe("T0000054");
     expect(orderNosIn("ｔ０００００１２ と T00000123")).toEqual(["T0000012"]);
   });
   it("件名と、あいさつ・署名", () => {
     expect(replySubject("DVDの件", "delivery")).toBe("Re: DVDの件");
     expect(replySubject("Re: DVDの件", "delivery")).toBe("Re: DVDの件");
     expect(wrapReply("", "本文", { name: "ツチダ映像", phone: "", hours: "" })).toMatch(/^お客様\n/);
+    expect(wrapReply("山田", "本文", { name: "ツチダ映像", phone: "0776-00-0000", hours: "平日 9:00〜17:00（土日祝日を除く）" })).toMatch(/電話：0776-00-0000\n受付時間：平日 9:00〜17:00（土日祝日を除く）$/);
   });
 });
 

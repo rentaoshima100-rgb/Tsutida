@@ -1,6 +1,7 @@
 import "server-only";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import nodemailer, { type Transporter } from "nodemailer";
+import { isDemo } from "@/lib/demo";
 import { env } from "@/lib/env";
 
 // メールの送信。本番・テスト環境は Amazon SES（東京）、開発はローカルの Mailpit（SMTP）
@@ -35,7 +36,8 @@ export async function sendMail(mail: OutgoingMail): Promise<SendResult> {
     if (!allowed.includes(domain)) throw new Error(`テスト環境のため送信しません（${domain} は許可されていません）`);
   }
 
-  if (e.MAIL_TRANSPORT === "log") {
+  // デモはだれでも管理画面に入れるので、設定にかかわらず、本物のメールは出さない
+  if (e.MAIL_TRANSPORT === "log" || (isDemo() && e.MAIL_TRANSPORT === "ses")) {
     console.info(`[mail:log] to=${mail.to.replace(/^(.).*@/, "$1***@")} subject=${mail.subject}`);
     return { messageId: `log-${Date.now()}-${Math.random().toString(36).slice(2)}` };
   }

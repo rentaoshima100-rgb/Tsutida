@@ -68,7 +68,7 @@ describe("行事を1画面で作る", () => {
 });
 
 describe("公開前の点検", () => {
-  const base: CheckInput = { now: new Date("2026-12-28T00:00:00+09:00"), schoolKind: "elementary", fiscalYear: 2026, heldOn: "2026-10-17", saleStartsAt: "2027-01-05T01:00:00Z", deadlineAt: "2027-01-25T14:59:00Z", deliveryMethod: "school", scope: "all", grades: [], classCount: 0, contents: "リレー", hasJacket: true, products: [{ name: "DVD", media: "dvd", price: 3000, secondPrice: 2500, targetGrades: [] }], usual: { dvd: { price: 3000, discount: 500 } } };
+  const base: CheckInput = { now: new Date("2026-12-28T00:00:00+09:00"), schoolKind: "elementary", fiscalYear: 2026, heldOn: "2026-10-17", saleStartsAt: "2027-01-05T01:00:00Z", deadlineAt: "2027-01-25T14:59:00Z", deliveryMethod: "school", scope: "all", grades: [], gradeList: ["1年", "2年", "3年", "4年", "5年", "6年"], classCount: 0, contents: "リレー", hasJacket: true, products: [{ name: "DVD", media: "dvd", price: 3000, secondPrice: 2500, targetGrades: [] }], usual: { dvd: { price: 3000, discount: 500 } } };
   const texts = (o: Partial<CheckInput>) => eventChecks({ ...base, ...o }).map((c) => `${c.level}:${c.text}`).join("\n");
   it("問題がなければ何も出ない。クラスがまだ0でも「全員」なら公開できる", () => expect(texts({})).toBe(""));
   it("止めるもの・確かめるものを見つける", () => {
@@ -79,5 +79,25 @@ describe("公開前の点検", () => {
     expect(texts({ deadlineAt: "2028-01-25T14:59:00Z" })).toContain("打ち間違い");
     expect(texts({ heldOn: "2025-10-17" })).toContain("年度の外");
     expect(texts({ scope: "grades", grades: ["6年"] })).toContain("郵送のみ");
+    // 学年で分けて、買えない学年が残っている
+    expect(texts({ products: [{ ...base.products[0], targetGrades: ["1年", "2年", "3年"] }] })).toContain("stop:4年・5年・6年の保護者が買える商品がありません");
+    expect(texts({ scope: "grades", grades: ["1年", "2年"] })).toContain("warn:1年・2年の保護者だけに見えます");
+    expect(texts({ name: "卒業式" })).toContain("対象が「全員」です");
+    expect(texts({ products: [{ ...base.products[0], secondPrice: null }] })).toContain("2枚目からの割引がありません");
+  });
+});
+
+describe("保護者役のテスターが打ったクラス名（2026-12-28）", () => {
+  it.each([
+    ["4年生1組", "4年", "1組"], ["4年1組", "4年", "1組"], ["4-1", "4年", "1組"], ["4の1", "4年", "1組"], ["四年一組", "4年", "1組"], ["いちくみ", "4年", "1組"], ["1組（田中先生）", "4年", "1組"], ["１", "4年", "1組"], ["01", "4年", "1組"],
+    ["1A", "1年", "A組"], ["1-A", "1年", "A組"], ["エー組", "1年", "A組"], ["12組", "1年", "12組"], ["1-2", "1年", "2組"],
+    ["2歳さくら", "2歳児", "さくら"], ["年長さくら組", "年長", "さくら組"], ["つぐみ", "2歳児", "つぐみ"],
+  ])("%s（%s）→ %s", (input, grade, want) => expect(tidyClassName(input, grade)).toBe(want));
+  it.each([["4年生", "4年"], ["組", "4年"], ["2年1組", "4年"], ["2-1", "4年"], ["年長組", "年長"], ["年中さくら組", "年長"], ["なし", "年長"], ["わかりません", "年長"], ["？", "4年"]])("%s（%s）は断る", (input, grade) => expect(tidyClassName(input, grade)).toBeNull());
+  it("鳥や人の名前の「ぐみ」を、組と間違えない", () => {
+    expect(classNameKey("つぐみ")).toBe(classNameKey("つぐみ組"));
+    expect(classNameKey("めぐみ")).toBe(classNameKey("めぐみ組"));
+    expect(classNameKey("さくらぐみ")).toBe(classNameKey("サクラ"));
+    expect(classNameKey("1-2")).not.toBe(classNameKey("12組"));
   });
 });

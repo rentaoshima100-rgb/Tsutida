@@ -99,14 +99,14 @@ isOneToOne: false
                   ]
                 },"classes": {
                   Row: {
-                    "capacity": number,"created_at": string,"fiscal_year": number,"grade_label": string,"grade_order": number,"id": string,"name": string,"school_id": string,"updated_at": string
+                    "auto_created": boolean,"capacity": number,"created_at": string,"fiscal_year": number,"grade_label": string,"grade_order": number,"id": string,"name": string,"school_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "capacity"?: number,"created_at"?: string,"fiscal_year": number,"grade_label": string,"grade_order"?: number,"id"?: string,"name": string,"school_id": string,"updated_at"?: string
+                    "auto_created"?: boolean,"capacity"?: number,"created_at"?: string,"fiscal_year": number,"grade_label": string,"grade_order"?: number,"id"?: string,"name": string,"school_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "capacity"?: number,"created_at"?: string,"fiscal_year"?: number,"grade_label"?: string,"grade_order"?: number,"id"?: string,"name"?: string,"school_id"?: string,"updated_at"?: string
+                    "auto_created"?: boolean,"capacity"?: number,"created_at"?: string,"fiscal_year"?: number,"grade_label"?: string,"grade_order"?: number,"id"?: string,"name"?: string,"school_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -697,6 +697,15 @@ isOneToOne: false
                            },
 "delete_draft_order":
 { Args: { "p_order_id": string }; Returns: boolean
+                           },
+"delete_unused_class":
+{ Args: { "p_class_id": string,"p_school_id": string }; Returns: Json
+                           },
+"delete_unused_school":
+{ Args: { "p_school_id": string }; Returns: string
+                           },
+"drop_unused_enrollment":
+{ Args: { "p_child_id": string,"p_fiscal_year": number }; Returns: undefined
                            },
 "event_audience":
 { Args: { "p_event_id": string,"p_unordered_only": boolean }; Returns: {

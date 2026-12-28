@@ -21,5 +21,5 @@ export function numText(fd: FormData, key: string): string {
 export function str(fd: FormData, key: string): string {
   const v = fd.get(key);
   // 複数行の欄は、ブラウザが改行を CRLF にして送る。保存・比べるときに違いが出ないよう、LF にそろえる
-  return typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "";
+  return typeof v === "string" ? v.replace(/\r\n/g, "\n").replace(/\u0000/g, "").trim() : "";
 }

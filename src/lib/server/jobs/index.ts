@@ -289,7 +289,7 @@ export async function jobNewYear(now = new Date()) {
   if (marker && Number(marker.value) >= fy) return "already sent";
   // 年度の途中でサイトを始めたとき（送る日から1か月以上あと）に、その年度のお願いを送らない
   if (diffDays(sendDay, today) > 31) {
-    await must(admin.from("settings").upsert({ key: "new_year_mail_sent_year", value: fy, is_public: false }));
+    // 「送った」とは残さない（管理画面に「送信済み」と出てしまうため）
     return "skipped (too late)";
   }
 

@@ -42,9 +42,9 @@ export default async function InquiryPage(props: PageProps<"/admin/inquiries/[id
         <div className="space-y-4">
           <Panel title="届いた内容">
             <p className="text-sm text-muted-foreground">{q.from_email || "メールアドレスなし"}{q.subject ? `　件名：${q.subject}` : ""}</p>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]">{q.body}</p>
+            <p tabIndex={0} className="mt-2 max-h-[28rem] overflow-y-auto whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]">{q.body}</p>
           </Panel>
-          <Panel title="調べたこと" actions={isOpen ? <ActionForm action={recheckInquiry.bind(null, q.id)}><SubmitButton size="sm" variant="outline">調べ直す</SubmitButton></ActionForm> : undefined}>
+          <Panel title="調べたこと" actions={isOpen ? <ActionForm action={recheckInquiry.bind(null, q.id)} confirm="いまの注文の状況で、下書きを作り直します。右の欄で書き直した文は消えます。よろしいですか？"><SubmitButton size="sm" variant="outline">調べ直す</SubmitButton></ActionForm> : undefined}>
             {findings.length === 0 ? <p className="text-sm text-muted-foreground">まだ調べていません。「調べ直す」を押してください。</p> : (
               <ul className="space-y-2 text-sm">
                 {findings.map((f, i) => (

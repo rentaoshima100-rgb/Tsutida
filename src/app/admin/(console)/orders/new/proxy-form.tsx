@@ -90,25 +90,38 @@ export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippi
     }
   }
 
+  // 電話メモは1通ごとに別の家のもの。前に読み取った値は残さず入れ替える（手で打ち直した欄は残す）
+  const read = useRef<OrderDraft | null>(null);
   const applyDraft = ({ draft: d }: ReadResult<OrderDraft>) => {
+    const last = read.current;
+    read.current = d;
     setConfirmed(false);
     if (d.children.length > 0) {
-      setKids((old) =>
+      const typed = last ? [] : kids;
+      setKids(
         d.children.map((c, i) => {
-          const before = old[i] ?? emptyKid();
-          return { ...before, grade: c.grade && grades.includes(c.grade) ? c.grade : before.grade, className: c.className ?? before.className, name: c.name ?? before.name, kana: c.kana ?? before.kana, qty: { ...before.qty, ...c.quantities } };
+          const before = typed[i] ?? emptyKid();
+          const quantities = Object.keys(c.quantities).length ? c.quantities : before.qty;
+          return { ...before, grade: c.grade && grades.includes(c.grade) ? c.grade : before.grade, className: c.className ?? before.className, name: c.name ?? before.name, kana: c.kana ?? before.kana, qty: quantities };
         }),
       );
     }
-    setBuyer((b) => ({ ...b, name: d.buyerName ?? b.name, kana: d.buyerKana ?? b.kana, phone: d.buyerPhone ?? b.phone, email: d.buyerEmail ?? b.email, postal: d.postalCode ?? b.postal, address: d.address ?? b.address }));
-    if (d.deliveryMethod && !fixedDelivery) setDelivery(d.deliveryMethod);
+    const pick = (now: string, next: string | undefined, prev: string | undefined) => next ?? (prev !== undefined && now === prev ? "" : now);
+    setBuyer((b) => ({
+      ...b,
+      name: pick(b.name, d.buyerName, last?.buyerName), kana: pick(b.kana, d.buyerKana, last?.buyerKana), phone: pick(b.phone, d.buyerPhone, last?.buyerPhone),
+      email: pick(b.email, d.buyerEmail, last?.buyerEmail), postal: pick(b.postal, d.postalCode, last?.postalCode), address: pick(b.address, d.address, last?.address),
+    }));
+    if (d.buyerPhone) setPhoneLater(false);
+    if (!fixedDelivery && (d.deliveryMethod || last)) setDelivery(d.deliveryMethod ?? "school");
     if (d.paymentMethod && available.includes(d.paymentMethod)) setMethod(d.paymentMethod);
+    else if (last) setMethod(available[0]);
   };
 
   const payload = JSON.stringify({
-    children: kids.map((k) => ({ grade: k.grade, className: k.className, name: k.name, kana: k.kana, separate: k.separate, quantities: Object.fromEntries(products.filter((p) => allows(p, k)).map((p) => [p.id, k.qty[p.id] ?? 0])) })),
+    children: kids.map((k) => ({ grade: k.grade, className: k.className, name: k.name, kana: k.kana, separate: k.separate, quantities: Object.fromEntries(Object.entries(k.qty).filter(([id, n]) => n > 0 && (!products.some((p) => p.id === id) || allows(products.find((p) => p.id === id)!, k)))) })),
     deliveryMethod: wide, buyerName: buyer.name, buyerKana: buyer.kana, buyerPhone: buyer.phone, phoneLater, buyerEmail: buyer.email.trim(), shipPostalCode: buyer.postal, shipAddress: buyer.address,
-    paymentMethod: method, memo: buyer.memo, confirmed, requestKey,
+    paymentMethod: method, memo: buyer.memo, confirmed, requestKey, shownTotal: pricing?.total ?? null,
   });
   const text = (key: keyof typeof buyer) => ({ value: buyer[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => { setConfirmed(false); setBuyer({ ...buyer, [key]: e.target.value }); }, autoComplete: "off", className: `${inputClass} h-10 w-full` });
 

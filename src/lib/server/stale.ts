@@ -12,6 +12,7 @@ const FIELDS = {
   events: ["school_id", "fiscal_year", "name", "held_on", "sale_starts_at", "deadline_at", "delivery_method", "shipping_fee", "delivery_note", "late_enabled", "late_until", "late_delivery_note", "contents"],
   products: ["media", "name", "price", "second_price", "late_price", "late_sale", "sort_order", "status", "targets"],
   schools: ["name", "kind", "system_fee_percent", "address", "memo"],
+  contacts: ["buyer_name", "buyer_kana", "buyer_phone", "buyer_email", "ship_name", "ship_postal_code", "ship_address", "ship_phone"],
   classes: ["fiscal_year", "grade_label", "grade_order", "name", "capacity"],
 } as const;
 

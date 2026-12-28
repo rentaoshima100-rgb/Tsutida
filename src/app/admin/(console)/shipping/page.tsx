@@ -53,7 +53,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                   {rows.map((r) => (
                     <tr key={r.orderId} className="border-t align-top">
                       <td className="py-2 font-mono">{r.orderNo}{r.isLate ? <span className="ml-1 rounded bg-surface px-1 text-xs">締切後</span> : null}</td>
-                      <td>{r.name}<span className="block text-xs text-muted-foreground">{r.phone}</span></td>
+                      <td>{r.name}<span className={`block text-xs ${r.phone ? "text-muted-foreground" : "font-bold text-danger"}`}>{r.phone || "電話番号がありません"}</span></td>
                       <td>〒{r.postalCode} {r.address}</td>
                       <td>{r.contents}</td>
                       <td className="py-1.5 pl-3"><input name={`track:${r.orderNo}`} aria-label={`${r.orderNo}の追跡番号`} inputMode="numeric" autoComplete="off" placeholder="番号か「なし」" className={`${inputClass} w-44`} /></td>
@@ -67,7 +67,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                   <span className="text-xs text-muted-foreground">空の行は、まだ送っていないものとして残します</span>
                 </div>
               </ActionForm>
-            ) : <p className="text-sm text-muted-foreground">この行事には、「制作中」の郵送の注文がまだないため、出せる宛名がありません。「集計・制作」で注文を「制作中」にすると、ここに宛名ラベルと宛名CSVのボタンが出ます。</p>}
+            ) : <p className="text-sm text-muted-foreground">いま送る注文はありません（「制作中」の郵送の注文が、ここに出ます）。「集計・制作」で注文を「制作中」にすると、宛名ラベルと宛名CSVのボタンが出ます。</p>}
           </Panel>
           <details className="rounded-[14px] border bg-white p-4">
             <summary className="cursor-pointer text-sm font-bold">CSV で取り込む・追跡番号を直す</summary>

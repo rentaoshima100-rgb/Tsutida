@@ -12,14 +12,19 @@ import type { FormState } from "@/lib/form";
 export function BulkSchools({ action }: { action: (prev: FormState, fd: FormData) => Promise<FormState> }) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const names = useMemo(() => readSchoolNames(text), [text]);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const names = useMemo(() => readSchoolNames(text), [text]).filter((n) => !skipped.includes(n));
   const kindOf = (name: string) => picked[name] ?? guessSchoolKind(name) ?? "";
   const unknown = names.filter((n) => !kindOf(n)).length;
   return (
     <ActionForm
+      controlled
       action={async (prev, fd) => {
         const r = await action(prev, fd);
-        if (r.ok) setText("");
+        if (r.ok) {
+          setText("");
+          setSkipped([]);
+        }
         return r;
       }}
       className="space-y-3 text-sm"
@@ -34,10 +39,11 @@ export function BulkSchools({ action }: { action: (prev: FormState, fd: FormData
           <ul className="grid max-h-80 gap-x-6 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
             {names.map((n) => (
               <li key={n} className="flex items-center justify-between gap-2 border-b py-1.5">
-                <span className="min-w-0 truncate" title={n}>{n}</span>
+                <span className="min-w-0 flex-1 truncate" title={n}>{n}</span>
+                <button type="button" aria-label={`${n}を外す`} onClick={() => setSkipped([...skipped, n])} className="shrink-0 text-xs text-muted-foreground underline">外す</button>
                 <input type="hidden" name="bulkName" value={n} />
                 <select name="bulkKind" aria-label={`${n}の種別`} value={kindOf(n)} onChange={(e) => setPicked({ ...picked, [n]: e.target.value })} className={`${selectClass} w-40 shrink-0`}>
-                  <option value="" disabled>選ぶ</option>
+                  <option value="">選ぶ</option>
                   {SCHOOL_KINDS.map((k) => <option key={k} value={k}>{SCHOOL_KIND_LABEL[k]}</option>)}
                 </select>
               </li>

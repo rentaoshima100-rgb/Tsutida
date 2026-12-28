@@ -37,6 +37,8 @@ export type FlyerData = {
   business: BusinessInfo;
   /** チラシ・告知文に載せる注文サイトのURL。LINE で開いたときに外のブラウザで開く（4章） */
   orderUrl: string;
+  /** 紙に印刷するアドレス（手で打つ用） */
+  typedUrl: string;
   schoolId: string;
   fiscalYear: number;
   /** 学校・園と年度で共通の登録コード（4文字ずつハイフンで区切った形）。まだ発行していなければ null */
@@ -87,6 +89,8 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),
+    // 紙を見て手で打てる短さにする。登録がまだの方は会員登録と登録コードの画面へ、済んだ方は販売中の行事へ進む
+    typedUrl: appUrl("/r"),
     schoolId: event.school_id,
     fiscalYear: event.fiscal_year,
     code: current ? formatCode(current.code) : null,
@@ -112,8 +116,8 @@ export function announcementTexts(d: FlyerData): { key: string; label: string; t
   const firstTime = d.code
     ? [
         `■ 登録コード：${d.code}（${d.schoolName} ${d.fiscalYear}年度・皆さん共通）`,
-        "はじめての方は、会員登録のあとに登録コードを入力し、お子さまのクラスとお名前を登録してください。",
-        "お子さまの映像を扱うため、登録コードをご家族以外の方に教えないでください。",
+        "はじめての方は、会員登録のあとに登録コードを入力し、お子さまの学年・クラス・お名前（ふりがな）を登録してください。クラスは「1組」「さくら組」のように入れます。",
+        "お子さまの映像を扱うため、登録コードを、この学校・園のご家族以外の方に教えないでください。",
       ].join("\n")
     : "はじめての方は、会員登録と、お配りした登録コードの入力をお願いします。";
   const url = d.codeUrl ?? d.orderUrl;

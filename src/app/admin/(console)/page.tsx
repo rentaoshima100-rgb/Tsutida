@@ -17,7 +17,7 @@ function EventTable({ events, soon }: { events: DashboardEvent[]; soon: Set<stri
   return (
     <table className="w-full text-sm">
       <thead className="text-left text-muted-foreground">
-        <tr><th className="py-1.5">学校・園</th><th>行事</th><th>締切</th><th className="text-right">支払い済み</th><th className="text-right">支払い待ち</th></tr>
+        <tr><th className="py-1.5">学校・園</th><th>行事</th><th>締切</th><th className="whitespace-nowrap pl-3 text-right">支払い済み</th><th className="whitespace-nowrap pl-3 text-right">支払い待ち</th></tr>
       </thead>
       <tbody>
         {events.map((e) => (
@@ -88,7 +88,7 @@ export default async function DashboardPage() {
         <Stat label="販売中の行事" value={`${open.length} 件`} href="/admin/events" />
         <Stat label="今日の注文" value={`${todayOrders.count ?? 0} 件`} href="/admin/orders" />
         <Stat label="支払い待ち" value={`${pending.count ?? 0} 件`} href="/admin/orders?status=pending" />
-        <Stat label="メールが届いていない会員" value={`${bounced.count ?? 0} 人`} href="/admin/members?email=bad" />
+        <Stat label="メールが届かない会員" value={`${bounced.count ?? 0} 人`} href="/admin/members?email=bad" />
       </div>
 
       <Panel title="販売中の行事">

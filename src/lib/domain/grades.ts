@@ -38,32 +38,56 @@ export function gradesFor(kind: SchoolKind, used: { grade_label: string; grade_o
 
 const KANJI = "一二三四五六七八九";
 
-/** クラス名を比べるための形。DB の class_name_key()（20261228000100）と同じ決まりにする */
+/**
+ * クラス名を比べるための形。DB の class_name_key()（20261228000100）と同じ決まりにする。
+ * 最後の「組」は外す。「ぐみ」「くみ」は、外すと1文字しか残らない名前（つぐみ・めぐみ）では外さない
+ */
 export function classNameKey(name: string): string {
   const k = name
     .normalize("NFKC")
     .replace(/[ァ-ヶヽヾ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/\s/g, "")
     .toLowerCase()
-    .replace(/[・･._‐－—–-]/g, "")
+    .replace(/[・･._‐－—–]/g, "")
     .replace(/[一二三四五六七八九]/g, (c) => String(KANJI.indexOf(c) + 1));
-  return /^(組|くみ|ぐみ|くらす)$/.test(k) ? k : k.replace(/(組|くみ|ぐみ|くらす)$/, "");
+  if (/^(組|くみ|ぐみ|くらす)$/.test(k)) return k;
+  return k.replace(/(組|くらす)$/, "").replace(/^(.{2,}|[0-9a-z])(くみ|ぐみ)$/, "$1");
 }
 
+const YOMI: [RegExp, string][] = [[/^(いち|いっ)(?=くみ|ぐみ|$)/, "1"], [/^に(?=くみ|ぐみ|$)/, "2"], [/^さん(?=くみ|ぐみ|$)/, "3"], [/^(よん|し)(?=くみ|ぐみ|$)/, "4"], [/^ご(?=くみ|ぐみ|$)/, "5"], [/^ろく(?=くみ|ぐみ|$)/, "6"]];
+
 /**
- * 保護者が打ったクラス名を整える。「２年１組」と学年まで入れたときは学年を外し、「1」「A」だけなら「組」を付ける。
- * 使えないときは null
+ * 保護者が打ったクラス名を整える。「２年１組」「4年生1組」「4-1」「四年一組」と学年まで入れたときは学年を外し、
+ * 「1」「A」だけなら「組」を付ける。違う学年が書いてあるとき・使えないときは null
  */
 export function tidyClassName(input: string, gradeLabel: string): string | null {
-  let name = input.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const digits = (w: string) => w.replace(/[一二三四五六七八九]/g, (c) => String(KANJI.indexOf(c) + 1));
+  let name = input.normalize("NFKC").replace(/\s+/g, " ").replace(/[‐‑‒–—―−]/g, "-").trim();
   const grade = gradeLabel.normalize("NFKC");
-  if (name.startsWith(grade)) name = name.slice(grade.length).trim();
-  name = name.replace(/^[・\-のノ]+/, "").trim();
-  if (/^[0-9a-zA-Z]{1,2}$/.test(name)) name = `${name.toUpperCase()}組`;
+  const no = /^(\d)年$/.exec(grade)?.[1];
+  if (no) {
+    // 「4年生1組」「四年一組」「4-1」「4の1」「1A」（中学校の書き方）
+    const written = /^([1-6一二三四五六])\s*年\s*(?:生)?\s*(?:の|-|・)?\s*(.*)$/.exec(name) ?? /^([1-6])\s*(?:-|の|\/)\s*([0-9a-zA-Z]{1,2}\s*組?)$/.exec(name) ?? /^([1-3])\s*([a-zA-Z])\s*組?$/.exec(name);
+    if (written) {
+      if (digits(written[1]) !== no) return null;
+      name = written[2].trim();
+    }
+  } else {
+    // 「年長さくら組」「年長組」「2歳さくら」
+    const age = /^(\d)歳児$/.exec(grade)?.[1];
+    for (const head of [grade, ...(age ? [`${age}歳児`, `${age}歳`] : [])]) if (name.startsWith(head)) name = name.slice(head.length).trim();
+    if (/^(年少|年中|年長|\d歳児?)/.test(name)) return null;
+  }
+  // 「1組（田中先生）」の、かっこの中
+  name = name.replace(/\s*[(].*$/, "").replace(/^[・\-のノ]+/, "").trim();
+  const kana = name.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  for (const [re, n] of YOMI) if (no && re.test(kana) && /^(?:いち|いっ|に|さん|よん|し|ご|ろく)(くみ|ぐみ)?$/.test(kana)) name = `${n}組`;
+  if (/^(えー|びー|しー|でぃー)(組|くみ|ぐみ)?$/.test(kana)) name = `${{ え: "A", び: "B", し: "C", で: "D" }[kana[0]]}組`;
+  if (/^[0-9a-zA-Z]{1,2}\s*(組|くみ|クラス)?$/.test(name)) name = `${name.replace(/\s*(組|くみ|クラス)$/, "").replace(/^0+(?=\d)/, "").toUpperCase()}組`;
   if (/^[一二三四五六七八九]組?$/.test(name)) name = `${KANJI.indexOf(name[0]) + 1}組`;
-  if (!name || name.length > 20 || classNameKey(name) === "") return null;
+  if (!name || name.length > 20 || classNameKey(name) === "" || /^(組|生|くみ|ぐみ|クラス|なし|無し|わかりません|分かりません|不明|\?+|-+)$/.test(name)) return null;
   // クラス名に使う字だけ（文章・URL・絵文字を、クラスの一覧やラベルに載せない）
-  if (!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}a-zA-Z0-9ー・々 ()\-]+$/u.test(name)) return null;
+  if (!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}a-zA-Z0-9ー・々 \-]+$/u.test(name)) return null;
   return name;
 }
 

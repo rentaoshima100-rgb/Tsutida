@@ -23,7 +23,9 @@ export function StaffCancelForm({
   recalc: { order: RecalcOrder; items: RecalcItem[] };
   children: React.ReactNode;
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
+  const [checked, setSelected] = useState<string[]>([]);
+  // 取り消したあとは、消えた商品の返金額を出し続けない
+  const selected = useMemo(() => checked.filter((id) => recalc.items.some((i) => i.id === id)), [checked, recalc]);
   const refund = useMemo(
     () => (selected.length === 0 ? null : total - recalcRemaining(recalc.order, recalc.items.filter((i) => !selected.includes(i.id))).total),
     [recalc, selected, total],

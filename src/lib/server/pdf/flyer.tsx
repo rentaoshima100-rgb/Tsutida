@@ -112,7 +112,7 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
           {[
             "上の QR コードを読み取るか、下のアドレスを開きます",
             "はじめての方は、メールアドレスで会員登録をします",
-            withCode && d.code ? "上の登録コードを入力し、お子さまのクラスとお名前を登録します（年度に1回だけ）" : "お配りした登録コードを入力して、お子さまを登録します（年度に1回だけ）",
+            withCode && d.code ? "上の登録コードを入力し、お子さまの学年・クラス・お名前（ふりがな）を登録します（年度に1回だけ）" : "お配りした登録コードを入力して、お子さまを登録します（年度に1回だけ）",
             "商品と枚数を選んで、お支払いをします",
           ].map((t, i) => (
             <View key={t} style={packed ? [s.step, { marginBottom: 1 }] : s.step}>
@@ -120,7 +120,7 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
               <Text style={{ flex: 1 }}>{t}</Text>
             </View>
           ))}
-          <Text style={[base.small, { marginTop: 2 }]}>{d.orderUrl}</Text>
+          <Text style={[base.small, { marginTop: 2 }]}>{d.typedUrl}</Text>
 
           <Text style={h}>お支払い方法</Text>
           <Text>{d.paymentMethods.join("・")}</Text>

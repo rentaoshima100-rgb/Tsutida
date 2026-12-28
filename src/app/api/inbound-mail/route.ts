@@ -19,7 +19,7 @@ const schema = z.object({
 /** 引用（前のメールの写し）と署名の区切りから下を外す。1文字も残らなければ、元のまま返す */
 function withoutQuote(text: string): string {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const cut = lines.findIndex((l) => /^\s*(>|-{3,}\s*(Original|元の|転送)|On .+ wrote:$|\d{4}年\d{1,2}月\d{1,2}日.*[:：]$|--\s*$)/.test(l));
+  const cut = lines.findIndex((l) => /^\s*(>|-{3,}\s*(Original|元の|転送)|On .+ wrote:$|\d{4}年\d{1,2}月\d{1,2}日.*(<.+@.+>|さん(は|が)|wrote).*[:：]$|--\s*$)/.test(l));
   const head = (cut > 0 ? lines.slice(0, cut) : lines).join("\n").trim();
   return head || text.trim();
 }
@@ -33,7 +33,8 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ ok: false, message: "形が正しくありません" }, { status: 400 });
   const m = parsed.data;
-  const address = /<([^<>\s]+@[^<>\s]+)>/.exec(m.from)?.[1] ?? /[^\s<>"]+@[^\s<>"]+/.exec(m.from)?.[0] ?? "";
+  // 名前の中にアドレスを書いて、ほかの人のふりをする書き方に備えて、最後の <…> だけを差出人とみなす
+  const address = [...m.from.matchAll(/<([^<>\s]+@[^<>\s]+)>/g)].at(-1)?.[1] ?? /[^\s<>"]+@[^\s<>"]+/.exec(m.from)?.[0] ?? "";
   const name = m.from.replace(/<[^>]*>/, "").replace(/^["'\s]+|["'\s]+$/g, "");
   // 自動返信・不達の知らせは取り込まない（返信の行き来が止まらなくなるのを防ぐ）
   if (m.autoSubmitted || /^(no-?reply|mailer-daemon|postmaster)@/i.test(address)) return Response.json({ ok: true, skipped: "auto" });

@@ -3,9 +3,9 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/rows";
 import { searchFilter, searchPatterns } from "@/lib/domain/text";
-import { byEvent, monthKey, salesDataset, totalOf } from "@/lib/server/sales";
+import { byEvent, salesDataset, totalOf } from "@/lib/server/sales";
 import { productionSummary } from "@/lib/server/fulfillment";
-import { looksLike, parseCommand, TOPICS, type Command, type Topic } from "@/lib/domain/assist/command";
+import { looksLike, parseCommand, TOPICS, type Command, type Period, type Topic } from "@/lib/domain/assist/command";
 import { findEventWord, findSchool, type SchoolRef } from "@/lib/domain/assist/read-common";
 import { maskPersonal } from "@/lib/domain/assist/mask";
 import { orderWindow } from "@/lib/domain/deadlines";
@@ -36,11 +36,16 @@ export async function runCommand(text: string, staffId: string): Promise<{ items
   // 注文のメモ・行事の案内を貼ったとき
   const shape = looksLike(text);
   if (shape) {
-    const hit = findSchool(text, schools);
-    const word = findEventWord(text);
+    // お子さまの名前（「中村さくらちゃん」）を、学校の名前（さくら幼稚園）と間違えない。書いてある学年と種別の合わない学校も外す
+    const noNames = shape === "order" ? text.normalize("NFKC").replace(/[^\s、。()]{1,8}(?:ちゃん|くん|君|さん|様)/g, " ").replace(/\([ぁ-んァ-ヶー\s]+\)/g, " ") : text;
+    const fits = (kind: SchoolKind) => shape !== "order" || kind === "general" || (/[1-6]\s*年/.test(noNames) ? kind !== "preschool" && !(kind === "junior_high" && /[4-6]\s*年/.test(noNames)) : /年[少中長]|歳児/.test(noNames) ? kind === "preschool" : true);
+    const hit = findSchool(noNames, schools.filter((s) => fits(s.kind)));
+    const word = findEventWord(noNames);
+    const kindOf = new Map(schools.map((s) => [s.id, s.kind]));
     if (shape === "event") return { by: "rules", items: [{ kind: "paste", title: "この文から、行事の下書きを作る", detail: "「行事を作る」の画面を開いて、欄に入れます（まだ公開しません）", href: `/admin/events/new${enc({ school: hit?.school.id })}`, carry: "event" }] };
-    const selling = events.filter((e) => e.status === "published" && ["open", "late"].includes(orderWindow(e, now)) && (!hit || e.school_id === hit.school.id) && (!word || e.name.includes(word)));
+    const selling = events.filter((e) => e.status === "published" && ["open", "late"].includes(orderWindow(e, now)) && (hit ? e.school_id === hit.school.id : fits(kindOf.get(e.school_id) ?? "general")) && (!word || e.name.includes(word)));
     const items: CommandItem[] = selling.slice(0, 4).map((e) => ({ kind: "paste", title: `この文から、代理注文の下書きを作る：${e.school.name}「${e.name}」`, detail: "「代理注文」の画面を開いて、欄に入れます（まだ注文にはなりません）", href: `/admin/orders/new${enc({ event: e.id })}`, carry: "order" }));
+    if (selling.length > 4) items.push({ kind: "paste", title: `ほかの ${selling.length - 4} 行事から選んで、この文を入れる`, detail: "学校の名前が文から分かりませんでした。開いた画面で行事を選ぶと、文が入ります", href: "/admin/orders/new", carry: "order" });
     if (items.length === 0) items.push({ kind: "open", title: "代理注文の画面を開く", detail: "受付中の行事から選んで、文を貼ってください（どの行事か、文から決められませんでした）", href: "/admin/orders/new" });
     return { items, by: "rules" };
   }
@@ -56,7 +61,7 @@ export async function runCommand(text: string, staffId: string): Promise<{ items
       by = "ai";
     }
   }
-  return { items: items.slice(0, 7), by };
+  return { items: items.slice(0, 9), by };
 }
 
 /** 決まった言葉で分からなかったときだけ、AI に「どの画面か」を選ばせる。返ってくるのは画面の名前と条件だけ */
@@ -79,11 +84,15 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
   const items: CommandItem[] = [];
   const admin = createAdminClient();
   const school = schools.find((s) => s.id === c.schoolId) ?? null;
-  const fy = fiscalYearOf(now) - (c.period === "last_year" ? 1 : 0);
-  // 行事：学校と名前が合うもの。年度を言っていなければ、新しい年度から
-  const matched = events.filter((e) => (!school || e.school_id === school.id) && (!c.eventWord || e.name.includes(c.eventWord)) && (!c.period || !c.period.endsWith("_year") || e.fiscal_year === fy));
+  const thisYear = fiscalYearOf(now);
+  const fy = c.period?.fiscalYear ?? thisYear;
+  // 行事：学校と名前が合うもの。今年度の公開中を先に、締切が今日に近い順（「公開したい」なら、まだ公開していないものを先に）
+  const rank = (e: EventRow) => (e.fiscal_year === fy ? 0 : 4) + ((e.status === "published") !== c.wantsPublish ? 0 : 2);
+  const matched = events
+    .filter((e) => (!school || e.school_id === school.id) && (!c.eventWord || e.name.includes(c.eventWord)) && (c.period?.fiscalYear == null || e.fiscal_year === fy))
+    .sort((a, b) => rank(a) - rank(b) || Math.abs(Date.parse(a.deadline_at) - now.getTime()) - Math.abs(Date.parse(b.deadline_at) - now.getTime()));
   const picked = c.eventWord || school ? matched : [];
-  const label = (e: EventRow) => `${e.school.name}「${e.name}」${e.fiscal_year !== fiscalYearOf(now) ? `（${e.fiscal_year}年度）` : ""}`;
+  const label = (e: EventRow) => `${e.school.name}「${e.name}」${e.fiscal_year !== thisYear ? `（${e.fiscal_year}年度）` : ""}${e.status === "draft" ? "（非公開）" : ""}`;
 
   if (c.orderNo) {
     const { data } = await admin.from("orders").select("order_no, event:events!inner(name)").eq("order_no", c.orderNo).neq("payment_status", "draft").maybeSingle();
@@ -91,46 +100,70 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
     else items.push({ kind: "answer", title: `注文番号 ${c.orderNo} は見つかりません` });
   }
 
-  // 数字
-  const topic = c.topics[0];
-  if (c.topics.includes("sales") || (c.asksNumber && !topic)) items.push(await salesAnswer(c, school, fy, now));
-  if (c.asksNumber && c.topics.includes("production") && c.eventWord && picked[0]) {
-    const s = await productionSummary(picked[0].id);
-    const rows = [...s.normal, ...s.late.map((r) => ({ ...r, name: `${r.name}（締切後）` }))].filter((r) => r.accepted + r.inProduction + r.done + r.pending > 0);
-    items.push({ kind: "answer", title: rows.length ? rows.map((r) => `${r.name} ${r.accepted + r.inProduction}枚`).join("、") : "まだ注文がありません", detail: `${label(picked[0])}　これから作る枚数（支払い済み）${rows.some((r) => r.pending) ? `。ほかに支払い待ち ${rows.reduce((n, r) => n + r.pending, 0)}枚` : ""}`, href: `/admin/production?event=${picked[0].id}` });
+  // 数字：聞かれたことと同じものを数えられるときだけ答える
+  if ((c.asksSales || c.topics[0] === "sales") && !c.vaguePeriod) items.push(await salesAnswer(c, school, thisYear, now));
+  if (c.asksNumber && !c.asksSales && c.topics.includes("production") && c.eventWord) {
+    const list = picked.filter((e) => e.status === "published");
+    const counted = await Promise.all(list.slice(0, 6).map(async (e) => ({ e, s: await productionSummary(e.id) })));
+    let any = false;
+    for (const { e, s } of counted) {
+      const rows = [...s.normal, ...s.late.map((r) => ({ ...r, name: `${r.name}（締切後）` }))].filter((r) => r.accepted + r.inProduction + r.done + r.pending > 0);
+      if (rows.length === 0) continue;
+      any = true;
+      items.push({ kind: "answer", title: rows.map((r) => `${r.name} ${r.accepted + r.inProduction}枚`).join("、"), detail: `${label(e)}　これから作る枚数（支払い済み）${rows.some((r) => r.pending) ? `。ほかに支払い待ち ${rows.reduce((n, r) => n + r.pending, 0)}枚` : ""}`, href: `/admin/production?event=${e.id}` });
+    }
+    if (!any && list.length) items.push({ kind: "answer", title: "まだ注文がありません", detail: list.length === 1 ? label(list[0]) : `公開中の「${c.eventWord}」${Math.min(list.length, 6)}行事とも`, href: "/admin/production" });
   }
-  if (c.asksNumber && c.topics.includes("codes") && school) {
+  if (c.asksNumber && c.topics.includes("codes") && !c.asksSales) {
     const { data } = await admin.rpc("school_year_counts", { p_fiscal_year: fy });
-    items.push({ kind: "answer", title: `${school.name}：${data?.find((d) => d.school_id === school.id)?.children ?? 0}人`, detail: `${fy}年度に登録したお子さま`, href: `/admin/codes?school=${school.id}&year=${fy}` });
+    const n = school ? (data?.find((d) => d.school_id === school.id)?.children ?? 0) : (data ?? []).reduce((sum, d) => sum + Number(d.children), 0);
+    items.push({ kind: "answer", title: `${school?.name ?? "全部の学校・園"}：${n}人`, detail: `${fy}年度に登録したお子さま`, href: school ? `/admin/codes?school=${school.id}&year=${fy}` : "/admin/schools" });
+  }
+  if (c.asksNumber && c.topics[0] === "members" && !school && !c.eventWord) {
+    const { count } = await admin.from("members").select("id", { count: "exact", head: true }).is("withdrawn_at", null);
+    items.push({ kind: "answer", title: `会員 ${count ?? 0}人`, detail: "退会した方を除いた人数", href: "/admin/members" });
   }
 
-  // 画面。行事を選んで開く画面は、合う行事を3つまで候補にする
-  const perEvent = (path: string, title: string, list: EventRow[], anchor = "") => {
+  // 画面。行事を選んで開く画面は、合う行事を5つまで候補にし、残りがあれば一覧へ
+  const perEvent = (path: string, title: string, list: EventRow[]) => {
     if (list.length === 0) items.push({ kind: "open", title, href: path });
-    for (const e of list.slice(0, 3)) items.push({ kind: "open", title: `${title}：${label(e)}`, href: `${path}?event=${e.id}${anchor}` });
+    for (const e of list.slice(0, 5)) items.push({ kind: "open", title: `${title}：${label(e)}`, href: `${path}?event=${e.id}` });
+    if (list.length > 5) items.push({ kind: "open", title: `${title}：ほかの ${list.length - 5} 行事から選ぶ`, href: path });
   };
   const topics = c.topics.length > 0 ? c.topics.slice(0, 2) : c.names.length === 0 && (school || c.eventWord) ? (["orders", ...(c.eventWord ? ["event"] : ["schools"])] as Topic[]) : [];
-  const one = picked.length === 1 || (c.eventWord && picked[0]) ? picked[0] : null;
-  const where = [school?.name, c.eventWord].filter(Boolean).join(" ");
+  // 行事が1つに決まるときだけ、その行事に絞る。名前が合う行事がいくつもあるときは、名前で絞る
+  const current = picked.filter((e) => e.status !== "draft");
+  const one = c.eventWord && current.length === 1 ? current[0] : null;
+  const byName = c.eventWord && !one ? c.eventWord : null;
+  const where = [school?.name, c.eventWord ? `「${one?.name ?? c.eventWord}」` : null].filter(Boolean).join("");
   for (const t of topics) {
     const q = c.names[0];
     switch (t) {
-      case "orders": case "pending": case "attention": case "undelivered":
-        items.push({ kind: "open", title: `${where ? `${where}の` : ""}${q && t === "orders" ? `「${q}」さんの` : ""}${t === "orders" ? "注文" : t === "pending" ? "支払い待ちの注文" : t === "attention" ? "要対応の注文" : "まだ届けていない注文"}を見る`, href: `/admin/orders${enc({ school: school?.id, event: one?.id, status: t === "pending" ? "pending" : null, attention: t === "attention" ? "1" : null, progress: t === "undelivered" ? "todo" : null, q: t === "orders" ? q : null })}` });
+      case "orders": case "pending": case "attention": case "undelivered": {
+        const cond = { school: school?.id, event: one?.id, name: byName, status: t === "pending" ? "pending" : null, attention: t === "attention" ? "1" : null, progress: t === "undelivered" ? "todo" : null };
+        const what = t === "orders" ? "注文" : t === "pending" ? "支払い待ちの注文" : t === "attention" ? "要対応の注文" : "まだ届けていない注文";
+        const href = `/admin/orders${enc({ ...cond, q: t === "orders" ? q : null })}`;
+        const dated = t === "orders" ? c.period : null;
+        if (c.asksNumber && !q && !c.asksSales && !c.vaguePeriod && (t === "orders" || !c.period)) {
+          const n = await countOrders(cond, dated);
+          items.push({ kind: "answer", title: `${where ? `${where}の` : ""}${what} ${n}件`, detail: dated ? `${dated.label}に入った注文（支払い待ちも含み、取り消した注文は除く）` : t === "orders" ? "取り消した注文は除く" : undefined, href });
+        }
+        items.push({ kind: "open", title: `${where ? `${where}の` : ""}${q && t === "orders" ? `「${q}」さんの` : ""}${what}を見る`, href });
         break;
-      case "production": perEvent("/admin/production", "集計・制作", picked); break;
-      case "sorting": perEvent("/admin/sorting", "仕分け（納品）", picked); break;
-      case "shipping": perEvent("/admin/shipping", "発送（郵送）", picked); break;
+      }
+      case "production": perEvent("/admin/production", "集計・制作", picked.filter((e) => e.status === "published")); break;
+      case "sorting": perEvent("/admin/sorting", "仕分け（納品）", picked.filter((e) => e.status === "published")); break;
+      case "shipping": perEvent("/admin/shipping", "発送（郵送）", picked.filter((e) => e.status === "published")); break;
       case "flyers": perEvent("/admin/flyers", "チラシ・告知文", picked.filter((e) => e.status === "published")); break;
       case "proxy": perEvent("/admin/orders/new", "代理注文を作る", picked.filter((e) => e.status === "published" && ["open", "late"].includes(orderWindow(e, now)))); break;
-      case "sales": items.push({ kind: "open", title: `売上を見る${school ? "（学校ごと）" : ""}`, href: `/admin/sales${enc({ fy: String(fy), view: school ? "school" : c.eventWord ? "event" : null })}` }); break;
+      case "sales": items.push({ kind: "open", title: `売上を見る${school ? "（学校ごと）" : c.period || c.vaguePeriod ? "（月別）" : ""}`, detail: c.vaguePeriod ? "この期間の数字は、ここでは出せません。売上の画面の「月別」で見てください" : undefined, href: `/admin/sales${enc({ fy: String(fy), view: school ? "school" : c.period || c.vaguePeriod ? "month" : c.eventWord ? "event" : null })}` }); break;
       case "codes": items.push({ kind: "open", title: `${school ? `${school.name}の` : ""}登録コードと、登録したお子さま`, href: `/admin/codes${enc({ school: school?.id, year: school ? String(fy) : null })}` }); break;
       case "schools": items.push({ kind: "open", title: school ? `${school.name}の画面を開く` : "学校・園の一覧を開く", href: school ? `/admin/schools/${school.id}` : "/admin/schools" }); break;
       case "members": items.push({ kind: "open", title: q ? `会員を「${q}」で探す` : "会員の一覧を開く", href: `/admin/members${enc({ q })}` }); break;
       case "new_event": items.push({ kind: "open", title: `${school ? `${school.name}の` : ""}行事を作る`, href: `/admin/events/new${enc({ school: school?.id })}` }); break;
       case "event":
-        if (picked.length === 0) items.push({ kind: "open", title: "行事の一覧を開く", href: "/admin/events" });
-        for (const e of picked.slice(0, 3)) items.push({ kind: "open", title: `${label(e)}の画面を開く`, detail: "価格・締切・対象・公開は、この画面で変えます", href: `/admin/events/${e.id}` });
+        for (const e of picked.slice(0, 5)) items.push({ kind: "open", title: `${label(e)}の画面を開く`, detail: "価格・締切・対象・公開は、この画面で変えます", href: `/admin/events/${e.id}` });
+        if (picked.length === 0 || picked.length > 5) items.push({ kind: "open", title: picked.length ? `ほかの ${picked.length - 5} 行事から選ぶ` : "行事の一覧を開く", href: "/admin/events" });
         break;
       default: items.push({ kind: "open", title: TOPICS[t], href: `/admin/${t}` });
     }
@@ -159,24 +192,40 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
   return items.filter((x, i) => items.findIndex((y) => y.href === x.href && y.title === x.title) === i);
 }
 
-async function salesAnswer(c: Command, school: SchoolRef | null, fy: number, now: Date): Promise<CommandItem> {
-  const { events, orders } = await salesDataset(fy);
-  const inScope = events.filter((e) => (!school || e.school_id === school.id) && (!c.eventWord || e.name.includes(c.eventWord)));
-  const ids = new Set(inScope.map((e) => e.id));
-  let rows = orders.filter((o) => ids.has(o.event_id));
-  let when = `${fy}年度`;
-  const today = jstDate(now);
-  if (c.period === "today") [rows, when] = [rows.filter((o) => jstDate(o.paid_at ?? o.created_at) === today), "今日"];
-  if (c.period === "this_month") [rows, when] = [rows.filter((o) => monthKey(o.paid_at ?? o.created_at) === today.slice(0, 7)), "今月"];
-  if (c.period === "last_month") {
-    const last = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
-    // 4月に「先月」と聞くと、前の年度になる
-    const base = fiscalYearOf(`${last}-15T00:00:00+09:00`) === fy ? { events, orders } : await salesDataset(fy - 1);
-    const scope = new Set(base.events.filter((e) => (!school || e.school_id === school.id) && (!c.eventWord || e.name.includes(c.eventWord))).map((e) => e.id));
-    [rows, when] = [base.orders.filter((o) => scope.has(o.event_id) && monthKey(o.paid_at ?? o.created_at) === last), "先月"];
-  }
-  const total = totalOf(byEvent(inScope, rows));
-  const revenue = rows.reduce((n, o) => n + o.total, 0);
-  const units = rows.reduce((n, o) => n + o.items.filter((i) => !i.canceled_at).reduce((m, i) => m + i.quantity, 0), 0);
-  return { kind: "answer", title: `${formatYen(revenue)}　注文 ${rows.length} 件・${units} 枚`, detail: `${[school?.name, c.eventWord].filter(Boolean).join(" ") || "全部の学校・園"}　${when}の売上（支払い済み。返金を引いた額${total.refunds ? `、返金 ${formatYen(total.refunds)}` : ""}）`, href: `/admin/sales${enc({ fy: String(fy), view: school ? "school" : c.eventWord ? "event" : null })}` };
+/** 注文一覧の画面と同じ条件で数える */
+async function countOrders(cond: { school?: string; event?: string; name: string | null; status: string | null; attention: string | null; progress: string | null }, period: Period | null): Promise<number> {
+  let q = createAdminClient()
+    .from("orders")
+    .select("id, event:events!inner(id, name, school_id), progress_hit:order_items(id)", { count: "exact", head: true })
+    .neq("payment_status", "draft");
+  if (cond.event) q = q.eq("event_id", cond.event);
+  if (cond.school) q = q.eq("event.school_id", cond.school);
+  if (cond.name) q = q.ilike("event.name", `%${cond.name}%`);
+  if (cond.status) q = q.eq("payment_status", cond.status);
+  if (cond.attention) q = q.not("needs_attention", "is", null);
+  if (cond.progress) q = q.in("payment_status", ["paid", "partially_refunded"]).in("progress_hit.fulfillment_status", ["accepted", "in_production"]).is("progress_hit.canceled_at", null).not("progress_hit", "is", null);
+  if (!cond.status && !cond.attention && !cond.progress) q = q.in("payment_status", ["pending", "paid", "partially_refunded"]);
+  if (period) q = q.gte("created_at", `${period.from}T00:00:00+09:00`).lt("created_at", `${addDays(period.to, 1)}T00:00:00+09:00`);
+  const { count, error } = await q;
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
+async function salesAnswer(c: Command, school: SchoolRef | null, thisYear: number, now: Date): Promise<CommandItem> {
+  const p = c.period;
+  // 日・週・月で聞かれたら、支払い日で数える。締切後の注文は何年も受け付けるので、前の年度の行事の分も入れる
+  const years = p && p.fiscalYear === null ? [thisYear + 1, thisYear, thisYear - 1, thisYear - 2, thisYear - 3, thisYear - 4] : [p?.fiscalYear ?? thisYear];
+  const sets = await Promise.all(years.map((y) => salesDataset(y)));
+  const events = sets.flatMap((x) => x.events).filter((e) => (!school || e.school_id === school.id) && (!c.eventWord || e.name.includes(c.eventWord)));
+  const ids = new Set(events.map((e) => e.id));
+  const paid = (o: (typeof sets)[number]["orders"][number]) => jstDate(o.paid_at ?? o.created_at);
+  const rows = sets.flatMap((x) => x.orders).filter((o) => ids.has(o.event_id) && (!p || p.fiscalYear !== null || (paid(o) >= p.from && paid(o) <= p.to)));
+  const total = totalOf(byEvent(events, rows));
+  const when = p?.label ?? `${thisYear}年度の行事`;
+  return {
+    kind: "answer",
+    title: `${when}：${formatYen(total.revenue)}（注文 ${total.orders} 件・${total.units} 枚）`,
+    detail: `${[school?.name, c.eventWord].filter(Boolean).join(" ") || "全部の学校・園"}　支払い済みの分。返金を引いた額${total.refunds ? `（返金 ${formatYen(total.refunds)}）` : ""}${p && p.fiscalYear === null ? `　支払い日 ${p.from === p.to ? p.from.replace(/-/g, "/") : `${p.from.replace(/-/g, "/")}〜${(p.to > jstDate(now) ? jstDate(now) : p.to).replace(/-/g, "/")}`}` : ""}`,
+    href: `/admin/sales${enc({ fy: String(p?.fiscalYear ?? thisYear), view: school ? "school" : p && p.fiscalYear === null ? "month" : c.eventWord ? "event" : null })}`,
+  };
 }

@@ -66,7 +66,7 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
         {list.length === 0 ? <p className="text-sm">まだ登録はありません。</p> : (
           <ul className="divide-y rounded-lg border text-sm">
             {list.map((c) => {
-              const same = list.filter((o) => o.id !== c.id);
+              const same = list.filter((o) => o.id !== c.id && o.grade_label === c.grade_label);
               return (
                 <li key={c.id} className="px-3 py-2">
                   <details>
@@ -86,15 +86,17 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
                         <SubmitButton size="sm" variant="outline">保存</SubmitButton>
                       </ActionForm>
                       {same.length ? (
-                        <ActionForm action={mergeClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」のお子さまと、これから届ける注文を、選んだクラスに移します。元に戻せません。よろしいですか？`} className="flex flex-wrap items-end gap-2">
-                          <label className="space-y-1"><span className="block text-xs text-muted-foreground">ほかのクラスにまとめる</span>
-                            <select name="mergeTo" defaultValue={twin(c)?.id ?? ""} className={`${selectClass} min-w-32`}>
-                              <option value="" disabled>まとめる先</option>
-                              {same.map((o) => <option key={o.id} value={o.id}>{o.grade_label} {o.name}</option>)}
-                            </select>
-                          </label>
-                          <SubmitButton size="sm" variant="outline">まとめる</SubmitButton>
-                        </ActionForm>
+                        <div className="space-y-1">
+                          <p className="text-xs text-muted-foreground">同じ{c.grade_label}のクラスにまとめる</p>
+                          <div className="flex flex-wrap gap-2">
+                            {same.map((o) => (
+                              <ActionForm key={o.id} action={mergeClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」のお子さま（${childrenOf.get(c.id) ?? 0}人）と、これから届ける注文を、「${o.grade_label} ${o.name}」に移します。元に戻せません。よろしいですか？`}>
+                                <input type="hidden" name="mergeTo" value={o.id} />
+                                <SubmitButton size="sm" variant="outline">「{o.name}」にまとめる</SubmitButton>
+                              </ActionForm>
+                            ))}
+                          </div>
+                        </div>
                       ) : null}
                       <ActionForm action={deleteClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」を消します。よろしいですか？（お子さまの登録があるクラスは消えません）`}>
                         <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">このクラスを消す</SubmitButton>

@@ -8,11 +8,14 @@ export function PaymentInstructions({
   details,
   dueAt,
   amountDue,
+  canSeeInMypage = true,
 }: {
   method: string;
   details: PaymentDetails | null;
   dueAt: string | null;
   amountDue: number;
+  /** 電話・申込書の注文は、マイページでは見られない */
+  canSeeInMypage?: boolean;
 }) {
   return (
     <section className="space-y-3 rounded-2xl border-2 border-ink p-5">
@@ -21,7 +24,7 @@ export function PaymentInstructions({
         <span className="font-bold">{dueAt ? `${formatJstDateTime(dueAt)}まで` : "期限まで"}</span>
         に、<span className="font-bold">{formatYen(amountDue)}</span>をお支払いください。期限を過ぎると、ご注文は自動で取り消されます（受付中であれば、もう一度ご注文いただけます）。
       </p>
-      <p className="text-sm text-muted-foreground">この案内は、マイページの注文履歴からいつでも見られます。</p>
+      <p className="text-sm text-muted-foreground">{canSeeInMypage ? "この案内は、マイページの注文履歴からいつでも見られます。" : "お支払いが終わるまで、この案内をお手元に置いてください。"}</p>
       {details?.kind === "konbini" ? (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">ファミリーマート・ローソン・ミニストップ・セイコーマートで払えます（セブン-イレブンでは払えません）。払い方はお店ごとに違います。下の「払込票を開く」に、お店ごとの払い方と番号が載っています。</p>

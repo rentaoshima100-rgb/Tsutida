@@ -47,10 +47,12 @@ export const proxySchema = z.object({
   confirmed: z.boolean().default(false),
   /** 画面を開いたときに決めた番号。同じ画面から2回押しても、注文は1件だけにする */
   requestKey: z.string().uuid().nullable().default(null),
+  /** 画面に出ていた合計。開いているあいだに価格や商品が変わっていたら、作らずに知らせる */
+  shownTotal: z.number().int().nullable().default(null),
 });
 export type ProxyInput = z.input<typeof proxySchema>;
 
-type ProxyFailure = { ok: false; error: string; /** ふりがなが同じお子さま（お子さまの番号 → 名前） */ sameKana?: Record<number, string>; /** このまま作ってよいか、確かめてほしいこと */ confirm?: string[] };
+type ProxyFailure = { ok: false; error: string; /** ふりがなが同じお子さま（お子さまの番号 → 名前） */ sameKana?: Record<number, string>; /** このまま作ってよいか、確かめてほしいこと */ confirm?: string[]; /** 価格や商品が変わっていた。画面を新しい内容にする */ changed?: boolean };
 
 export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise<{ ok: true; orderNo: string } | ProxyFailure> {
   const input = proxySchema.parse(raw);
@@ -103,6 +105,8 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
     const open = event.target_scope === "all" || (event.target_scope === "grades" ? event.target_grades.includes(grade.label) : Boolean(found && targetSet.has(found.id)));
     if (!open) return { ok: false, error: `${who}「${grade.label} ${found?.name ?? className}」は、この行事の対象ではありません` };
     const kid: Resolved = { classId: found?.id ?? null, grade: grade.label, gradeOrder: grade.order, className: found?.name ?? className, index, input: child };
+    const gone = Object.entries(child.quantities).some(([id, n]) => n > 0 && !all.some((p) => p.id === id));
+    if (gone) return { ok: false, changed: true, error: `${who}選んだ商品の中に、いまは売っていないものがあります（入力しているあいだに中止されました）。枚数と金額を確かめてから、もう一度押してください` };
     const picked = all.filter((p) => (child.quantities[p.id] ?? 0) > 0);
     const wrong = picked.find((p) => !productAllows(p, { id: kid.classId ?? "", grade_label: kid.grade }));
     if (wrong) return { ok: false, error: `${who}「${productLabel(wrong.name, wrong.media)}」は、このクラスでは買えません` };
@@ -119,6 +123,9 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
     shippingFee: event.shipping_fee ?? settings.default_shipping_fee,
     systemFeePercent,
   });
+  if (input.shownTotal !== null && input.shownTotal !== pricing.total) {
+    return { ok: false, changed: true, error: `入力しているあいだに、価格か送料が変わりました。画面の合計 ${formatYen(input.shownTotal)} が、いまは ${formatYen(pricing.total)} です。注文者に金額を伝えてから、もう一度押してください` };
+  }
   // 同じ画面から、同じ内容でもう一度押した。新しい注文は作らず、先の注文を見せる
   let requestKey = input.requestKey;
   if (requestKey) {
@@ -161,6 +168,7 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
   if (!input.confirmed) {
     const confirm: string[] = [];
     if (delivery === "mail" && !/[0-9０-９一二三四五六七八九十]/.test(input.shipAddress.replace(/^〒?[\d-]+/, ""))) confirm.push("住所に番地がありません");
+    for (const l of lines) if (l.quantity >= 10) confirm.push(`${l.kid.input.name}さんの「${productLabel(l.product.name, l.product.media)}」が ${l.quantity}枚になっています`);
     for (const [i, id] of childIds.entries()) {
       if (!id) continue;
       const mine = lines.filter((l) => l.kid === kids[i]).map((l) => l.product.id);

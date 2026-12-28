@@ -30,7 +30,7 @@ export async function todoList(now = new Date()): Promise<Todo[]> {
     admin.from("events").select("id, name, sale_starts_at, school:schools!inner(name)").eq("status", "draft").gte("deadline_at", now.toISOString()).lte("sale_starts_at", weekLater).order("sale_starts_at").limit(10),
     admin.from("orders").select("order_no, payment_due_at, buyer_name").eq("payment_status", "pending").eq("channel", "proxy").is("buyer_email", null).neq("payment_method", "cash").lte("payment_due_at", tomorrowEnd).gte("payment_due_at", now.toISOString()).order("payment_due_at").limit(10),
     admin.from("email_messages").select("id", { count: "exact", head: true }).eq("status", "failed").neq("body", "").gte("queued_at", twoWeeksAgo),
-    admin.from("events").select("id, name, deadline_at, school:schools!inner(name)").eq("status", "published").is("production_fixed_at", null).lt("deadline_at", new Date(now.getTime() - 2 * 24 * 3600 * 1000).toISOString()).limit(20),
+    admin.from("events").select("id, name, deadline_at, school:schools!inner(name), orders!inner(id)").eq("status", "published").is("production_fixed_at", null).in("orders.payment_status", ["paid", "partially_refunded"]).limit(1, { referencedTable: "orders" }).lt("deadline_at", new Date(now.getTime() - 2 * 24 * 3600 * 1000).toISOString()).limit(20),
     admin.rpc("admin_duplicate_orders"),
     admin.from("schools").select("id", { count: "exact", head: true }),
     admin.from("school_codes").select("school_id", { count: "exact", head: true }).eq("fiscal_year", fiscalYearOf(now)).eq("status", "active"),
