@@ -16,7 +16,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstCompact, formatJstDate } from "@/lib/domain/time";
-import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveContact, saveMemo } from "./actions";
+import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveContact, saveMemo, undoStep } from "./actions";
 import { StaffCancelForm } from "./staff-cancel-form";
 
 export const metadata: Metadata = { title: "注文の詳細" };
@@ -44,6 +44,14 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
   const canEditContact = order.channel === "proxy" || canEditShip;
   const codesHref = `/admin/codes?school=${order.event.school_id}&year=${order.event.fiscal_year}`;
 
+  // 押し間違いを戻せるもの：現金の入金（制作に入る前まで）、発送済み、納品済み
+  const undoable = order.payment_method === "cash" && order.payment_status === "paid" && active.length === order.items.length && active.every((i) => i.fulfillment_status === "accepted")
+    ? ({ step: "cash", label: "入金の記録を取り消して、「支払い待ち」に戻す" } as const)
+    : active.some((i) => i.fulfillment_status === "shipped")
+      ? ({ step: "shipped", label: "「発送済み」を取り消して、「制作中」に戻す" } as const)
+      : active.some((i) => i.fulfillment_status === "delivered")
+        ? ({ step: "delivered", label: "「納品済み」を取り消して、「制作中」に戻す" } as const)
+        : null;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -125,6 +133,14 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               <SubmitButton>現金の入金を記録する</SubmitButton>
             </ActionForm>
           ) : null}
+          {undoable ? (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer text-muted-foreground underline">押し間違えたとき</summary>
+              <ActionForm action={undoStep.bind(null, order.order_no, undoable.step)} confirm={`${undoable.label}。よろしいですか？`} className="mt-2">
+                <SubmitButton size="sm" variant="outline">{undoable.label}</SubmitButton>
+              </ActionForm>
+            </details>
+          ) : null}
           {order.channel === "proxy" && order.payment_status === "pending" ? (
             <Link href={`/admin/orders/${order.order_no}/slip`} className="mt-3 inline-block text-sm font-bold text-brand underline">
               {order.payment_method === "cash" ? "注文の控えを印刷する" : "払込票・振込先を印刷する"}
@@ -159,7 +175,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
         <StaffCancelForm action={cancelItems.bind(null, order.order_no)} total={order.total} cash={order.payment_method === "cash"} pending={order.payment_status === "pending"} recalc={recalcInput(order)}>
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
-              <tr><th className="w-8"></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="text-right">金額</th><th className="pl-3">お届け</th></tr>
+              <tr><th className="w-8"></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="pl-4 text-right">金額</th><th className="pl-3">お届け</th></tr>
             </thead>
             <tbody>
               {order.items.map((i) => (
@@ -169,15 +185,15 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>
                   <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstDate(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
                   <td className="text-right">{i.quantity}</td>
-                  <td className="text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? i.amount)}</span> : formatYen(i.amount)}</td>
+                  <td className="pl-4 text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? i.amount)}</span> : formatYen(i.amount)}</td>
                   <td className="pl-3"><FulfillmentBadge status={i.canceled_at && !i.fulfillment_status ? "canceled" : i.fulfillment_status} /></td>
                 </tr>
               ))}
-              <tr className="border-t"><td colSpan={5} className="py-2 text-right">送料</td><td className="text-right">{formatYen(order.shipping_fee)}</td><td /></tr>
+              <tr className="border-t"><td colSpan={5} className="py-2 text-right">送料</td><td className="pl-4 text-right">{formatYen(order.shipping_fee)}</td><td /></tr>
               {order.system_fee > 0 ? (
-                <tr className="border-t"><td colSpan={5} className="py-2 text-right">システム利用料（{Number(order.system_fee_percent)}%）</td><td className="text-right">{formatYen(order.system_fee)}</td><td /></tr>
+                <tr className="border-t"><td colSpan={5} className="py-2 text-right">システム利用料（{Number(order.system_fee_percent)}%）</td><td className="pl-4 text-right">{formatYen(order.system_fee)}</td><td /></tr>
               ) : null}
-              <tr className="border-t font-bold"><td colSpan={5} className="py-2 text-right">{order.payment_status === "canceled" ? "取り消す前の合計（お支払いなし）" : "合計"}</td><td className={`text-right ${order.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(order.total)}</td><td /></tr>
+              <tr className="border-t font-bold"><td colSpan={5} className="py-2 text-right">{order.payment_status === "canceled" ? "取り消す前の合計（お支払いなし）" : "合計"}</td><td className={`pl-4 text-right ${order.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(order.total)}</td><td /></tr>
             </tbody>
           </table>
           {(isPaid && cancellable.length > 0) || order.payment_status === "pending" ? (

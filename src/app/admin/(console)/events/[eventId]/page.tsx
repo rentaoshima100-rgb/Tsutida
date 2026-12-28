@@ -77,6 +77,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
     `販売開始：${formatJstDateTime(event.sale_starts_at)}`,
     `締切：${formatJstDateTime(event.deadline_at)}`,
     `対象：${targetText}`,
+    `受け取り：${{ either: "学校・園か郵送を選べる", school: "学校・園で渡すだけ", mail: "郵送だけ" }[event.delivery_method as "either" | "school" | "mail"]}`,
     ...onSale.slice(0, 8).map((p) => `${productLabel(p.name, p.media)}：${formatYen(p.price)}${p.second_price !== null ? `（2枚目から ${formatYen(p.second_price)}）` : ""}`),
     "",
     "販売開始の日時になると、対象の会員にお知らせメールが届きます。",
@@ -120,6 +121,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
             <dt className="text-muted-foreground">締切</dt><dd className="font-bold">{formatJstDateTime(event.deadline_at)}</dd>
             <dt className="text-muted-foreground">対象</dt><dd className="font-bold">{targetText}</dd>
             <dt className="text-muted-foreground">商品</dt><dd className="font-bold">{onSale.length ? onSale.map((p) => `${productLabel(p.name, p.media)} ${formatYen(p.price)}${p.second_price !== null ? `（2枚目から ${formatYen(p.second_price)}）` : ""}`).join("、") : "まだありません"}</dd>
+            <dt className="text-muted-foreground">受け取り</dt><dd className="font-bold">{{ either: "学校・園か郵送を選べる", school: "学校・園で渡すだけ", mail: "郵送だけ" }[event.delivery_method as "either" | "school" | "mail"]}</dd>
           </dl>
           {checks.length > 0 ? (
             <ul className="mt-3 space-y-1.5 border-t pt-3 text-sm">
@@ -204,6 +206,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
                       latePriceAdd={settings.late_price_add}
                     />
                     <SubmitButton size="sm" variant="outline">保存</SubmitButton>
+                    {published ? <label className="flex items-center gap-1.5 text-xs text-muted-foreground sm:col-span-3 xl:col-span-8"><input type="checkbox" name="bigChange" value="1" />価格を大きく変えてよい（4割より多く変えるときだけ）</label> : null}
                     {openGrades.length > 1 || p.target_grades.length > 0 ? (
                       <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:col-span-3 xl:col-span-8">
                         <legend className="sr-only">この商品を売る学年</legend>

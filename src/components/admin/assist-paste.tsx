@@ -80,7 +80,7 @@ export function AssistPaste<T>({ kind, title, placeholder, extra, onRead }: {
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg border bg-white p-3">
               <p className="font-bold">✓ 読み取れたこと　{Object.keys(result.sources).length} か所</p>
-              <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-xs">
+              <ul className="mt-1 space-y-0.5 text-xs">
                 {Object.entries(result.sources).map(([k, v]) => <li key={k}><span className="text-muted-foreground">{k}：</span>{v}</li>)}
               </ul>
             </div>

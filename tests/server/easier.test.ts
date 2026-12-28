@@ -347,6 +347,58 @@ describe("4人の役のテスターが見つけた不具合（2026-12-28）", ()
     expect(many).toMatchObject({ ok: false, confirm: [expect.stringContaining("20枚")] });
   });
 
+  it("押し間違えた入金・発送を戻せる。制作に入ったあとの入金は戻せない", async () => {
+    const e = await w.event();
+    const r = await proxy(e.id, [child("戻す 太郎", "もどす たろう", { [e.dvd]: 1 })], { deliveryMethod: "mail", shipPostalCode: "910-0001", shipAddress: "福井市大手9-9-9" });
+    if (!r.ok) throw new Error(r.error);
+    const state = () => row<{ p: string; paid: boolean; f: string | null; n: number }>("select o.payment_status p, o.paid_at is not null paid, (select fulfillment_status from order_items where order_id=o.id limit 1) f, (select count(*)::int from shipments where order_id=o.id) n from orders o where order_no=$1", [r.orderNo]);
+    expect((await orderActions.undoStep(r.orderNo, "cash")).ok).toBeFalsy();
+    expect((await orderActions.confirmCash(r.orderNo)).ok).toBe(true);
+    expect((await orderActions.undoStep(r.orderNo, "cash")).ok).toBe(true);
+    expect(await state()).toEqual({ p: "pending", paid: false, f: null, n: 0 });
+    expect((await orderActions.confirmCash(r.orderNo)).ok).toBe(true);
+    await sql("update order_items set fulfillment_status='in_production' where order_id=(select id from orders where order_no=$1)", [r.orderNo]);
+    expect((await orderActions.undoStep(r.orderNo, "cash")).message).toContain("戻せません");
+    const { importTracking } = await import("@/lib/server/fulfillment");
+    expect((await importTracking(staffId, e.id, `${r.orderNo},あとで`, "日本郵便")).skipped[0]).toContain("追跡番号の形ではありません");
+    expect((await importTracking(staffId, e.id, `${r.orderNo},日本郵便,1234-5678-9012`, "")).skipped[0]).toContain("追跡番号の形ではありません");
+    expect((await importTracking(staffId, e.id, `${r.orderNo},1234-5678-${w.tag.slice(0, 4)}`, "日本郵便")).shipped).toBe(1);
+    expect(await state()).toMatchObject({ f: "shipped", n: 1 });
+    expect((await orderActions.undoStep(r.orderNo, "shipped")).ok).toBe(true);
+    expect(await state()).toEqual({ p: "paid", paid: true, f: "in_production", n: 0 });
+    await expect(sql("update orders set payment_status='pending' where order_no=$1", [r.orderNo]), "ふだんの更新では戻せない").rejects.toThrow(/not allowed/);
+  });
+
+  it("追跡番号：お届け先の違う注文に、同じ番号を入れない。同じ住所（きょうだい）なら1つの番号でよい", async () => {
+    const e = await w.event();
+    const no = `4012-3456-${w.tag.slice(0, 4)}`;
+    const made: string[] = [];
+    for (const [name, kana, addr] of [["同番 一郎", "どうばん いちろう", "福井市大手1-1-1"], ["同番 二郎", "どうばん じろう", "福井市大手1-1-1"], ["別宅 三郎", "べったく さぶろう", "福井市大手2-2-2"]]) {
+      const r = await proxy(e.id, [child(name, kana, { [e.dvd]: 1 })], { deliveryMethod: "mail", shipPostalCode: "910-0001", shipAddress: addr });
+      if (!r.ok) throw new Error(r.error);
+      await orderActions.confirmCash(r.orderNo);
+      await sql("update order_items set fulfillment_status='in_production' where order_id=(select id from orders where order_no=$1)", [r.orderNo]);
+      made.push(r.orderNo);
+    }
+    const { importTracking } = await import("@/lib/server/fulfillment");
+    const r = await importTracking(staffId, e.id, made.map((x) => `${x},${no}`).join("\n"), "日本郵便");
+    expect(r.shipped).toBe(2);
+    expect(r.skipped[0]).toMatch(new RegExp(`${made[2]}.*お届け先の違う`));
+  });
+
+  it("公開中の行事で、買える商品のない学年を作らない。値段の打ち間違いを止める", async () => {
+    const e = await w.event();
+    await sql("update events set target_scope='grades', target_grades='{年少,年長}' where id=$1", [e.id]);
+    await sql("update products set target_grades='{年少}' where id=$1", [e.dvd]);
+    await sql("update products set target_grades='{年長}' where id=$1", [e.bd]);
+    expect((await ev.deleteProduct(e.id, e.bd)).message).toMatch(/年長の保護者が買える商品がなくなります/);
+    const f = (o: Record<string, string>) => form({ media: "dvd", name: "テスト DVD", price: "3000", secondPrice: "2500", lateSale: "yes", latePrice: "4000", sortOrder: "1", productGrade: "年少", ...o });
+    expect((await ev.saveProduct(e.id, e.dvd, {}, f({ productGrade: "年長" }))).message).toMatch(/年少の保護者が買える商品がなくなります/);
+    expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1500", secondPrice: "" }))).message).toMatch(/価格が大きく変わっています/);
+    expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1500", secondPrice: "", bigChange: "1" }))).ok).toBe(true);
+    expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1600", secondPrice: "" }))).ok).toBe(true);
+  });
+
   it("連絡先：古いタブの内容で、直した住所を元に戻さない", async () => {
     const e = await w.event();
     const r = await proxy(e.id, [child("二画 太郎", "にが たろう", { [e.dvd]: 1 })], { deliveryMethod: "mail", shipPostalCode: "910-0001", shipAddress: "福井市大手1-1-1" });

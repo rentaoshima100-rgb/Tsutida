@@ -171,7 +171,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
           </label>
         </fieldset>
 
-        <fieldset className="grid gap-3 sm:grid-cols-2">
+        <fieldset className="grid gap-3 lg:grid-cols-2">
           <legend className="mb-2 text-base font-bold">2. 販売の期間（日本時間）</legend>
           <div className="space-y-1"><span className={label}>販売開始 {weekday(saleDate)}</span>
             <div className="flex gap-2"><input aria-label="販売開始の日" type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} className={`${inputClass} min-w-0 flex-1`} /><input aria-label="販売開始の時刻" type="time" value={saleTime} onChange={(e) => setSaleTime(e.target.value)} className={`${inputClass} w-28`} /></div>

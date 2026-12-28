@@ -291,12 +291,27 @@ export async function importTracking(staffId: string, eventId: string, csv: stri
     }
     seen.add(orderNo);
     const trackingNo = /^(なし|無し|無)$/.test(trackingCell) ? null : trackingCell;
+    // 「あとで」「日本郵便」などを番号として入れない。同じ番号を、別の注文に2回入れない
+    if (trackingNo !== null && !/^(?=(?:.*\d){6})[0-9A-Za-z-]{8,30}$/.test(trackingNo)) {
+      result.skipped.push(`${orderNo}（「${trackingNo.slice(0, 20)}」は追跡番号の形ではありません。番号のない郵便なら「なし」と入れてください）`);
+      continue;
+    }
     try {
-      const { data: order, error } = await admin.from("orders").select("id, event_id, delivery_method, items:order_items(fulfillment_status), shipments(id, kind, tracking_no)").eq("order_no", orderNo).maybeSingle();
+      const { data: order, error } = await admin.from("orders").select("id, event_id, delivery_method, ship_postal_code, ship_address, items:order_items(fulfillment_status), shipments(id, kind, tracking_no)").eq("order_no", orderNo).maybeSingle();
       if (error) throw error;
       if (!order || order.event_id !== eventId || order.delivery_method !== "mail") {
         result.skipped.push(`${orderNo}（この行事の郵送の注文ではありません）`);
         continue;
+      }
+      // 同じ追跡番号が、住所の違う別の注文にもあれば、打ち間違い（きょうだいの注文を1つの荷物で送ったときは、住所が同じ）
+      if (trackingNo !== null) {
+        const place = `${order.ship_postal_code}${order.ship_address}`.replace(/\s/g, "");
+        const { data: same } = await admin.from("shipments").select("order:orders!inner(order_no, ship_postal_code, ship_address)").eq("tracking_no", trackingNo).limit(20);
+        const twin = (same ?? []).map((x) => x.order).find((o) => o.order_no !== orderNo && `${o.ship_postal_code}${o.ship_address}`.replace(/\s/g, "") !== place);
+        if (twin) {
+          result.skipped.push(`${orderNo}（追跡番号 ${trackingNo} は、お届け先の違う ${twin.order_no} にも入っています。番号を確かめてください）`);
+          continue;
+        }
       }
       const { data: moved, error: moveError } = await admin
         .from("order_items")

@@ -51,6 +51,17 @@ export async function confirmCash(orderNo: string): Promise<FormState> {
   return done(orderNo, "入金を記録しました");
 }
 
+/** 押し間違えた「入金」「発送済み」「納品済み」を戻す。もう送ったメールは取り消せないので、画面で知らせる */
+export async function undoStep(orderNo: string, step: "cash" | "shipped" | "delivered"): Promise<FormState> {
+  const staff = await requireStaff();
+  const order = await loadOrderByNo(orderNo);
+  if (!order) return { message: "注文が見つかりません" };
+  const { data, error } = await createAdminClient().rpc("undo_order_step", { p_order_id: order.id, p_step: step });
+  if (error || data !== "ok") return { message: step === "cash" ? "入金の記録を戻せませんでした（制作に入ったあと・返金があるときは戻せません）" : "戻せませんでした。画面を読み込み直して、いまの状態を確かめてください" };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.undo", targetType: "order", targetId: orderNo, detail: { step } });
+  return done(orderNo, `${{ cash: "入金の記録を取り消して、「支払い待ち」に戻しました", shipped: "「発送済み」を取り消して、「制作中」に戻しました", delivered: "「納品済み」を取り消して、「制作中」に戻しました" }[step]}${order.buyer_email || order.member_id ? "。お客様にはもうメールが届いているかもしれないので、必要ならお知らせください" : ""}`);
+}
+
 export async function saveMemo(orderNo: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
   const memo = str(fd, "memo").slice(0, 2000);

@@ -26,15 +26,15 @@ const RULES: [InquiryCategory, RegExp][] = [
   // 保護者がまず使わない言葉だけで見分ける（取りこぼしてもよいが、保護者の問い合わせを営業と間違えない）
   ["sales", /SEO対策|集客(支援|アップ|代行)|弊社(の)?(サービス|製品|ソリューション)|業務提携|広告(掲載|運用)|(ホームページ|サイト)制作の(ご案内|ご提案)|営業代行/i],
   ["leave", /退会|(?:個人情報|アカウント|会員登録|登録)(?:を|の|は)?(?:すべて|全部)?(?:消|削除|抹消|取り消)/],
-  ["login", /ログイン|パスワード|確認番号|(メール|コード)が(届か|来な|来ませ|こな)|入れな|会員登録(が|でき)/],
-  ["wrong", /(違う|別の|間違った|間違って)(商品|もの|物|ディスク|子|お子|クラス|学校)|(違うの|別の.{0,6})が(届|入)/],
-  ["defect", /再生(でき|され|しな|が|出来)|映ら|映りませ|音(が|声が)(出|しな|き|聞|途切)|(途中|画面)で?.{0,6}(止ま|固ま|乱れ)|傷|割れ|ひび|破損|折れて|不良|読み込(め|ま|みま)|見(ら)?れな|見(ら)?れませ|観(ら)?れな/],
+  ["login", /ログイン|パスワード|確認番号|(メール|コード)(が|は)?(まだ)?(届(か|き|いてい?(な|ませ))|来な|来ませ|来てい?(な|ませ)|こな|見当たら)|入れな|会員登録(が|でき)/],
+  ["wrong", /しか(入って|届い|来て|はいって)|足りな|(違う|別の|間違った|間違って)(商品|もの|物|ディスク|子|お子|クラス|学校)|(違うの|別の.{0,6})が(届|入)/],
+  ["defect", /再生(でき|され|しな|が|出来)|映ら|映りませ|音(が|声が)(出|しな|き|聞|途切)|(途中|画面)で?.{0,6}(止ま|固ま|乱れ)|傷|割れ|ひび|破損|折れて|不良|読み込(め|ま|みま)|見(ら)?れな|見(ら)?れませ|見(ら)?れん|見え(ない|ません|ん)|音.{0,6}出な|観(ら)?れな/],
   ["receipt", /領収書|領収証|宛名/],
   ["code", /登録コード|(コード|QR).{0,8}(分か|わか|なく|失|無|忘|使え|違)/],
   ["cancel", /キャンセル|取り?消し|とりけし|やめたい|返金|返品|(?:要|い)らなく(?:な|て)|必要(?:が)?なくな|不要に/],
-  ["change", /(住所|宛先|届け先|枚数|クラス|名前|お届け).{0,12}(変|間違|ちが|違|直)|引っ?越|間違えて(注文|購入|買)|変更し/],
+  ["change", /(住所|宛先|届け先|枚数|クラス|名前|お届け).{0,12}(変|間違|ちが|違|直)|引っ?越|間違えて(注文|購入|買)|変更(し|でき|を?お願)|(変え|かえ|増やし|減らし)(て|たい|られ)|もう\d?枚.{0,6}(追加|増)/],
   ["delivery", /いつ(頃|ごろ|になっ|届|発送|もら|受け)|届(い|か|き)(て(い)?(な|ませ)|な|ませ)|まだ(届|来|もら)|受け取って(い)?な|もらって(い)?(な|ませ)|発送(は|され|予定)|到着/],
-  ["late", /締(め)?切(り)?.{0,10}(過ぎ|すぎ|後|あと|終わ)|(今から|いまから|まだ).{0,8}(買え|注文|購入|間に合)|追加で.{0,6}(買|注文|購入)|買い(忘れ|そびれ)|注文し忘れ/],
+  ["late", /もう一度注文したい|締(め)?切(り)?.{0,10}(過ぎ|すぎ|後|あと|終わ)|(今から|いまから|まだ).{0,8}(買え|注文|購入|間に合)|追加で.{0,6}(買|注文|購入)|買い(忘れ|そびれ)|注文し忘れ/],
   ["payment", /払込|払い込|振込|振り込|支払|コンビニ|入金|クレジット|カード(が|で)|PayPay|決済/i],
   ["contents", /収録|演目|映って(い)?(る|ま|な)|写って(い)?(る|ま|な)|何分|どんな内容/],
 ];
@@ -45,6 +45,8 @@ function plainText(text: string): string {
     .normalize("NFKC")
     .replace(/(?:キャンセル|取り?消し|返金|返品)[^。\n]{0,8}?(?:わけ|つもり|希望|の)?(?:では|じゃ)(?:あり|な)[^、。\n]{0,6}/g, " ")
     .replace(/(?:間違えて|誤って)?キャンセル(?:ボタン)?を?(?:押|タップ|クリック)[^。、\n]{0,8}/g, "支払いの画面")
+    // 「一度キャンセルしたけど、もう一回注文したい」は、これからの取り消しの希望ではない
+    .replace(/[^。\n]*(?:キャンセル|取り?消)(?:した|しました|してしまっ|済)[^。\n]*(?:。[^。\n]*)?(?:もう\s*(?:一|1)\s*(?:回|度)|再度|やっぱり(?:欲し|ほし|買)|元に戻|注文し直|再注文)[^。\n]*/g, " もう一度注文したい ")
     .replace(/領収書は(?:もう|すでに)?[^。\n]{0,8}(?:出しました|もらいました|届きました|不要|いりません)/g, " ");
 }
 
@@ -139,6 +141,10 @@ export function pickOrder(text: string, orders: OrderFact[], category: InquiryCa
     const rest = list.filter(keep);
     if (rest.length > 0) list = rest;
   };
+  // 「運動会じゃないほうの」「もう1つがまだ」：どれのことか、文だけでは決めない
+  const named = orders.filter((o) => { const n = o.eventName.normalize("NFKC").replace(/\s|\d{4}年度/g, ""); const i = t.indexOf(n); return i >= 0 && /^(?:の(?:DVD|BD|ブルーレイ)?)?(?:じゃな|ではな|でな|以外)/i.test(t.slice(i + n.length)); });
+  if (named.length > 0) list = list.filter((o) => !named.includes(o));
+  if (list.length > 1 && /もう(?:1|一|ひと)(?:つ|枚)|もう片方|残りの/.test(t)) return null;
   narrow((o) => t.includes(o.eventName.normalize("NFKC").replace(/\s|\d{4}年度/g, "")));
   const says = { bluray: /blu-?ray|ブルーレイ|(^|[^A-Z])BD(?![A-Z])/i.test(t), dvd: /DVD/i.test(t) };
   if (says.bluray !== says.dvd) narrow((o) => live(o).some((i) => i.media === (says.bluray ? "bluray" : "dvd")));
@@ -201,10 +207,11 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
     if (category === "cancel" && (stage === "in_production" || stage === "delivered" || stage === "shipped")) add("warn", "制作に入ったあとです。取り消し・返金をするかは、ツチダ映像で決めてください");
     if (category === "cancel" && stage === "accepted" && order.isMember && !order.isLate && new Date(order.deadlineAt) > f.now) add("fact", "締切前なので、お客様がマイページで取り消せます");
     if (category === "change" && order.deliveryMethod === "mail" && stage !== "shipped" && stage !== "canceled") add("action", "お届け先は、注文の画面の「連絡先とお届け先を直す」で直せます", `/admin/orders/${order.orderNo}`);
+    if (category === "change" && /枚/.test(t) && stage !== "shipped" && stage !== "canceled") add("action", "枚数だけを変える操作はありません。注文を取り消して、正しい枚数で作り直してください（会員の方なら、ご自身で取り消して、もう一度注文していただけます）", `/admin/orders/${order.orderNo}`);
     if (category === "defect" || category === "wrong") add("action", "交換するときは、注文の画面の「交換対応の記録」に残します", `/admin/orders/${order.orderNo}`);
     if (category === "cancel" && (stage === "accepted" || stage === "in_production")) add("action", "取り消すときは、注文の画面で商品を選びます（返金額は自動で出ます）", `/admin/orders/${order.orderNo}`);
-  } else if (f.orders.length > 1 && NEEDS_ORDER.includes(category)) {
-    add("warn", `ご注文が ${f.orders.length} 件あります。どの注文のことか、文からは決められませんでした`);
+  } else if (f.orders.length > 1 && !["sales", "login", "code", "leave"].includes(category)) {
+    add(NEEDS_ORDER.includes(category) ? "warn" : "fact", `ご注文が ${f.orders.length} 件あります。どの注文のことか、文からは決められませんでした`);
     for (const o of f.orders.slice(0, 5)) add("fact", `${o.orderNo}　${o.schoolName}「${o.eventName}」　${itemsText(o) || "（取り消し済み）"}　${{ unpaid: "支払い待ち", accepted: "支払い済み", in_production: "制作中", delivered: "納品済み", shipped: "発送済み", canceled: "取り消し済み" }[stageOf(o)]}`, `/admin/orders/${o.orderNo}`);
   } else if (f.orders.length === 0 && f.member.found) {
     add("fact", `会員として登録があります（お子さま ${f.member.children}人）。注文はまだありません`);
@@ -271,6 +278,9 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
       if (order && stage === "canceled") return `${plain(order)}は取り消されているため、領収書はお出しできません。別のご注文のことでしたら、ご注文番号をお知らせください。`;
       return order ? `${plain(order)}の領収書ですね。ご希望の宛名をお知らせください。PDFでお送りします。` : `領収書のご希望ですね。${askOrder}ご希望の宛名もあわせてお知らせください。`;
     case "login":
+      if (/(?:注文|完了|支払|払込|振込)[^。\n]{0,8}メール/.test(f.text ?? "") && !/確認番号|パスワード|ログイン/.test(f.text ?? "")) {
+        return `ご注文のメールが届いていないとのこと、ご心配をおかけしております。\n${f.orders.length > 0 ? `こちらでは、次のご注文を受け付けております。\n\n${f.orders.slice(0, 5).map((o) => `・${plain(o)}`).join("\n")}\n\nご注文の内容は、マイページの「注文履歴」でもご覧いただけます。\n${mypage}\n` : "このメールアドレスでのご注文は、見つかりませんでした。別のアドレスでご注文されていないか、お確かめください。\n"}\nメールは、迷惑メールのフォルダに入っていることがあります。`;
+      }
       return `ご不便をおかけしております。次の順にお試しください。\n\n1. 迷惑メールのフォルダに、確認番号のメールが入っていないか確かめる\n2. パスワードをお忘れのときは、ログインの画面の「パスワードを忘れた方」から、決め直す\n3. ご家族が別のメールアドレスで登録していないか確かめる\n\nそれでも入れないときは、登録したメールアドレスと、出ている言葉をお知らせください。${f.member.found ? "" : "\n\n※ いまお使いのメールアドレスでは、会員の登録が見つかりませんでした。別のアドレスで登録されているか、登録が途中で止まっているかもしれません。"}`;
     case "code":
       return "登録コードは、学校・園から配られたチラシやカードに書いてある、8文字の英数字です。同じ学校・園の皆さんで共通です。\n配られたものが見つからないときは、学校・園の名前と、お子さまの学年・クラス・お名前をお知らせください。確かめてご連絡します。\n\n入力しても進まないときは、出ている言葉をお知らせください。";

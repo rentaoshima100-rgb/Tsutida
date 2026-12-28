@@ -285,6 +285,25 @@ function priceProblem(p: { price: number; second: number | null; late: number })
   return null;
 }
 
+/** 公開中の行事で、買える商品のない学年ができないかを見る（保護者には「受付中」なのに商品が0個、と見えてしまう） */
+async function gradesLeftOut(eventId: string, change: (list: { id: string; target_grades: string[] }[]) => { id: string; target_grades: string[] }[]): Promise<string[]> {
+  const admin = createAdminClient();
+  const [{ data: ev }, { data: products }] = await Promise.all([
+    admin.from("events").select("status, target_scope, target_grades, school_id, fiscal_year, school:schools!inner(kind)").eq("id", eventId).single(),
+    admin.from("products").select("id, target_grades").eq("event_id", eventId).eq("status", "on_sale"),
+  ]);
+  if (!ev || ev.status !== "published") return [];
+  const { data: used } = await admin.from("classes").select("grade_label, grade_order").eq("school_id", ev.school_id).eq("fiscal_year", ev.fiscal_year);
+  const all = gradesFor(ev.school.kind as SchoolKind, used ?? []).map((g) => g.label);
+  const left = (list: { target_grades: string[] }[]) => gradesWithoutProduct(ev.target_scope as TargetScope, ev.target_grades, all, list.map((p) => ({ targetGrades: p.target_grades })));
+  const before = left(products ?? []);
+  const next = change(products ?? []);
+  if (next.length === 0) return ["この行事"];
+  // もとから無かった学年のことでは止めない
+  return left(next).filter((g) => !before.includes(g));
+}
+const LEFT_OUT = (left: string[]) => `${left.join("・")}の保護者が買える商品がなくなります。先に、その学年に売る商品を足してください（販売をやめるときは、「対象」からその学年を外すか、行事を中止してください）`;
+
 export async function saveProduct(eventId: string, productId: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
   const parsed = productSchema.safeParse({
@@ -333,6 +352,12 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
     const open = event.target_scope === "all" ? null : event.target_scope === "grades" ? event.target_grades : event.event_targets.map((t) => t.class.grade_label);
     if (open && targetGrades.some((g) => !open.includes(g))) return { message: "商品の対象の学年は、行事の対象の中から選んでください（別の画面で、行事の対象が変わっているかもしれません）" };
   }
+  const left = await gradesLeftOut(eventId, (list) => [...list.filter((p) => p.id !== productId), { id: productId ?? "", target_grades: row.target_grades }]);
+  if (left.length) return { message: LEFT_OUT(left) };
+  // 3,000円を300円に、のような打ち間違い。公開中は、すぐにその値段で売れてしまう
+  if (before && event.status === "published" && str(fd, "bigChange") !== "1" && (price < before.price * 0.6 || price > before.price * 1.7)) {
+    return { message: `価格が大きく変わっています（${formatYen(before.price)} → ${formatYen(price)}）。合っていれば、「大きく変えてよい」にチェックを入れて、もう一度保存してください` };
+  }
   let id = productId;
   if (productId) {
     const { data: saved, error } = await admin.from("products").update(row).eq("id", productId).eq("event_id", eventId).eq("status", "on_sale").select("id");
@@ -363,6 +388,8 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
 /** 作り間違えた商品を消す。1件でも注文があれば消せない（そのときは「中止」を使う） */
 export async function deleteProduct(eventId: string, productId: string): Promise<FormState> {
   const staff = await requireStaff();
+  const left = await gradesLeftOut(eventId, (list) => list.filter((p) => p.id !== productId));
+  if (left.length) return { message: LEFT_OUT(left) };
   const { data, error } = await createAdminClient().from("products").delete().eq("id", productId).eq("event_id", eventId).select("name");
   if (error) return { message: "この商品には注文があるため、消せません。販売をやめるときは「この商品を中止する」を使ってください" };
   if (!data?.length) return { message: "商品が見つかりません。画面を読み込み直してください" };

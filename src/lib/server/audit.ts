@@ -37,6 +37,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "order.exchange": "交換対応の記録",
   "order.proxy_create": "代理注文の作成",
   "order.contact": "連絡先・お届け先の変更",
+  "order.undo": "押し間違いを戻した（入金・発送・納品）",
   "inquiry.reply": "問い合わせへの返信",
   "inquiry.close": "問い合わせを対応済みに",
   "inquiry.create": "問い合わせの取り込み",

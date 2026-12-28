@@ -106,11 +106,12 @@ export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippi
         }),
       );
     }
-    const pick = (now: string, next: string | undefined, prev: string | undefined) => next ?? (prev !== undefined && now === prev ? "" : now);
+    // 2通目からは、手で足した電話・メール・社内メモも、前の家のものなので消す
+    const pick = (now: string, next: string | undefined) => next ?? (last ? "" : now);
     setBuyer((b) => ({
       ...b,
-      name: pick(b.name, d.buyerName, last?.buyerName), kana: pick(b.kana, d.buyerKana, last?.buyerKana), phone: pick(b.phone, d.buyerPhone, last?.buyerPhone),
-      email: pick(b.email, d.buyerEmail, last?.buyerEmail), postal: pick(b.postal, d.postalCode, last?.postalCode), address: pick(b.address, d.address, last?.address),
+      name: pick(b.name, d.buyerName), kana: pick(b.kana, d.buyerKana), phone: pick(b.phone, d.buyerPhone),
+      email: pick(b.email, d.buyerEmail), postal: pick(b.postal, d.postalCode), address: pick(b.address, d.address), memo: last ? "" : b.memo,
     }));
     if (d.buyerPhone) setPhoneLater(false);
     if (!fixedDelivery && (d.deliveryMethod || last)) setDelivery(d.deliveryMethod ?? "school");

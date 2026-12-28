@@ -591,3 +591,105 @@ update public.email_templates set
     E'ご注文の確認と、締切までのキャンセルは、マイページからできます。\n{{order_url}}', '{{order_check}}'),
     E'ご注文の内容は、マイページでもご確認いただけます。\n{{order_url}}', '{{order_check}}')
 where key in ('order_completed', 'payment_instructions');
+
+-- ---------------------------------------------------------------------
+-- 押し間違いを戻す：現金の入金・発送済み・納品済み。
+-- ふだんの更新では戻せないまま（下の関数の中だけ、その注文に限って通す）
+-- ---------------------------------------------------------------------
+create or replace function public.check_payment_transition()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  ok boolean;
+begin
+  if new.payment_status = old.payment_status then
+    return new;
+  end if;
+  if current_setting('app.undo_order', true) = old.id::text and old.payment_status = 'paid' and new.payment_status = 'pending' then
+    return new;
+  end if;
+  ok := case old.payment_status
+    when 'draft' then new.payment_status in ('paid', 'pending')
+    when 'pending' then new.payment_status in ('paid', 'canceled')
+    when 'paid' then new.payment_status in ('partially_refunded', 'refunded')
+    when 'partially_refunded' then new.payment_status in ('refunded')
+    else false
+  end;
+  if not ok then
+    raise exception 'payment_status % -> % is not allowed', old.payment_status, new.payment_status
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.check_fulfillment_transition()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  ok boolean;
+begin
+  if new.fulfillment_status is not distinct from old.fulfillment_status then
+    return new;
+  end if;
+  if current_setting('app.undo_order', true) = old.order_id::text
+     and ((old.fulfillment_status in ('accepted', 'provided') and new.fulfillment_status is null)
+       or (old.fulfillment_status in ('shipped', 'delivered') and new.fulfillment_status = 'in_production')) then
+    return new;
+  end if;
+  ok := case
+    when old.fulfillment_status is null then new.fulfillment_status in ('accepted', 'provided')
+    when old.fulfillment_status = 'accepted' then new.fulfillment_status in ('in_production', 'canceled')
+    when old.fulfillment_status = 'in_production' then new.fulfillment_status in ('delivered', 'shipped', 'canceled')
+    else false
+  end;
+  if not ok then
+    raise exception 'fulfillment_status % -> % is not allowed', old.fulfillment_status, new.fulfillment_status
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+-- 戻り値：ok／not_now（いまは戻せない：制作に入った・返金がある・状態が違う）
+create or replace function public.undo_order_step(p_order_id uuid, p_step text)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order public.orders%rowtype;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then return 'not_now'; end if;
+  perform set_config('app.undo_order', p_order_id::text, true);
+  if p_step = 'cash' then
+    if v_order.payment_method <> 'cash' or v_order.payment_status <> 'paid'
+       or exists (select 1 from public.refunds r where r.order_id = p_order_id)
+       or exists (select 1 from public.order_items oi where oi.order_id = p_order_id and (oi.canceled_at is not null or oi.fulfillment_status not in ('accepted', 'provided'))) then
+      perform set_config('app.undo_order', '', true);
+      return 'not_now';
+    end if;
+    update public.order_items set fulfillment_status = null where order_id = p_order_id;
+    update public.orders set payment_status = 'pending', paid_at = null, paid_amount = null where id = p_order_id;
+  elsif p_step in ('shipped', 'delivered') then
+    if not exists (select 1 from public.order_items oi where oi.order_id = p_order_id and oi.canceled_at is null and oi.fulfillment_status = p_step) then
+      perform set_config('app.undo_order', '', true);
+      return 'not_now';
+    end if;
+    update public.order_items set fulfillment_status = 'in_production' where order_id = p_order_id and canceled_at is null and fulfillment_status = p_step;
+    delete from public.shipments where order_id = p_order_id and kind = 'original';
+  else
+    perform set_config('app.undo_order', '', true);
+    return 'not_now';
+  end if;
+  perform set_config('app.undo_order', '', true);
+  return 'ok';
+end;
+$$;
+revoke execute on function public.undo_order_step(uuid, text) from public, anon, authenticated;
+grant execute on function public.undo_order_step(uuid, text) to service_role;
