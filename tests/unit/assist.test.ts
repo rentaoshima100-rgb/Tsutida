@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { looksLike, parseCommand } from "@/lib/domain/assist/command";
 import { classifyInquiry, inquiryBody, inquiryFindings, orderNosIn, pickOrder, replySubject, wrapReply, type InquiryFacts, type OrderFact } from "@/lib/domain/assist/inquiry";
 import { maskPersonal, unmask } from "@/lib/domain/assist/mask";
-import { findClass, findDates, findSchool, findTargetGrades } from "@/lib/domain/assist/read-common";
+import { findClass, findDates, findSchool, findTargetGrades, withoutQuote } from "@/lib/domain/assist/read-common";
 import { readEventNote } from "@/lib/domain/assist/read-event";
 import { readOrderMemo, type OrderContext } from "@/lib/domain/assist/read-order";
 
@@ -205,4 +205,19 @@ describe("違う行事のメモを貼ったとき", () => {
     expect(readOrderMemo(memo, at("学習発表会")).draft.children[0].quantities).toEqual({ d: 1 });
     expect(readOrderMemo(memo.replace("学習発表会", "発表会"), at("学習発表会")).draft.children).toHaveLength(1);
   });
+});
+
+describe("メール連携：引用だけを外し、書いた返事は残す", () => {
+  it.each<[string, string, string[], string[]]>([
+    ["引用の間に書いた返事", "鈴木です。\n> 1. 再生した機器\nパナソニックのプレーヤーです\n> 2. ほかの機器\n試していません", ["鈴木です。", "パナソニック", "試していません"], ["再生した機器"]],
+    ["引用の下に書いた返事", "お世話になります。\n> 前のメール\n再生できません。交換してください", ["交換してください"], ["前のメール"]],
+    ["日付で始まるふつうの文", "2026年11月8日の運動会のDVDで、息子さんが映っているか確認したい点：\nよろしくお願いします", ["運動会", "よろしく"], []],
+    ["Outlook の引用", "いつごろ届きますか？\n\n________________________________\n差出人: ツチダ映像 <info@example.com>\n送信日時: 2026年12月20日 10:00\n件名: ご注文\n\nキャンセルは締切まで承ります。", ["いつごろ"], ["キャンセル"]],
+    ["Gmail の引用", "了解しました。\n\n2026年12月24日(木) 11:20 ツチダ映像 <info@example.com>:\n> 古い文\n> もう1行", ["了解しました"], ["古い文", "もう1行"]],
+  ])("%s", (_n, text, has, hasNot) => {
+    const { fresh } = withoutQuote(text);
+    for (const w of has) expect(fresh).toContain(w);
+    for (const w of hasNot) expect(fresh).not.toContain(w);
+  });
+  it("引用しかないときは、そのまま残す", () => expect(withoutQuote("> 引用だけ\n> のメール").fresh).toContain("引用だけ"));
 });

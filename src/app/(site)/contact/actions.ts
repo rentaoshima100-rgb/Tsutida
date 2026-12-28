@@ -43,6 +43,9 @@ export async function sendContact(_prev: FormState, fd: FormData): Promise<FormS
       .maybeSingle();
     if (data) orderLabel = `${data.order_no}（${data.event.name}）`;
   }
+  // 同じ人から続けて何通も届いたら、いったん止める（いたずらで、ほかの方の問い合わせが埋もれないように）
+  const { count } = await createAdminClient().from("inquiries").select("id", { count: "exact", head: true }).eq("source", "form").eq("from_email", parsed.data.email.toLowerCase()).gte("received_at", new Date(Date.now() - 600_000).toISOString());
+  if ((count ?? 0) >= 5) return { message: "続けて何通もお送りいただいているため、受け付けを少し止めています。10分ほどたってから、もう一度お送りください。お急ぎのときは、お電話でご連絡ください", values };
   // 続けて押された分だけを1通にまとめる（日がたってからの同じ文は、あらためて届ける）
   const digest = createHash("sha256").update(`${parsed.data.email}\n${parsed.data.message}\n${Math.floor(Date.now() / 600_000)}`).digest("hex").slice(0, 16);
   // 管理画面の「問い合わせ」に残す。ここで失敗しても、メールは必ず届ける

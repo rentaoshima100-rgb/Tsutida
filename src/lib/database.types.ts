@@ -794,6 +794,9 @@ isOneToOne: false
                            },
 "sync_event_targets":
 { Args: { "p_event_id": string }; Returns: undefined
+                           },
+"undo_order_step":
+{ Args: { "p_order_id": string,"p_step": string }; Returns: string
                            }
           }
           Enums: {

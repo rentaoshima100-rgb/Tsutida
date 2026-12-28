@@ -9,6 +9,20 @@ export function flat(text: string): string {
   return text.normalize("NFKC").replace(/[‐‑‒–—―−]/g, "-").replace(/\r\n?/g, "\n").replace(/\u0000/g, "").replace(/[ \t　]+/g, " ").replace(/(?: ?\n){3,}/g, "\n\n");
 }
 
+/** 返信メールの下に付いた、前のやりとり（引用）を外す。間に書き足した返事は残す。引用しかないときは、そのまま返す */
+export function withoutQuote(text: string): { fresh: string; quoted: boolean } {
+  const t = text.replace(/\r\n?/g, "\n");
+  const cut = /(?:^|\n)\s*(?:-{3,}\s*(?:Original Message|元のメッセージ|元の)|_{8,}\s*\n\s*(?:差出人|From)\s*[:：]|(?:差出人|From)\s*[:：][^\n]*\n\s*(?:送信日時|日時|Sent|Date)\s*[:：]|On [^\n]{5,120} wrote:|20\d{2}年[^\n]{3,80}<[^>\n]+@[^>\n]+>[^\n]{0,20}[:：]?\s*(?:\n|$)|[^\n]{0,60}<[^>\n]+@[^>\n]+>[^\n]{0,20}[:：]\s*\n\s*>)/i.exec(t);
+  const marked = cut ? t.slice(0, cut.index) : t;
+  // 引用の印（>）の付いた行だけを外す。引用の間・下に書いた返事は残す
+  const keep = (part: string) => part.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
+  // 「◯年◯月◯日 …さん：」の下が「>」の引用なら、その下に書いた返事も残す
+  const below = cut && /^\s*>/m.test(t.slice(cut.index)) ? keep(t.slice(cut.index + cut[0].replace(/>\s*$/, "").length)) : "";
+  const fresh = `${keep(marked)}\n${below}`.replace(/\n{3,}/g, "\n\n").trim();
+  if (fresh.replace(/\s/g, "").length < 2) return { fresh: t.trim(), quoted: false };
+  return { fresh, quoted: fresh.length < t.trim().length - 5 };
+}
+
 export type SchoolRef = { id: string; name: string; kind: SchoolKind };
 
 /** 名前の前にある字が、別の名前の一部ではないか。partial：市の名前などを省いた形で当てたとき */

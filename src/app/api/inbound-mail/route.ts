@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { withoutQuote } from "@/lib/domain/assist/read-common";
 import { receiveInquiry } from "@/lib/server/assist/inquiries";
 
 // メール連携：ツチダ映像の Gmail などに直接届いた問い合わせを受け取る（docs/mail-connect.md）。
@@ -7,21 +8,21 @@ import { receiveInquiry } from "@/lib/server/assist/inquiries";
 
 export const maxDuration = 60;
 
+/** 保存できない字（NUL・半分だけの絵文字）を外す。エラーにすると、同じメールが何度も届き直してしまう */
+const clean = (max: number) => z.string().max(max).transform((v) => v.replace(/\u0000/g, "").toWellFormed());
 const schema = z.object({
-  messageId: z.string().min(1).max(300),
-  from: z.string().max(400),
-  subject: z.string().max(500).default(""),
-  text: z.string().min(1).max(100_000),
+  messageId: clean(300).refine((v) => v.length > 0),
+  from: clean(400),
+  subject: clean(500).default(""),
+  text: clean(100_000).refine((v) => v.length > 0),
   receivedAt: z.iso.datetime({ offset: true }).optional(),
   autoSubmitted: z.boolean().default(false),
 });
 
-/** 引用（前のメールの写し）と署名の区切りから下を外す。1文字も残らなければ、元のまま返す */
-function withoutQuote(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const cut = lines.findIndex((l) => /^\s*(>|-{3,}\s*(Original|元の|転送)|On .+ wrote:$|\d{4}年\d{1,2}月\d{1,2}日.*(<.+@.+>|さん(は|が)|wrote).*[:：]$|--\s*$)/.test(l));
-  const head = (cut > 0 ? lines.slice(0, cut) : lines).join("\n").trim();
-  return head || text.trim();
+/** 引用を外した本文。外したことは、本文の下に書いておく（消えたことに気づけるように） */
+function bodyOf(text: string): string {
+  const { fresh, quoted } = withoutQuote(text);
+  return quoted ? `${fresh}\n\n（前のメールの引用は、省いています。全文は、元のメールで見られます）` : fresh;
 }
 
 export async function POST(request: Request) {
@@ -38,6 +39,6 @@ export async function POST(request: Request) {
   const name = m.from.replace(/<[^>]*>/, "").replace(/^["'\s]+|["'\s]+$/g, "");
   // 自動返信・不達の知らせは取り込まない（返信の行き来が止まらなくなるのを防ぐ）
   if (m.autoSubmitted || /^(no-?reply|mailer-daemon|postmaster)@/i.test(address)) return Response.json({ ok: true, skipped: "auto" });
-  const r = await receiveInquiry({ source: "mail", dedupeKey: `mail:${m.messageId}`, fromName: name.includes("@") ? "" : name, fromEmail: address, subject: m.subject, body: withoutQuote(m.text), receivedAt: m.receivedAt });
+  const r = await receiveInquiry({ source: "mail", dedupeKey: `mail:${m.messageId}`, fromName: name.includes("@") ? "" : name, fromEmail: address, subject: m.subject, body: bodyOf(m.text), receivedAt: m.receivedAt });
   return Response.json({ ok: true, id: r.id, created: r.created });
 }

@@ -11,6 +11,8 @@ export type ProxyState = FormState & {
   sameKana?: Record<number, string>;
   /** このまま作ってよいか、確かめてほしいこと */
   confirm?: string[];
+  /** 価格や商品が変わっていた。次に押すときは、なくなった商品を外して送る */
+  changed?: boolean;
 };
 
 export async function createProxyOrder(eventId: string, _prev: ProxyState, fd: FormData): Promise<ProxyState> {
@@ -30,6 +32,6 @@ export async function createProxyOrder(eventId: string, _prev: ProxyState, fd: F
   }
   const r = await placeProxyOrder(staff.user_id, parsed.data);
   if (!r.ok && r.changed) revalidatePath("/admin/orders/new");
-  if (!r.ok) return { message: r.error, sameKana: r.sameKana, confirm: r.confirm };
+  if (!r.ok) return { message: r.error, sameKana: r.sameKana, confirm: r.confirm, changed: r.changed };
   redirect(`/admin/orders/${r.orderNo}/slip`);
 }

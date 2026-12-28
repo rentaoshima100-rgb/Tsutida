@@ -68,7 +68,7 @@ export function jstEndOfDay(date: JstDate): Date {
 /** 日本時間の日時の入力値（datetime-local の 'YYYY-MM-DDTHH:mm'）を Date にする */
 export function fromJstLocalInput(value: string): Date {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(value);
-  if (!match) throw new Error(`invalid datetime: ${value}`);
+  if (!match || Number(match[2]) > 23 || Number(match[3]) > 59) throw new Error(`invalid datetime: ${value}`);
   return jstAt(match[1], Number(match[2]), Number(match[3]));
 }
 

@@ -13,6 +13,7 @@ const FIELDS = {
   products: ["media", "name", "price", "second_price", "late_price", "late_sale", "sort_order", "status", "targets"],
   schools: ["name", "kind", "system_fee_percent", "address", "memo"],
   contacts: ["buyer_name", "buyer_kana", "buyer_phone", "buyer_email", "ship_name", "ship_postal_code", "ship_address", "ship_phone"],
+  memos: ["memo"],
   classes: ["fiscal_year", "grade_label", "grade_order", "name", "capacity"],
 } as const;
 

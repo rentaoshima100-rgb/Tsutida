@@ -172,6 +172,10 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   if (same) return { message: `「${same.grade_label} ${same.name}」が、すでにあります` };
   const { error } = classId ? await admin.from("classes").update(row).eq("id", classId) : await admin.from("classes").insert(row);
   if (error) return { message: error.code === "23505" ? "同じ年度・学年・クラス名のクラスがあります" : "保存できませんでした" };
+  // まだ届けていない注文の控えの名前も直す（仕分けリストとラベルに、前のクラス名が残らないように。届けた分は、そのときの名前のまま）
+  if (classId && current && (current.name !== row.name || current.grade_label !== row.grade_label)) {
+    await admin.from("order_items").update({ grade_label_snapshot: row.grade_label, class_name_snapshot: row.name }).eq("class_id", classId).is("canceled_at", null).or("fulfillment_status.is.null,fulfillment_status.in.(accepted,in_production)");
+  }
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.save", targetType: "school", targetId: schoolId, detail: row });
   // その年度の最初のクラスを作ったら、全員共通の登録コードも発行する
   if (!classId && (await ensureSchoolCode(schoolId, row.fiscal_year, staff.user_id))) {

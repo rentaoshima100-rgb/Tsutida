@@ -132,6 +132,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   const admin = createAdminClient();
   let kana = values.fullNameKana;
   let targetChildId: string | null = null;
+  if (values.target && values.target !== "new" && !/^[0-9a-f-]{36}$/i.test(values.target)) return stay({ message: MESSAGES.child_not_linked });
   if (values.target && values.target !== "new") {
     // すでに登録しているお子さまの、新しい年度の登録
     const { data: link } = await admin

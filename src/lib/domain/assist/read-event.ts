@@ -5,7 +5,7 @@
 import { graduatingGrade } from "../grades";
 import { formatYen } from "../pricing";
 import { MEDIA_LABEL } from "../status";
-import { dateInYear, EVENT_WORDS, findDates, findSchool, findTargetGrades, flat, type FoundDate, type SchoolRef } from "./read-common";
+import { dateInYear, EVENT_WORDS, findDates, findSchool, findTargetGrades, flat, withoutQuote, type FoundDate, type SchoolRef } from "./read-common";
 import type { EventDraft, ReadResult, Sources } from "./types";
 
 type Media = "dvd" | "bluray";
@@ -233,15 +233,6 @@ function heldDate(d: Spot, ctx: { today: string; sale: string | null; end: strin
   return fit.length === 1 ? fit[0] : null;
 }
 
-/** 返信メールの下に付いた、前のやりとりを外す。引用しかないときは、そのまま読む */
-function withoutQuote(t: string): { fresh: string; quoted: boolean } {
-  const cut = /\n\s*(?:-{3,}\s*(?:Original Message|元のメッセージ|転送|Forwarded)|_{5,}\n|On .{5,80} wrote:|(?:20\d{2}年.{3,60}|.{0,60}<[^>\n]+@[^>\n]+>.{0,20}):\s*\n\s*>)/i.exec(t);
-  const head = cut && !/Forwarded|転送/i.test(cut[0]) ? t.slice(0, cut.index) : t;
-  const fresh = head.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
-  if (fresh.replace(/\s/g, "").length < 15) return { fresh: t, quoted: false };
-  return { fresh, quoted: fresh.length < t.length - 5 };
-}
-
 // ---- 行事名 ----------------------------------------------------------------
 
 /** 「秋季大運動会」「修学旅行報告会」のように、行事の言葉の前後に続く字も名前に入れる（学校名・年度・「の」の前は入れない） */
@@ -271,7 +262,9 @@ function readEventNames(t: string): { name: string | null; several: string[] } {
 
 export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolId?: string; today: string }): ReadResult<EventDraft> {
   // 返信メールの下に残った、前のやりとりは読まない（古い日付・値段が入ってしまうため）
-  const { fresh, quoted } = withoutQuote(flat(text));
+  const cut = withoutQuote(flat(text));
+  // 返事がひとこと（「了解しました」など）だけのときは、引用のほうを読む
+  const { fresh, quoted } = cut.fresh.replace(/\s/g, "").length < 15 ? { fresh: flat(text), quoted: false } : cut;
   const t = fresh;
   const draft: EventDraft = {};
   const sources: Sources = {};

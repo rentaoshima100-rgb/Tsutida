@@ -65,6 +65,8 @@ export async function undoStep(orderNo: string, step: "cash" | "shipped" | "deli
 export async function saveMemo(orderNo: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
   const memo = str(fd, "memo").slice(0, 2000);
+  const { data: now } = await createAdminClient().from("orders").select("memo").eq("order_no", orderNo).maybeSingle();
+  if (now && isStale(fd, rowVersion("memos", now))) return { message: STALE_MESSAGE };
   const { error } = await createAdminClient().from("orders").update({ memo: memo || null }).eq("order_no", orderNo);
   if (error) return { message: "保存できませんでした" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.memo", targetType: "order", targetId: orderNo });

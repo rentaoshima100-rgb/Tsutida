@@ -290,7 +290,7 @@ describe("問い合わせ", () => {
     expect(await (await post({ ...mail, messageId: "auto", from: "no-reply@example.com" }, `Bearer ${secret}`)).json()).toMatchObject({ skipped: "auto" });
     expect(await (await post({ ...mail, messageId: `s-${w.tag}`, from: `"a <victim-${w.tag}@example.com>" <real-${w.tag}@example.com>`, text: "1月5日(火) は休みですか：\n届きません" }, `Bearer ${secret}`)).json()).toMatchObject({ created: true });
     expect(await row("select body from inquiries where from_email=$1", [`real-${w.tag}@example.com`])).toEqual({ body: "1月5日(火) は休みですか：\n届きません" });
-    expect(await row("select from_name, body, category from inquiries where from_email=$1", [`hanako-${w.tag}@example.com`])).toEqual({ from_name: "山田 花子", body: "まだ届きません。", category: "delivery" });
+    expect(await row("select from_name, body, category from inquiries where from_email=$1", [`hanako-${w.tag}@example.com`])).toEqual({ from_name: "山田 花子", body: expect.stringMatching(/^まだ届きません。\n\n（前のメールの引用は、省いています/), category: "delivery" });
     delete process.env.INBOUND_MAIL_SECRET;
   });
   it("朝のまとめ：オフなら送らず、オンなら1日1通だけ", async () => {
@@ -397,6 +397,16 @@ describe("4人の役のテスターが見つけた不具合（2026-12-28）", ()
     expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1500", secondPrice: "" }))).message).toMatch(/価格が大きく変わっています/);
     expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1500", secondPrice: "", bigChange: "1" }))).ok).toBe(true);
     expect((await ev.saveProduct(e.id, e.dvd, {}, f({ price: "1600", secondPrice: "" }))).ok).toBe(true);
+  });
+
+  it("クラス名を直したら、まだ届けていない注文の仕分けも新しい名前になる", async () => {
+    const e = await w.event();
+    await sql("update events set target_scope='all' where id=$1", [e.id]);
+    const id = await cls("年中", `よん組${w.tag}`);
+    const r = await proxy(e.id, [{ ...child("改名 太郎", "かいめい たろう", { [e.dvd]: 1 }), grade: "年中", className: `よん組${w.tag}` }]);
+    if (!r.ok) throw new Error(r.error);
+    expect((await school.saveClass(w.schoolId, id, {}, form({ fiscalYear: "2026", gradeLabel: "年中", gradeOrder: "4", name: `よつば組${w.tag}` }))).ok).toBe(true);
+    expect(await row("select class_name_snapshot n from order_items where order_id=(select id from orders where order_no=$1)", [r.orderNo])).toEqual({ n: `よつば組${w.tag}` });
   });
 
   it("連絡先：古いタブの内容で、直した住所を元に戻さない", async () => {

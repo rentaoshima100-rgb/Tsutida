@@ -120,7 +120,7 @@ export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippi
   };
 
   const payload = JSON.stringify({
-    children: kids.map((k) => ({ grade: k.grade, className: k.className, name: k.name, kana: k.kana, separate: k.separate, quantities: Object.fromEntries(Object.entries(k.qty).filter(([id, n]) => n > 0 && (!products.some((p) => p.id === id) || allows(products.find((p) => p.id === id)!, k)))) })),
+    children: kids.map((k) => ({ grade: k.grade, className: k.className, name: k.name, kana: k.kana, separate: k.separate, quantities: Object.fromEntries(Object.entries(k.qty).filter(([id, n]) => n > 0 && (products.some((p) => p.id === id) ? allows(products.find((p) => p.id === id)!, k) : !state.changed))) })),
     deliveryMethod: wide, buyerName: buyer.name, buyerKana: buyer.kana, buyerPhone: buyer.phone, phoneLater, buyerEmail: buyer.email.trim(), shipPostalCode: buyer.postal, shipAddress: buyer.address,
     paymentMethod: method, memo: buyer.memo, confirmed, requestKey, shownTotal: pricing?.total ?? null,
   });

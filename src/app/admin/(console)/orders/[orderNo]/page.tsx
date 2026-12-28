@@ -251,7 +251,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
           </ActionForm>
         </Panel>
         <Panel title="メモ">
-          <ActionForm action={saveMemo.bind(null, order.order_no)} className="space-y-2">
+          <ActionForm version={rowVersion("memos", order)} action={saveMemo.bind(null, order.order_no)} className="space-y-2">
             <Textarea name="memo" rows={4} defaultValue={order.memo ?? ""} />
             <SubmitButton variant="outline">保存する</SubmitButton>
           </ActionForm>

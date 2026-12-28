@@ -62,12 +62,24 @@ const YOMI: [RegExp, string][] = [[/^(いち|いっ)(?=くみ|ぐみ|$)/, "1"], 
  */
 export function tidyClassName(input: string, gradeLabel: string): string | null {
   const digits = (w: string) => w.replace(/[一二三四五六七八九]/g, (c) => String(KANJI.indexOf(c) + 1));
-  let name = input.normalize("NFKC").replace(/\s+/g, " ").replace(/[‐‑‒–—―−]/g, "-").trim();
+  let name = input
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .replace(/[‐‑‒–—―−]/g, "-")
+    .trim()
+    // スマホで打ちやすい書き方：「1ー2」「1ねん2くみ」「第2組」「2組です」「2組 山田先生」
+    .replace(/^(\d)\s*ー\s*(\d{1,2})/, "$1-$2")
+    .replace(/^([1-6])\s*ねん(?:せい)?/, "$1年")
+    .replace(/(\d)\s*(?:くみ|ぐみ)/, "$1組")
+    .replace(/^第\s*(?=[\d一二三四五六七八九十])/, "")
+    .replace(/(組|ぐみ|くみ)(?:です|でした|になります)$/, "$1")
+    .replace(/(組|ぐみ|くみ)\s*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,6}(?:先生|せんせい)(?:の?クラス)?$/u, "$1")
+    .replace(/^十組?$/, "10組");
   const grade = gradeLabel.normalize("NFKC");
   const no = /^(\d)年$/.exec(grade)?.[1];
   if (no) {
     // 「4年生1組」「四年一組」「4-1」「4の1」「1A」（中学校の書き方）
-    const written = /^([1-6一二三四五六])\s*年\s*(?:生)?\s*(?:の|-|・)?\s*(.*)$/.exec(name) ?? /^([1-6])\s*(?:-|の|\/)\s*([0-9a-zA-Z]{1,2}\s*組?)$/.exec(name) ?? /^([1-3])\s*([a-zA-Z])\s*組?$/.exec(name);
+    const written = /^([1-6一二三四五六])\s*年\s*(?:生)?\s*(?:の|-|・)?\s*(.*)$/.exec(name) ?? /^([1-6])\s*(?:-|の|\/| )\s*([0-9a-zA-Z]{1,2}\s*組?)$/.exec(name) ?? /^([1-3])\s*([a-zA-Z])\s*組?$/.exec(name);
     if (written) {
       if (digits(written[1]) !== no) return null;
       name = written[2].trim();
