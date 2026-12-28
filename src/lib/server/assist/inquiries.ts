@@ -99,6 +99,7 @@ export async function analyzeInquiry(input: { fromName: string; fromEmail: strin
   const orders = mine.map(toFact);
   const order = pickOrder(text, orders, category);
   const facts: InquiryFacts = {
+    text: text.normalize("NFKC"),
     fromName: input.fromName,
     orders,
     member: { found: Boolean(member), emailBad: Boolean(member && member.email_status !== "ok"), children },

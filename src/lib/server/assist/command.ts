@@ -100,9 +100,11 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
     else items.push({ kind: "answer", title: `注文番号 ${c.orderNo} は見つかりません` });
   }
 
-  // 数字：聞かれたことと同じものを数えられるときだけ答える
-  if ((c.asksSales || c.topics[0] === "sales") && !c.vaguePeriod) items.push(await salesAnswer(c, school, thisYear, now));
-  if (c.asksNumber && !c.asksSales && c.topics.includes("production") && c.eventWord) {
+  // 数字：聞かれたことと同じものを数えられるときだけ答える。読み取れない条件が残っていたら、数字は出さない
+  const sure = c.leftover === null;
+  if (!sure && (c.asksSales || c.asksNumber || c.topics[0] === "sales")) items.push({ kind: "answer", title: "この数字は、ここでは出せません", detail: `「${c.leftover}」の条件では数えられません。開いた画面で確かめてください` });
+  if (sure && (c.asksSales || c.topics[0] === "sales") && !c.vaguePeriod) items.push(await salesAnswer(c, school, thisYear, now));
+  if (sure && c.asksNumber && !c.asksSales && c.topics.includes("production") && c.eventWord) {
     const list = picked.filter((e) => e.status === "published");
     const counted = await Promise.all(list.slice(0, 6).map(async (e) => ({ e, s: await productionSummary(e.id) })));
     let any = false;
@@ -114,12 +116,12 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
     }
     if (!any && list.length) items.push({ kind: "answer", title: "まだ注文がありません", detail: list.length === 1 ? label(list[0]) : `公開中の「${c.eventWord}」${Math.min(list.length, 6)}行事とも`, href: "/admin/production" });
   }
-  if (c.asksNumber && c.topics.includes("codes") && !c.asksSales) {
+  if (sure && c.asksNumber && c.topics.includes("codes") && !c.asksSales) {
     const { data } = await admin.rpc("school_year_counts", { p_fiscal_year: fy });
     const n = school ? (data?.find((d) => d.school_id === school.id)?.children ?? 0) : (data ?? []).reduce((sum, d) => sum + Number(d.children), 0);
     items.push({ kind: "answer", title: `${school?.name ?? "全部の学校・園"}：${n}人`, detail: `${fy}年度に登録したお子さま`, href: school ? `/admin/codes?school=${school.id}&year=${fy}` : "/admin/schools" });
   }
-  if (c.asksNumber && c.topics[0] === "members" && !school && !c.eventWord) {
+  if (sure && c.asksNumber && c.topics[0] === "members" && !school && !c.eventWord) {
     const { count } = await admin.from("members").select("id", { count: "exact", head: true }).is("withdrawn_at", null);
     items.push({ kind: "answer", title: `会員 ${count ?? 0}人`, detail: "退会した方を除いた人数", href: "/admin/members" });
   }
@@ -144,7 +146,7 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
         const what = t === "orders" ? "注文" : t === "pending" ? "支払い待ちの注文" : t === "attention" ? "要対応の注文" : "まだ届けていない注文";
         const href = `/admin/orders${enc({ ...cond, q: t === "orders" ? q : null })}`;
         const dated = t === "orders" ? c.period : null;
-        if (c.asksNumber && !q && !c.asksSales && !c.vaguePeriod && (t === "orders" || !c.period)) {
+        if (sure && c.asksNumber && !q && !c.asksSales && !c.vaguePeriod && (t === "orders" || !c.period)) {
           const n = await countOrders(cond, dated);
           items.push({ kind: "answer", title: `${where ? `${where}の` : ""}${what} ${n}件`, detail: dated ? `${dated.label}に入った注文（支払い待ちも含み、取り消した注文は除く）` : t === "orders" ? "取り消した注文は除く" : undefined, href });
         }

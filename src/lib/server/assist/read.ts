@@ -55,12 +55,15 @@ export async function readEvent(text: string, opts: { schoolId?: string }, staff
 
 export async function readOrder(text: string, eventId: string, staffId: string): Promise<ReadResult<OrderDraft> | null> {
   const admin = createAdminClient();
-  const { data: event } = await admin.from("events").select("*, school:schools!inner(kind), products(id, name, media, status, late_sale, target_grades, product_targets(class_id)), event_targets(class:classes!inner(id, grade_label, grade_order, name))").eq("id", eventId).eq("status", "published").maybeSingle();
+  const { data: event } = await admin.from("events").select("*, school:schools!inner(name, kind), products(id, name, media, status, late_sale, target_grades, product_targets(class_id)), event_targets(class:classes!inner(id, grade_label, grade_order, name))").eq("id", eventId).eq("status", "published").maybeSingle();
   if (!event) return null;
   const isLate = orderWindow(event, new Date()) === "late";
   const kind = event.school.kind as SchoolKind;
   // クラスの名前は、その学校・年度の全部のクラスと比べる（対象でない学年に同じ名前のクラスがあるとき、黙って決めないように）
-  const { data: classRows } = await admin.from("classes").select("id, grade_label, grade_order, name").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year);
+  const [{ data: classRows }, { data: schoolRows }] = await Promise.all([
+    admin.from("classes").select("id, grade_label, grade_order, name").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year),
+    admin.from("schools").select("id, name, kind"),
+  ]);
   const rows = event.target_scope === "classes" ? event.event_targets.map((t) => t.class) : (classRows ?? []);
   const grades = event.target_scope === "grades" ? event.target_grades : event.target_scope === "classes" ? [...new Set(rows.map((c) => c.grade_label))] : gradesFor(kind, rows).map((g) => g.label);
   const products = event.products.filter((p) => p.status === "on_sale" && (!isLate || p.late_sale));
@@ -69,10 +72,13 @@ export async function readOrder(text: string, eventId: string, staffId: string):
     grades,
     classes: (classRows ?? []).map((c) => ({ grade: c.grade_label, name: c.name })),
     products: products.map((p) => ({ id: p.id, label: productLabel(p.name, p.media), media: p.media, grades: p.target_grades })),
+    event: { schoolId: event.school_id, schoolName: event.school.name, name: event.name },
+    schools: (schoolRows ?? []) as SchoolRef[],
     fixedDelivery: isLate ? "mail" : event.delivery_method === "either" ? null : (event.delivery_method as "school" | "mail"),
   };
   const base = readOrderMemo(text, ctx);
-  if (base.asks.length === 0 || (await aiState()) !== "ready") return base;
+  // 違う行事のメモ（お子さまの欄が空）には、AI も使わない
+  if (base.asks.length === 0 || base.draft.children.length === 0 || (await aiState()) !== "ready") return base;
   // 電話・メール・郵便番号・住所は、もう読めているので渡さない
   const known = [base.draft.address ?? ""].filter(Boolean);
   const { texts, map } = maskPersonal([text], known);

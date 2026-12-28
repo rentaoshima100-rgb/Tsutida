@@ -16,6 +16,7 @@ export const INQUIRY_CATEGORIES = {
   code: "登録コード",
   late: "締切のあとの注文",
   contents: "収録内容",
+  leave: "退会・個人情報",
   sales: "営業・宣伝",
   other: "そのほか",
 } as const;
@@ -24,22 +25,49 @@ export type InquiryCategory = keyof typeof INQUIRY_CATEGORIES;
 const RULES: [InquiryCategory, RegExp][] = [
   // 保護者がまず使わない言葉だけで見分ける（取りこぼしてもよいが、保護者の問い合わせを営業と間違えない）
   ["sales", /SEO対策|集客(支援|アップ|代行)|弊社(の)?(サービス|製品|ソリューション)|業務提携|広告(掲載|運用)|(ホームページ|サイト)制作の(ご案内|ご提案)|営業代行/i],
+  ["leave", /退会|(?:個人情報|アカウント|会員登録|登録)(?:を|の|は)?(?:すべて|全部)?(?:消|削除|抹消|取り消)/],
   ["login", /ログイン|パスワード|確認番号|(メール|コード)が(届か|来な|来ませ|こな)|入れな|会員登録(が|でき)/],
   ["wrong", /(違う|別の|間違った|間違って)(商品|もの|物|ディスク|子|お子|クラス|学校)|(違うの|別の.{0,6})が(届|入)/],
-  ["defect", /再生(でき|され|しな|が|出来)|映ら|映りませ|音(が|声が)(出|しな|き|聞|途切)|(途中|画面)で?.{0,6}(止ま|固ま|乱れ)|傷|割れ|不良|読み込(め|ま|みま)|見(ら)?れな|見(ら)?れませ|観(ら)?れな/],
+  ["defect", /再生(でき|され|しな|が|出来)|映ら|映りませ|音(が|声が)(出|しな|き|聞|途切)|(途中|画面)で?.{0,6}(止ま|固ま|乱れ)|傷|割れ|ひび|破損|折れて|不良|読み込(め|ま|みま)|見(ら)?れな|見(ら)?れませ|観(ら)?れな/],
   ["receipt", /領収書|領収証|宛名/],
   ["code", /登録コード|(コード|QR).{0,8}(分か|わか|なく|失|無|忘|使え|違)/],
-  ["cancel", /キャンセル|取り?消し|とりけし|やめたい|返金|返品/],
+  ["cancel", /キャンセル|取り?消し|とりけし|やめたい|返金|返品|(?:要|い)らなく(?:な|て)|必要(?:が)?なくな|不要に/],
   ["change", /(住所|宛先|届け先|枚数|クラス|名前|お届け).{0,12}(変|間違|ちが|違|直)|引っ?越|間違えて(注文|購入|買)|変更し/],
   ["delivery", /いつ(頃|ごろ|になっ|届|発送|もら|受け)|届(い|か|き)(て(い)?(な|ませ)|な|ませ)|まだ(届|来|もら)|受け取って(い)?な|もらって(い)?(な|ませ)|発送(は|され|予定)|到着/],
   ["late", /締(め)?切(り)?.{0,10}(過ぎ|すぎ|後|あと|終わ)|(今から|いまから|まだ).{0,8}(買え|注文|購入|間に合)|追加で.{0,6}(買|注文|購入)|買い(忘れ|そびれ)|注文し忘れ/],
   ["payment", /払込|払い込|振込|振り込|支払|コンビニ|入金|クレジット|カード(が|で)|PayPay|決済/i],
-  ["contents", /収録|演目|映って(い)?(る|ま)|写って(い)?(る|ま)|何分|どんな内容/],
+  ["contents", /収録|演目|映って(い)?(る|ま|な)|写って(い)?(る|ま|な)|何分|どんな内容/],
 ];
 
+/** 「キャンセルしたいわけではない」「画面でキャンセルを押した」は、取り消しの希望ではない */
+function plainText(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/(?:キャンセル|取り?消し|返金|返品)[^。\n]{0,8}?(?:わけ|つもり|希望|の)?(?:では|じゃ)(?:あり|な)[^、。\n]{0,6}/g, " ")
+    .replace(/(?:間違えて|誤って)?キャンセル(?:ボタン)?を?(?:押|タップ|クリック)[^。、\n]{0,8}/g, "支払いの画面")
+    .replace(/領収書は(?:もう|すでに)?[^。\n]{0,8}(?:出しました|もらいました|届きました|不要|いりません)/g, " ");
+}
+
+/** 当てはまる用件を、優先する順に全部 */
+export function categoriesIn(text: string): InquiryCategory[] {
+  const t = plainText(text);
+  return RULES.filter(([, re]) => re.test(t)).map(([k]) => k);
+}
+
+/** 1通にいくつも書いてあると、返事を忘れやすい用件 */
+const SEPARATE: InquiryCategory[] = ["defect", "wrong", "delivery", "cancel", "change", "receipt", "code", "late", "leave"];
+/** 下書きで答えていない、ほかの用件 */
+export function otherTopics(text: string, category: InquiryCategory): InquiryCategory[] {
+  return categoriesIn(text).filter((k) => k !== category && SEPARATE.includes(k) && !(category === "wrong" && k === "change") && !(category === "defect" && k === "wrong"));
+}
+
+const ANGRY = /(?:\d|[二三四五]|何)(?:回|度)目の?(?:お?問|連絡|メール|電話)|何度も|いい加減|いつまで待|ありえ(?:な|ませ)|不公平|ひどい|酷い|がっかり|納得(?:でき|いか)|誠意|怒|許せ|クレーム/;
+const PAID = /払いました|払った|払ってい|払い済|支払い?済|振り?込みました|振り?込んだ|入金しました|入金済/;
+const BROKEN = /割れ|ひび|破損|折れ(?:て|た)/;
+const NOT_SEEN = /(?:映って|写って)(?:い)?(?:な|ませ)/;
+
 export function classifyInquiry(text: string): InquiryCategory {
-  const t = text.normalize("NFKC");
-  return RULES.find(([, re]) => re.test(t))?.[0] ?? "other";
+  return categoriesIn(text)[0] ?? "other";
 }
 
 export function orderNosIn(text: string): string[] {
@@ -69,6 +97,8 @@ export type OrderFact = {
 export type Finding = { kind: "fact" | "warn" | "action"; text: string; href?: string };
 
 export type InquiryFacts = {
+  /** 問い合わせの文。言い方で下書きを変えるときだけ見る */
+  text?: string;
   fromName: string;
   /** 本人の注文だと確かめられたもの（メールアドレスが同じ） */
   orders: OrderFact[];
@@ -95,6 +125,8 @@ const itemsText = (o: OrderFact) => live(o).map((i) => `${i.product} ${i.quantit
  * それでも2つ以上残ったら決めない（違う注文の状況を答えてしまわないように、どの行事のことかを聞く）
  */
 export function pickOrder(text: string, orders: OrderFact[], category: InquiryCategory = "other"): OrderFact | null {
+  // 注文と関係のない用件に、たまたまある注文を結びつけない
+  if (["leave", "login", "code", "sales"].includes(category)) return null;
   const nos = orderNosIn(text);
   const byNo = orders.find((o) => nos.includes(o.orderNo));
   if (byNo) return byNo;
@@ -177,6 +209,10 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
   } else if (f.orders.length === 0 && f.member.found) {
     add("fact", `会員として登録があります（お子さま ${f.member.children}人）。注文はまだありません`);
   }
+  const rest = otherTopics(text, category);
+  if (rest.length) add("warn", `ほかの用件も書いてあります：${rest.map((k) => INQUIRY_CATEGORIES[k]).join("、")}。下書きは「${INQUIRY_CATEGORIES[category]}」のことだけなので、書き足してください`);
+  if (ANGRY.test(t)) add("warn", "お困り・お怒りのご様子です。下書きのまま送らず、おわびの言葉を足すか、電話での対応も考えてください");
+  if (category === "leave") add("action", "ご本人からの依頼か確かめてください。退会は、お客様がマイページの「設定」からできます。注文の記録は、法律で決められた期間、消せません");
   if (category === "code") add("warn", "登録コードは返信に書かないでください（学校・園の方かどうかを、メールでは確かめられません）");
   if (/弁護士|訴え|消費者センター|警察|個人情報|流出|SNS|口コミ/.test(t)) add("warn", "慎重な対応が必要な内容です。下書きは参考にとどめ、電話での対応も考えてください");
   return out;
@@ -198,6 +234,8 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
     return `ご注文が ${f.orders.length} 件ございます。どちらのご注文のことか、お知らせください。\n\n${f.orders.slice(0, 5).map((o) => `・${plain(o)}`).join("\n")}${category === "defect" ? "\n\nあわせて、お使いの再生機器と、どのような状態かもお知らせいただけますと助かります。" : ""}`;
   }
   switch (category) {
+    case "leave":
+      return `退会のご希望ですね。ログインして、マイページの「設定」のいちばん下にある「退会」から、お手続きいただけます。\n${mypage}/settings\n\nなお、ご注文の記録は、法律で決められた期間保管します。\nログインできないときや、ほかの情報の削除をご希望のときは、このメールにご返信ください。`;
     case "delivery":
       if (!order) return askOrder;
       if (stage === "unpaid") return `${plain(order)}は、まだお支払いの確認ができていません。${order.dueAt ? `お支払いの期限は ${formatJstMonthDayTime(order.dueAt)} です。` : ""}\nお支払いを確認したあと、制作に入ります。${note}\n行き違いでお支払いがお済みの場合は、ご容赦ください。`;
@@ -210,6 +248,7 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
       }
       return `${plain(order)}は、取り消しになっております。あらためてご希望の場合は、ご連絡ください。`;
     case "defect":
+      if (BROKEN.test(f.text ?? "")) return `ご迷惑をおかけして、申し訳ございません。${order ? `\n${plain(order)}の件ですね。` : ""}\n割れている所の写真を、このメールにご返信いただけますでしょうか。確認して、交換についてご連絡します。\nお手元の商品とケースは、ご連絡するまでそのままお持ちください。${order ? "" : `\n\nあわせて、${askOrder.replace("お調べしますので、", "")}`}`;
       return `ご不便をおかけして、申し訳ございません。${order ? `\n${plain(order)}の件ですね。` : ""}\n状況を確かめて、必要なときは交換いたします。おそれいりますが、次の3つをお知らせください。\n\n1. 再生した機器（DVDプレーヤー、Blu-rayレコーダー、パソコンなど）\n2. ほかの機器でも同じ症状が出るか\n3. どのような症状か（まったく動かない、途中で止まる など）\n\n※ Blu-ray は、DVDプレーヤーでは再生できません。Blu-ray対応の機器でお試しください。${order ? "" : `\n\nあわせて、${askOrder.replace("お調べしますので、", "")}`}`;
     case "wrong":
       return `ご迷惑をおかけして、申し訳ございません。${order ? `\n${plain(order)}のご注文は「${itemsText(order)}」です。` : ""}\n届いた商品の盤面とケースの文字をお知らせください（写真でもかまいません）。確認のうえ、正しいものをお送りします。\nお手元の商品は、ご連絡するまでそのままお持ちください。`;
@@ -223,7 +262,7 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
       return order ? `${plain(order)}の変更のご希望ですね。\n変更したい内容（新しいご住所、枚数など）を、このメールにご返信ください。確認のうえ、ご連絡します。\n※ 制作・発送のあとは、変更をお受けできないことがございます。` : `変更のご希望ですね。${askOrder}あわせて、変更したい内容もお知らせください。`;
     case "payment":
       if (!order) return `お支払いの件ですね。${askOrder}`;
-      if (stage === "unpaid") return `${plain(order)}のお支払いは、${order.paymentMethodLabel}で ${formatYen(order.total)}${order.dueAt ? `、期限は ${formatJstMonthDayTime(order.dueAt)}` : ""}です。\n${order.isMember ? `お支払いの案内（払込票・振込先）は、マイページの注文の詳細でもう一度ご覧いただけます。\n${mypage}` : "お渡しした用紙に、お支払いの方法が書いてあります。見つからないときはお知らせください。"}`;
+      if (stage === "unpaid") return `${plain(order)}のお支払いは、${order.paymentMethodLabel}で ${formatYen(order.total)}${order.dueAt ? `、期限は ${formatJstMonthDayTime(order.dueAt)}` : ""}です。\n${order.isMember ? `お支払いの案内（払込票・振込先）は、マイページの注文の詳細でもう一度ご覧いただけます。\n${mypage}` : "お渡しした用紙に、お支払いの方法が書いてあります。見つからないときはお知らせください。"}${PAID.test(f.text ?? "") ? "\n\nすでにお支払いいただいている場合は、こちらで確認できるまで少しお時間がかかることがあります。数日たっても変わらないときは、お支払いの日と、控えの番号をお知らせください。" : ""}`;
       if (stage === "canceled") return `${plain(order)}は、お支払いの期限を過ぎたなどの理由で、取り消しになっております。あらためてご希望の場合は、もう一度ご注文ください。`;
       return `${plain(order)}は、${order.paymentMethodLabel}でお支払い済み（${formatYen(order.total)}）と確認できております。`;
     case "receipt":
@@ -239,6 +278,7 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
       if (f.lateEvents.length > 0) return `締切のあとも、次の行事はご注文いただけます（郵送でのお届け・締切後の価格になります）。\n\n${f.lateEvents.slice(0, 5).map((e) => `・${e.name}${e.until ? `（${formatJstDate(e.until)}まで）` : ""}`).join("\n")}\n\nログインして「販売中の行事」からお進みください。\n${f.siteUrl}`;
       return `締切のあとの追加のご注文ですね。受け付けられるかをお調べしますので、行事の名前と、ご希望の商品（DVD・Blu-ray）と枚数をお知らせください。`;
     case "contents":
+      if (NOT_SEEN.test(f.text ?? "")) return `楽しみにしてくださっていたのに、ご期待に沿えず申し訳ございません。${order ? `\n${plain(order)}の件ですね。` : ""}\n撮影した映像を確認して、あらためてご連絡いたします。`;
       return order?.contents ? `${plain(order)}の収録内容は、次のとおりです。\n\n${order.contents}\n\nお子さまが映っている場面までは、おひとりずつお答えできないことがございます。ご了承ください。` : "収録内容のご質問ですね。どの行事についてか、行事の名前と学校・園の名前をお知らせください。確認してご連絡します。";
     case "sales":
       return "ご案内ありがとうございます。必要になりましたら、こちらからご連絡します。";

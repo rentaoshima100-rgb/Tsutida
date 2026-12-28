@@ -14,13 +14,13 @@ const num = (s: string) => Number(s.replace(/[,，]/g, ""));
 
 // ---- 商品と価格 ------------------------------------------------------------
 
-type DiscRead = { discs: Disc[]; notSold: Media[]; onlyOne: Media | null; words: string[]; warnings: string[]; secondSaid: boolean };
+type DiscRead = { discs: Disc[]; notSold: Media[]; /** 売るのか売らないのか、文から決められないもの */ unsure: { media: Media; word: string }[]; /** 値段が2つ以上書いてあるもの */ clash: Partial<Record<Media, number[]>>; /** 「2枚目の割引なし」と書いてある */ noSecond: boolean; onlyOne: Media | null; words: string[]; warnings: string[]; secondSaid: boolean };
 
 /** 文を前から順に見て、「どの種類の」「1枚目か2枚目からか」を持ちながら、値段を拾う */
 export function readDiscs(t: string): DiscRead {
   const re = /(DVD|blu-?ray|ブルーレイ|ブルレイ|BD)|((?:2|二)\s*(?:枚|点|本)\s*(?:目|め))|(締め?切り?(?:の?後|のあと|を過ぎ)|期限の?後|再販売)|(送料|郵送料|郵送費|利用料|手数料|集金|参加費|会費)|(?:¥\s*)?(\d{1,3}(?:,\d{3})+|\d{2,5})\s*円\s*(引|びき|オフ|OFF|割引|安|値引)?|([。\n])/gi;
   const tokens = [...t.matchAll(re)];
-  const out: DiscRead = { discs: [], notSold: [], onlyOne: null, words: [], warnings: [], secondSaid: false };
+  const out: DiscRead = { discs: [], notSold: [], unsure: [], clash: {}, noSecond: /(?:2\s*枚目|二枚目|割引|割り引き)[^。\n円]{0,8}(?:なし|無し|ありません|しない|不要)/.test(t), onlyOne: null, words: [], warnings: [], secondSaid: false };
   const seen = new Set<Media>();
   const price: Partial<Record<Media, number>> = {};
   const second: Partial<Record<Media, number>> = {};
@@ -34,7 +34,7 @@ export function readDiscs(t: string): DiscRead {
   const setFirst = (amount: number) => {
     if (amount < 300) return;
     for (const m of cur) {
-      if (price[m] !== undefined && price[m] !== amount) out.warnings.push(`${MEDIA_LABEL[m]}の価格が2つ書いてあります（${formatYen(price[m])} と ${formatYen(amount)}）。はじめの方を入れました`);
+      if (price[m] !== undefined && price[m] !== amount) out.clash[m] = [...new Set([...(out.clash[m] ?? [price[m]]), amount])];
       else price[m] = amount;
     }
   };
@@ -43,9 +43,17 @@ export function readDiscs(t: string): DiscRead {
     const end = at + m[0].length;
     if (m[1]) {
       const media: Media = /dvd/i.test(m[1]) ? "dvd" : "bluray";
-      const rest = t.slice(end, end + 24).split(/[。\n]/)[0];
-      if (/^[^、]{0,14}(いりません|要りません|不要|なし(で|に|$)|無し|やめ|作りません|売りません|販売しません)/.test(rest)) {
+      const rest = t.slice(end, end + 30).split(/[。\n]/)[0].split(/DVD|blu-?ray|ブルーレイ|BD/i)[0];
+      // 「何が」なしなのかを見る。「3,500円 2枚目割引なし」「送料なし」は、売らないという意味ではない
+      const no = "(?:いりません|要りません|いらな|要らな|不要|なし(?=[で。、)\\s]|$|に(?!ついて))|無し|やめ|作りません|作らな|作ら(?:なくて|ず)|売りません|売らな|販売しません|販売しな|販売は(?:なし|しな)|扱わな|扱いません|扱いは?な|扱わず|結構です|けっこうです|見送|ありません)";
+      if (new RegExp(`^\\s*[)）」]?\\s*(?:版|の方|のほう|の販売|の取り?扱い|の分|については?)?(?:は|も)?[、\\s]?\\s*(?:今回は?|今年は?|特に|もう)?\\s*${no}`).test(rest)) {
         out.notSold.push(media);
+        cur = new Set();
+        return;
+      }
+      const phrase = rest.split("、")[0];
+      if (!/\d\s*円|\d{3}|割引|送料|予約/.test(phrase) && new RegExp(no).test(phrase)) {
+        out.unsure.push({ media, word: `${m[0]}${phrase}`.trim().slice(0, 30) });
         cur = new Set();
         return;
       }
@@ -107,7 +115,7 @@ export function readDiscs(t: string): DiscRead {
       else second[m] = v;
     }
   }
-  out.discs = (["dvd", "bluray"] as const).filter((m) => seen.has(m) && !out.notSold.includes(m)).map((media) => ({ media, price: price[media] ?? null, secondPrice: second[media] ?? null }));
+  out.discs = (["dvd", "bluray"] as const).filter((m) => seen.has(m) && !out.notSold.includes(m) && !out.unsure.some((u) => u.media === m)).map((media) => ({ media, price: out.clash[media] ? null : (price[media] ?? null), secondPrice: out.clash[media] ? null : (second[media] ?? null) }));
   if (out.onlyOne) for (const m of ["dvd", "bluray"] as const) if (m !== out.onlyOne && !seen.has(m) && !out.notSold.includes(m)) out.notSold.push(m);
   return out;
 }
@@ -115,7 +123,7 @@ export function readDiscs(t: string): DiscRead {
 // ---- 日付 ------------------------------------------------------------------
 
 /** 日付のすぐ後ろの、曜日と時刻 */
-const WT = "\\s*(?:\\(\\s*([月火水木金土日])(?:曜日?)?(?:・祝)?\\s*\\)|([月火水木金土日])曜日?)?\\s*(?:(午前|午後|朝|夜)?\\s*(\\d{1,2})\\s*(?::(\\d{2})|時\\s*(?:(\\d{1,2})分|(半))?))?\\s*";
+const WT = "\\s*(?:\\(\\s*([月火水木金土日])(?:曜日?)?(?:・祝)?\\s*\\)|の?([月火水木金土日])曜日?)?\\s*(?:(午前|午後|朝|夜)?\\s*(\\d{1,2})\\s*(?::(\\d{2})|時\\s*(?:(\\d{1,2})分|(半))?))?\\s*";
 const AFTER = new RegExp(`^${WT}`);
 const GAP = new RegExp(`^${WT}(?:から|より|~|〜|-)\\s*$`);
 const EVENT = EVENT_WORDS.join("|");
@@ -185,26 +193,60 @@ function pickYear(d: FoundDate, base: string, min: number, max: number): string 
   return [y - 1, y, y + 1].map((x) => dateInYear(d, x)).filter((x): x is string => x !== null && daysBetween(base, x) >= min && daysBetween(base, x) <= max).sort((a, b) => Math.abs(daysBetween(base, a)) - Math.abs(daysBetween(base, b)))[0] ?? null;
 }
 
+/**
+ * 年の書いてない開催日。ふつうは、販売開始・締切の少し前から直後まで。曜日が書いてあれば、曜日の合う年だけにする。
+ * 自然な年が1つに決まらないときは null（1年前の日付を黙って入れない）
+ */
+function heldDate(d: Spot, ctx: { today: string; sale: string | null; end: string | null }): string | null {
+  if (d.year) return dateInYear(d, d.year);
+  const base = ctx.sale ?? ctx.end;
+  const y = Number(ctx.today.slice(0, 4));
+  const all = [y - 1, y, y + 1].map((x) => dateInYear(d, x)).filter((x): x is string => x !== null);
+  const near = all.filter((x) => (base ? daysBetween(x, base) >= -45 && daysBetween(x, base) <= 200 : daysBetween(ctx.today, x) >= -120 && daysBetween(ctx.today, x) <= 330));
+  const fit = d.weekday ? near.filter((x) => weekdayOf(x) === d.weekday) : near;
+  return fit.length === 1 ? fit[0] : null;
+}
+
+/** 返信メールの下に付いた、前のやりとりを外す。引用しかないときは、そのまま読む */
+function withoutQuote(t: string): { fresh: string; quoted: boolean } {
+  const cut = /\n\s*(?:-{3,}\s*(?:Original Message|元のメッセージ|転送|Forwarded)|_{5,}\n|On .{5,80} wrote:|(?:20\d{2}年.{3,60}|.{0,60}<[^>\n]+@[^>\n]+>.{0,20}):\s*\n\s*>)/i.exec(t);
+  const head = cut && !/Forwarded|転送/i.test(cut[0]) ? t.slice(0, cut.index) : t;
+  const fresh = head.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
+  if (fresh.replace(/\s/g, "").length < 15) return { fresh: t, quoted: false };
+  return { fresh, quoted: fresh.length < t.length - 5 };
+}
+
 // ---- 行事名 ----------------------------------------------------------------
+
+/** 「秋季大運動会」「修学旅行報告会」のように、行事の言葉の前後に続く字も名前に入れる（学校名・年度・「の」の前は入れない） */
+function wholeName(s: string, at: number, word: string): string {
+  const after = /^(?:報告会|発表会|音楽会|大会|鑑賞会|交流会|まつり|祭り?|会|展)/u.exec(s.slice(at + word.length))?.[0] ?? "";
+  const run = /(?:[\p{Script=Han}\p{Script=Katakana}ー々]{1,8}|(?<=[「『\s\n:(])[ぁ-んー]{2,8}|(?<=[「『])[^「『」』\n]{1,12})$/u.exec(s.slice(Math.max(0, at - 14), at))?.[0] ?? "";
+  const before = run.replace(/^.*(?:学校|幼稚園|保育園|保育所|こども園|学園|年度|今年|来年|毎年|昨年|去年|先日|前回|今回|園児|児童|生徒|行事名?|件名|名称|期間|開催|販売|撮影|予定|当日|の)/u, "");
+  return `${/^(?:第\d+回|本|今|各|小|中|園|校|全校|全園|[一二三四五六]年)$/.test(before) ? "" : before}${word}${after}`;
+}
 
 /** 文に出てくる行事。お礼などで出た前の行事は、ほかに行事があれば外す */
 function readEventNames(t: string): { name: string | null; several: string[] } {
   const s = t.replace(/ /g, "");
-  const hits = [...s.matchAll(new RegExp([...EVENT_WORDS].sort((a, b) => b.length - a.length).join("|"), "g"))].map((m) => ({ word: m[0], before: s.slice(Math.max(0, m.index - 10), m.index), after: s.slice(m.index + m[0].length, m.index + m[0].length + 24) }));
-  const uniq = (h: typeof hits) => [...new Set(h.map((x) => x.word))];
-  if (uniq(hits).length <= 1) return { name: hits[0]?.word ?? null, several: [] };
+  const hits = [...s.matchAll(new RegExp([...EVENT_WORDS].sort((a, b) => b.length - a.length).join("|"), "g"))].map((m) => ({ word: wholeName(s, m.index, m[0]), before: s.slice(Math.max(0, m.index - 10), m.index), after: s.slice(m.index + m[0].length, m.index + m[0].length + 24) }));
+  // 「秋季大運動会」と「運動会」は同じ行事。長い方を使う
+  const uniq = (h: typeof hits) => { const w = [...new Set(h.map((x) => x.word))]; return w.filter((x) => !w.some((y) => y !== x && y.includes(x))); };
+  if (uniq(hits).length <= 1) return { name: uniq(hits)[0] ?? null, several: [] };
   const past = (h: (typeof hits)[number]) => /(先日|前回|昨年度?|去年|先月|この前|前)の?$/.test(h.before) || /^(では|の際|のとき|の時|は|の撮影)?[^。\n]{0,12}(お世話にな|ありがとう)/.test(h.after);
   const rest = hits.filter((h) => !past(h));
-  if (uniq(rest).length === 1) return { name: rest[0].word, several: [] };
+  if (uniq(rest).length === 1) return { name: uniq(rest)[0], several: [] };
   const disc = rest.filter((h) => /^(の|\([^)]*\)の?)?(DVD|ブルーレイ|BD|ディスク|映像|販売)/i.test(h.after));
-  if (uniq(disc).length === 1) return { name: disc[0].word, several: [] };
+  if (uniq(disc).length === 1 && !/[①②③]|(?:^|\n)\s*[・●■◆(]?\s*[12][.)．、:]/.test(t)) return { name: uniq(disc)[0], several: [] };
   return { name: null, several: uniq(rest.length ? rest : hits) };
 }
 
 // ---- 全体 ------------------------------------------------------------------
 
 export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolId?: string; today: string }): ReadResult<EventDraft> {
-  const t = flat(text);
+  // 返信メールの下に残った、前のやりとりは読まない（古い日付・値段が入ってしまうため）
+  const { fresh, quoted } = withoutQuote(flat(text));
+  const t = fresh;
   const draft: EventDraft = {};
   const sources: Sources = {};
   const asks: string[] = [];
@@ -213,12 +255,13 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
   const { name, several } = readEventNames(t);
   const { spots, pairs } = readDates(t);
   const disc = readDiscs(t);
+  if (quoted) warnings.push("前のメールの引用は、読んでいません。引用の中に決まったことがあれば、その部分だけを貼ってください");
   if (!name && several.length === 0 && pairs.length === 0 && disc.discs.length === 0 && !spots.some((s) => s.role === "sale")) {
-    return { draft: {}, sources: {}, asks: ["行事の案内としては読み取れませんでした。下の欄に、そのまま入力してください"], warnings: [], by: "rules" };
+    return { draft: {}, sources: {}, asks: ["行事の案内としては読み取れませんでした。下の欄に、そのまま入力してください"], warnings, by: "rules" };
   }
 
   // 学校・園
-  const found = findSchool(t, ctx.schools);
+  const found = findSchool(t, ctx.schools) ?? (quoted ? findSchool(flat(text), ctx.schools) : null);
   const school = found?.school ?? ctx.schools.find((s) => s.id === ctx.schoolId) ?? null;
   if (found) {
     draft.schoolId = found.school.id;
@@ -228,12 +271,12 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
   else if (/(小学校|中学校|幼稚園|保育園|保育所|こども園)/.test(t)) asks.push(`学校・園が「${school.name}」で合っているか（文に別の名前が書いてあるかもしれません）`);
 
   // 1通に2つの行事があるときは、まぜてしまわないよう、日付と名前は入れない
-  const multi = pairs.length > 1 && new Set(pairs.map(([a, b]) => `${spots[a].month}/${spots[a].day}-${spots[b].month}/${spots[b].day}`)).size > 1;
-  if (multi) warnings.push(`行事が2つ以上書いてあるようです${several.length ? `（${several.join("・")}）` : ""}。1つずつに分けて貼ってください`);
+  const multi = several.length > 1 || pairs.length > 1 && new Set(pairs.map(([a, b]) => `${spots[a].month}/${spots[a].day}-${spots[b].month}/${spots[b].day}`)).size > 1;
+  if (multi) asks.push(`行事が2つ以上書いてあるようです${several.length ? `（${several.join("・")}）` : ""}。1つずつに分けて貼ってください（日付・価格・対象は入れていません）`);
   if (name && !multi) {
     draft.name = name;
     sources["行事名"] = name;
-  } else asks.push(several.length ? `行事の名前（${several.join("・")} が出てきます）` : "行事の名前");
+  } else if (!multi) asks.push(several.length ? `行事の名前（${several.join("・")} が出てきます）` : "行事の名前");
 
   // 日付
   const show = (label: string, s: Spot, iso: string, time?: string | null) => {
@@ -255,34 +298,35 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
     draft.saleDate = sale;
     if (sales[0].time) draft.saleTime = sales[0].time;
     show("販売開始", sales[0], sale, sales[0].time);
-  } else asks.push(same(sales) > 1 ? "販売をいつから始めるか（日付がいくつかあります）" : "販売をいつから始めるか");
+  } else if (!multi) asks.push(same(sales) > 1 ? "販売をいつから始めるか（日付がいくつかあります）" : "販売をいつから始めるか");
   if (end) {
     draft.deadlineDate = end;
     if (ends[0].time) draft.deadlineTime = ends[0].time;
     show("締切", ends[0], end, ends[0].time);
     if (/^\s*(くらい|ぐらい|ごろ|頃|あたり)/.test(t.slice(ends[0].end, ends[0].end + 6))) warnings.push(`締切が「${ends[0].word}くらい」とあいまいです。日付を決めてください`);
-  } else asks.push(same(ends) > 1 ? "締切の日（日付がいくつかあります）" : "締切の日");
+  } else if (!multi) asks.push(same(ends) > 1 ? "締切の日（日付がいくつかあります）" : "締切の日");
   const helds = spots.filter((s) => s.role === "held");
   const loose = spots.filter((s) => s.role === "?");
+  const why: string[] = [];
   const heldSpot = multi ? null : same(helds) === 1 ? helds[0] : helds.length === 0 && same(loose) === 1 ? loose[0] : null;
   if (heldSpot) {
-    const around = t.slice(heldSpot.end, heldSpot.end + 24).split(/[。\n]/)[0];
-    const future = /(やります|行います|行う|開催します|予定|あります|撮影をお願)/.test(around);
-    // 開催日は、販売開始の前でいちばん近い日。これからの行事なら、今日より後
-    const iso = future ? pickYear(heldSpot, ctx.today, 0, 365) : (pickYear(heldSpot, sale ?? ctx.today, -365, 0) ?? pickYear(heldSpot, ctx.today, -365, 365));
+    const iso = heldDate(heldSpot, { today: ctx.today, sale, end });
     if (iso) {
       draft.heldOn = iso;
       show("開催日", heldSpot, iso);
       if (heldSpot.role === "?") warnings.push(`「${heldSpot.word}」を開催日として入れました。違えば直してください`);
-    }
+      else if (!heldSpot.year && !heldSpot.weekday) warnings.push(`開催日の年は書いてないので、${iso.slice(0, 4)}年にしました。違えば直してください`);
+    } else why.push(`「${heldSpot.word}${heldSpot.weekday ? `（${heldSpot.weekday}）` : ""}」は、何年のことか決められませんでした`);
   }
-  if (!draft.heldOn) asks.push(same(helds) > 1 || same(loose) > 1 ? "開催日（日付がいくつかあって、決められませんでした）" : "開催日");
+  // 使い道の分からない日付が残っていれば、見落としに気づけるように出す
+  if (!multi && helds.length > 0 && loose.length > 0) warnings.push(`使い道の分からない日付があります：${[...new Set(loose.map((x) => x.word))].join("、")}`);
+  if (!draft.heldOn && !multi) asks.push(why.length ? `開催日（${why[0]}）` : same(helds) > 1 || same(loose) > 1 ? "開催日（日付がいくつかあって、決められませんでした）" : "開催日");
 
   // 対象
-  if (school) {
+  if (school && !multi) {
     const target = findTargetGrades(t, school.kind);
     const last = graduatingGrade(school.kind);
-    const graduation = Boolean(name && /卒業式|卒園式/.test(name));
+    const graduation = Boolean(name && /卒業|卒園/.test(name));
     if (target.scope) {
       draft.scope = target.scope;
       draft.grades = target.grades;
@@ -297,34 +341,55 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
         sources["対象"] = `${last}だけ（${name}なので）`;
       } else asks.push("だれに売るか（全員か、一部の学年か）");
     }
+  } else if (!multi) {
+    const words = [...new Set([...t.matchAll(/(?:[1-6一二三四五六](?:年生?)?\s*[~〜\-・、から]{1,2}\s*)?[1-6一二三四五六]年生?(?:だけ|のみ)?|年[少中長](?:児|さん)?(?:だけ|のみ)?|卒[業園](?:生|児)(?:だけ|のみ)?|全校|全員|全園児|全学年/g)].map((m) => m[0].trim()))].slice(0, 4);
+    asks.push(`だれに売るか（学校・園を選んだあとで決めてください${words.length ? `。文には「${words.join("」「")}」とあります` : ""}）`);
   }
 
   // 受け取り方法
   const noMail = /郵送(は|も)?\s*(なし|無し|無く|しません|不要|いりません|できません|せず)/.exec(t);
   const mail = noMail ? null : /郵送(?!料|費)|自宅(へ|に)(送|届|お届け|発送)|宅配/.exec(t);
   const hand = /(学校|園|先生|クラス|担任)(で|から|に|を通して)[^。\n]{0,6}(配|渡|お渡し|受け取)|(学校|園)(渡し|配布)|持って(い|行)く/.exec(t);
-  if (mail && hand) draft.deliveryMethod = "either";
+  // 「園でも郵送でも」「郵送か学校渡し」
+  const either = /(?:学校|園)[^。\n]{0,8}?(?:でも|か|または|又は|と|・|\/)\s*(?:ご?自宅へ?の?)?郵送|郵送(?:でも|か|または|又は|と|・|\/)[^。\n]{0,4}?(?:学校|園|手渡し)|どちらでも(?:選|可)|選べる/.exec(t);
+  const place = /(?:学校|園)(?:で|に|受|渡|へ)|手渡し|受け?取り/.test(t);
+  const unclear = Boolean(mail) !== Boolean(hand) && Boolean(mail) && /(?:お?渡し|受け?取り|受け渡し|配布)[^。\n]{0,10}(?:学校|園)|(?:学校|園)[^。\n]{0,6}(?:受け?取り|渡し|手渡し)/.test(t);
+  if (multi) {
+    // まぜない
+  } else if ((mail && hand) || (either && mail && place)) draft.deliveryMethod = "either";
+  else if (unclear) asks.push(`受け取り方法（郵送と、学校・園で渡すことの両方が書いてあります）`);
   else if (mail) draft.deliveryMethod = "mail";
   else if (hand) draft.deliveryMethod = "school";
   if (draft.deliveryMethod) sources["受け取り方法"] = `${{ either: "選べる", mail: "郵送だけ", school: "学校・園で渡すだけ" }[draft.deliveryMethod]}（文では「${[hand?.[0], mail?.[0], noMail?.[0]].filter(Boolean).join("」「")}」）`;
-  else asks.push("受け取り方法（学校・園で渡すか、郵送か）");
+  else if (!unclear && !multi) asks.push("受け取り方法（学校・園で渡すか、郵送か）");
 
   // 商品と価格
-  warnings.push(...disc.warnings);
-  if (disc.discs.length) {
+  const tax = /税抜|税別|本体価格|\+\s*税|プラス税/.test(t);
+  if (multi) {
+    // まぜない
+  } else if (tax) asks.push("商品と価格（税抜の値段が書いてあります。税込の値段を入れてください。2枚目からの価格も）");
+  else warnings.push(...disc.warnings);
+  if (multi || tax) {
+    if (tax && !multi) draft.discs = disc.discs.map((d) => ({ media: d.media, price: null, secondPrice: null }));
+  } else if (disc.discs.length) {
     draft.discs = disc.discs;
     for (const d of disc.discs) {
       sources[MEDIA_LABEL[d.media]] = d.price === null ? "売る（価格は書いてありません）" : `${formatYen(d.price)}${d.secondPrice !== null ? `、2枚目から ${formatYen(d.secondPrice)}` : ""}`;
-      if (d.price === null) asks.push(`${MEDIA_LABEL[d.media]}の価格（いつもの価格のままです）`);
-      else if (disc.secondSaid && d.secondPrice === null) asks.push(`${MEDIA_LABEL[d.media]}の2枚目からの価格`);
+      const two = disc.clash[d.media];
+      if (two) asks.push(`${MEDIA_LABEL[d.media]}の価格（${two.map(formatYen).join(" と ")} が書いてあります。いつもの価格のままです）`);
+      else if (d.price === null) asks.push(`${MEDIA_LABEL[d.media]}の価格（いつもの価格のままです）`);
+      if (disc.noSecond) continue;
+      if (disc.secondSaid && d.secondPrice === null) asks.push(`${MEDIA_LABEL[d.media]}の2枚目からの価格`);
     }
-    if (!disc.secondSaid && disc.discs.some((d) => d.price !== null)) warnings.push("2枚目からの割引は書いてなかったので、いつもの割引にしてあります");
-    if (disc.discs.length === 1 && disc.notSold.length === 0) {
+    if (disc.noSecond) asks.push("2枚目からの割引（「割引なし」と書いてあります。いつもの割引が入っているので、2枚目からの価格を空にしてください）");
+    else if (!disc.secondSaid && disc.discs.some((d) => d.price !== null)) warnings.push("2枚目からの割引は書いてなかったので、いつもの割引にしてあります");
+    if (disc.discs.length === 1 && disc.notSold.length === 0 && disc.unsure.length === 0) {
       const other = disc.discs[0].media === "dvd" ? "bluray" : "dvd";
       asks.push(`${MEDIA_LABEL[other]}も売るか（文には ${MEDIA_LABEL[disc.discs[0].media]} とだけ書いてあります）`);
     }
   } else asks.push("商品と価格（いつもの価格のままです）");
-  if (disc.notSold.length) {
+  if (!multi) for (const u of disc.unsure) asks.push(`${MEDIA_LABEL[u.media]}を売るか（「${u.word}」と書いてあります）`);
+  if (disc.notSold.length && !multi) {
     draft.notSold = disc.notSold;
     sources["売らないもの"] = disc.notSold.map((m) => MEDIA_LABEL[m]).join("・");
   }

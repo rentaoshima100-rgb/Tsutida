@@ -36,8 +36,9 @@ export async function sendMail(mail: OutgoingMail): Promise<SendResult> {
     if (!allowed.includes(domain)) throw new Error(`テスト環境のため送信しません（${domain} は許可されていません）`);
   }
 
-  // デモはだれでも管理画面に入れるので、設定にかかわらず、本物のメールは出さない
-  if (e.MAIL_TRANSPORT === "log" || (isDemo() && e.MAIL_TRANSPORT === "ses")) {
+  // デモはだれでも管理画面に入れるので、設定にかかわらず、本物のメールは出さない（手元の受信箱だけは使える）
+  const local = e.MAIL_TRANSPORT === "smtp" && /^smtp:\/\/(127\.0\.0\.1|localhost)[:/]/.test(e.SMTP_URL ?? "smtp://127.0.0.1:54325");
+  if (e.MAIL_TRANSPORT === "log" || (isDemo() && !local)) {
     console.info(`[mail:log] to=${mail.to.replace(/^(.).*@/, "$1***@")} subject=${mail.subject}`);
     return { messageId: `log-${Date.now()}-${Math.random().toString(36).slice(2)}` };
   }

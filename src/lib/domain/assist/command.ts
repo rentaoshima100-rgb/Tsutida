@@ -1,7 +1,7 @@
 // 「みどり小の支払い待ち」「運動会のチラシ」のような言葉から、開く画面と知りたい数字を決める。
 // 決めるのは行き先と条件だけ。返金・取り消し・公開・送信などの処理は、ここからは1つも動かない
 
-import { findEventWord, findSchool, flat, type SchoolRef } from "./read-common";
+import { dateInYear, findDates, findEventWord, findSchool, flat, type SchoolRef } from "./read-common";
 
 export const TOPICS = {
   orders: "注文を見る",
@@ -44,6 +44,8 @@ export type Command = {
   wantsPublish: boolean;
   /** 数字を聞いている（「いくら」「何枚」「何件」「何人」） */
   asksNumber: boolean;
+  /** 読み取れなかった条件（「カードの人だけ」「DVD」「比べて」）。これがあるときは、違う数字を答えないように、数字を出さない */
+  leftover: string | null;
   /** 人の名前かもしれない言葉 */
   names: string[];
 };
@@ -71,14 +73,33 @@ const RULES: [Topic, RegExp][] = [
   ["orders", /注文|領収書|買った|キャンセル|取り?消|返金|交換/],
 ];
 
-const STOP = /^(注文|支払|売上|学校|小学|中学|今月|先月|今年|去年|昨年|年度|行事|一覧|画面|全部|教えて|見せて|開いて|ください|発送|納品|制作|集計|会員|設定|登録|枚数|本数|何枚|何件|何人|合計|明日|今日|昨日|締切|領収書|返金|返信|問合せ|対応|卒業式|卒園式|運動会|発表会|体育祭|音楽会|学芸会|幼稚園|保育園|再生|交換|確認|検索|状況|情報|名前|電話|番号|住所|郵送)/;
+const STOP = /^(先週|今週|来週|前年|未入金|未払|以上|平均|最近|管理者|担当|先生|園長|校長|人全員|全員|催促|近い|取消|取り消|画面|直近|日間|注文|支払|売上|学校|小学|中学|今月|先月|今年|去年|昨年|年度|行事|一覧|画面|全部|教えて|見せて|開いて|ください|発送|納品|制作|集計|会員|設定|登録|枚数|本数|何枚|何件|何人|合計|明日|今日|昨日|締切|領収書|返金|返信|問合せ|対応|卒業式|卒園式|運動会|発表会|体育祭|音楽会|学芸会|幼稚園|保育園|再生|交換|確認|検索|状況|情報|名前|電話|番号|住所|郵送)/;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const shift = (iso: string, days: number) => new Date(Date.parse(iso) + days * 86_400_000).toISOString().slice(0, 10);
 
+/** 期間の言葉。学校名・人の名前を探すときに外す */
+const PERIOD_WORDS = /一昨日|おととい|昨日|きのう|今日|本日|きょう|先々週|先々月|先週|今週|来週|先月|今月|来月|去年度?|昨年度?|前年度?|今年度?|来年度?|直近|最近|現在|いま/g;
+
 export function readPeriod(t: string, today: string): { period: Period | null; vague: boolean } {
   const [y, m] = today.split("-").map(Number);
   const fy = m >= 4 ? y : y - 1;
+  // 「12/1〜12/15」「11月20日から今日まで」「12/24」
+  const dates = findDates(t);
+  if (dates.length > 0) {
+    const past = (d: (typeof dates)[number], max: string) => (d.year ? dateInYear(d, d.year) : ([dateInYear(d, y), dateInYear(d, y - 1)].find((x) => x !== null && x <= max) ?? null));
+    const after = t.slice(dates[0].end);
+    const range = (from: string | null, to: string | null) => (from && to && from <= to ? { period: { label: from === to ? from.replace(/-/g, "/") : `${from.replace(/-/g, "/")}〜${to.replace(/-/g, "/")}`, from, to, fiscalYear: null }, vague: false } : { period: null, vague: true });
+    if (dates.length === 2 && /^\s*(?:から|〜|~|-|より)\s*$/.test(t.slice(dates[0].end, dates[1].index))) {
+      const to = past(dates[1], today);
+      return range(to && past(dates[0], to), to);
+    }
+    if (dates.length > 1) return { period: null, vague: true };
+    if (/^\s*(?:から|〜|~|より|以降)\s*(?:今日|本日|きょう|今|いま|現在)?(?:まで)?/.test(after)) return range(past(dates[0], today), today);
+    if (/^\s*(?:まで|以前|より前)/.test(after)) return { period: null, vague: true };
+    const d = past(dates[0], today);
+    return range(d, d);
+  }
   const day = (label: string, d: string): Period => ({ label, from: d, to: d, fiscalYear: null });
   const month = (label: string, yy: number, mm: number): Period => ({ label, from: `${yy}-${pad(mm)}-01`, to: new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10), fiscalYear: null });
   const year = (label: string, f: number): Period => ({ label, from: `${f}-04-01`, to: `${f + 1}-03-31`, fiscalYear: f });
@@ -87,6 +108,10 @@ export function readPeriod(t: string, today: string): { period: Period | null; v
   if (/一昨日|おととい/.test(t)) return yes(day("おととい", shift(today, -2)));
   if (/昨日|きのう/.test(t)) return yes(day("昨日", shift(today, -1)));
   if (/今日|本日|きょう/.test(t)) return yes(day("今日", today));
+  const last = /(?:直近|過去|最近|ここ)?\s*(\d{1,3})\s*日間/.exec(t);
+  if (last && Number(last[1]) >= 1 && Number(last[1]) <= 366) return yes({ label: `直近${Number(last[1])}日間`, from: shift(today, 1 - Number(last[1])), to: today, fiscalYear: null });
+  if (/先々月/.test(t)) return yes(month("先々月", m <= 2 ? y - 1 : y, ((m + 9) % 12) + 1));
+  if (/一昨年|おととし|前年比/.test(t)) return { period: null, vague: true };
   if (/先々|来週|来月|明日|再来|半年|半期|四半期|最近|ここ(数|最)|\d+\s*(日間|週間|か月|ヶ月|カ月)/.test(t)) return { period: null, vague: true };
   if (/先週/.test(t)) return yes({ label: "先週", from: shift(monday, -7), to: shift(monday, -1), fiscalYear: null });
   if (/今週/.test(t)) return yes({ label: "今週", from: monday, to: today, fiscalYear: null });
@@ -95,7 +120,7 @@ export function readPeriod(t: string, today: string): { period: Period | null; v
   const named = /(?<!\d)(1[0-2]|[1-9])月(?!\s*\d)/.exec(t);
   if (named) {
     const mm = Number(named[1]);
-    const yy = mm > m ? y - 1 : y;
+    const yy = /(?:去年|昨年)の?\s*$/.test(t.slice(0, named.index)) ? y - 1 : mm > m ? y - 1 : y;
     return yes(month(`${yy}年${mm}月`, yy, mm));
   }
   if (/(昨|去|前)年度?/.test(t)) return yes(year(`${fy - 1}年度`, fy - 1));
@@ -107,14 +132,19 @@ export function readPeriod(t: string, today: string): { period: Period | null; v
 
 export function parseCommand(text: string, schools: SchoolRef[], today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)): Command {
   const t = flat(text).trim();
-  const school = findSchool(t, schools);
   const eventWord = findEventWord(t);
-  const topics = RULES.filter(([, re]) => re.test(t)).map(([k]) => k);
+  // 学校の名前の前に、行事名や「今週」がくっついていても見つける
+  const bare = t.replace(eventWord ?? "\u0000", "の").replace(PERIOD_WORDS, "の");
+  const school = findSchool(bare, schools) ?? findSchool(t, schools);
+  let topics = RULES.filter(([, re]) => re.test(t)).map(([k]) => k);
+  // 「未入金じゃない注文」に、支払い待ちの画面を出さない
+  if (/じゃな|ではな|でない|以外|除[いく]/.test(t)) topics = topics.map((k) => (["pending", "attention", "undelivered"].includes(k) ? "orders" : k));
   const { period, vague } = readPeriod(t, today);
   // 名前らしい言葉：敬称つき、または、学校名・行事名・決まった言葉を除いた残りの漢字・かな
-  const names = [...t.matchAll(/([\p{Script=Han}々ヶ]{1,4}[ ]?[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{0,6}?)(?:さん|くん|君|ちゃん|様)/gu)].map((m) => m[1].replace(/^.*(?:小学校|中学校|こども園|保育園|幼稚園|[小中園組年]の)/u, "").replace(/^の/, "").trim());
-  if (names.length === 0) {
-    let rest = t;
+  const staff = /スタッフ|管理者|担当者?の|先生/.test(t);
+  const names = staff ? [] : [...t.matchAll(/([\p{Script=Han}々ヶ]{1,4}[ ]?[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{0,6}?)(?:さん|くん|君|ちゃん|様)/gu)].map((m) => m[1].replace(/^.*(?:小学校|中学校|こども園|保育園|幼稚園|[小中園組年]の)/u, "").replace(/^の/, "").trim());
+  if (names.length === 0 && !staff) {
+    let rest = t.replace(PERIOD_WORDS, " ");
     if (eventWord) rest = rest.replace(eventWord, " ");
     if (school) rest = rest.replace(new RegExp(`${[...school.word].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s?")}(学校|校)?`, "i"), " ");
     for (const m of rest.matchAll(/[\p{Script=Han}々ヶ]{2,5}(?:[ ][\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{1,5})?/gu)) if (!STOP.test(m[0])) names.push(m[0].trim());
@@ -128,9 +158,27 @@ export function parseCommand(text: string, schools: SchoolRef[], today = new Dat
     vaguePeriod: vague,
     asksSales: /売上|売り上げ|売れ(た|て|行)|いくら(売|に)|儲|収入/.test(t) || (/いくら|合計/.test(t) && period !== null && !/DVD|BD|ブルーレイ|値段|価格/i.test(t)),
     wantsPublish: /公開(し|す|に)/.test(t) && !/非公開/.test(t),
-    asksNumber: /いくら|何(枚|本|件|人|円)|合計|どれくらい|どのくらい|いくつ/.test(t),
+    leftover: leftoverOf(t, school?.word ?? null, eventWord),
+    asksNumber: /いくら|なんにん|なんけん|なんまい|件数|注文数|何(枚|本|件|人|円)|合計|どれくらい|どのくらい|いくつ/.test(t),
     names: [...new Set(names.filter((n) => n.length >= 2))].slice(0, 2),
   };
+}
+
+/**
+ * 数字を答えるのに使う言葉を全部取り除いて、残った言葉。残っていれば、読み取れていない条件がある
+ * （「カードで払った人だけ」「DVD」「キャンセルされた」「比べて」に、全体の数字を答えないため）
+ */
+function leftoverOf(t: string, school: string | null, event: string | null): string | null {
+  let s = t.replace(/\s/g, "");
+  if (event) s = s.replace(event, " ");
+  if (school) s = s.replace(new RegExp(`${school.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:学校|校)?`, "i"), " ");
+  s = s
+    .replace(/(?:20\d{2}|令和\d+)年度|\d{1,3}日間|(?:20\d{2}年)?\d{1,2}月\d{1,2}日|\d{1,2}\/\d{1,2}|\d{1,2}月/g, " ")
+    .replace(PERIOD_WORDS, " ")
+    .replace(/売り?上げ?|売れ(?:て(?:い)?る|とる|とっ?た|た|行き)?|注文(?:件?数|件数)?|お?支払い?待ち|お?支払い?|未入金|未払い?|入金|お金|払って(?:い)?な(?:い|かった)|払ってへん|もらって(?:い)?ない|まだ|件数|人数|枚数|本数|総額|金額|合計|全部で?|ぜんぶで?|トータル|いくら|どのくらい|どれくらい|いくつ|なん(?:にん|けん|まい)|何(?:件|人|枚|本|円)|届けて(?:い)?ない|届いて(?:い)?ない|未納品|納品|発送|焼けば?(?:いい|よい)?|焼く|作る|制作|集計|登録(?:して(?:くれた|る|いる)?|した|済み)?|お子さま|子ども|子供|保護者|会員|要対応|学校|園|行事/g, " ")
+    .replace(/教えて|見せて|見たい|知りたい|出して|ください|ちょうだい|お願い(?:します)?|でしょう|ですか|ですね|です|ます|ありますか|あります|あった|ある|入った|入って(?:い)?る|来た|来て(?:い)?る|おる|いる|どう|なってる|くれた|人|件|枚|数|分|ん|さ|し/g, " ")
+    .replace(/[はがをにのでともからまでへっけなよねやかわぞって、。？?！!・〜~\-「」()\s]/g, "");
+  return s.length > 0 ? s : null;
 }
 
 /** 貼られた文が、注文のメモか、行事の案内か */

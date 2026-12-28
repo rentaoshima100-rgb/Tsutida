@@ -48,7 +48,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
   const [saleTime, setSaleTime] = useState("10:00");
   const [deadlineDate, setDeadlineDate] = useState("");
   const [deadlineTime, setDeadlineTime] = useState("23:59");
-  const [scope, setScope] = useState<"all" | "graduates" | "grades">("all");
+  const [scope, setScope] = useState<"all" | "graduates" | "grades" | "">("all");
   const [grades, setGrades] = useState<string[]>([]);
   const [delivery, setDelivery] = useState<"either" | "school" | "mail">("either");
   const [contents, setContents] = useState("");
@@ -68,7 +68,8 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
 
   const pickSchool = (id: string) => {
     setSchoolId(id);
-    setScope("all");
+    // 貼った文から「だれに売るか」が決められなかったときは、選ぶまで空のままにする（黙って全員にしない）
+    setScope((v) => (v === "" ? "" : "all"));
     setGrades([]);
     setGroups([]);
   };
@@ -90,7 +91,6 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
     if (old.saleTime && old.saleTime === saleTime && !d.saleTime) setSaleTime("10:00");
     if (old.deadlineTime && old.deadlineTime === deadlineTime && !d.deadlineTime) setDeadlineTime("23:59");
     if (old.contents && old.contents === contents && !d.contents) setContents("");
-    if (old.scope && !d.scope) pickScope("all");
     const base = old.discs || old.notSold ? { dvd: first("dvd"), bluray: first("bluray") } : discs;
     if (d.schoolId && schools.some((s) => s.id === d.schoolId)) pickSchool(d.schoolId);
     if (d.name) setName(d.name);
@@ -101,6 +101,11 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
     if (d.deadlineTime) setDeadlineTime(d.deadlineTime);
     const target = schools.find((s) => s.id === (d.schoolId ?? schoolId));
     if (d.scope === "all") setScope("all");
+    if (!d.scope && Object.keys(d).length > 0) {
+      setScope("");
+      setGrades([]);
+      setGroups([]);
+    }
     if (d.scope === "grades" && d.grades?.length) {
       const only = target && graduatingGrade(target.kind);
       if (d.grades.length === 1 && d.grades[0] === only) setScope("graduates");
@@ -183,6 +188,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
               <label key={v} className={chip(scope === v)}><input type="radio" name="scopeChoice" value={v} checked={scope === v} onChange={() => pickScope(v)} className="sr-only" />{scope === v ? <span aria-hidden="true">✓&nbsp;</span> : null}{l}</label>
             ))}
           </div>
+          {scope === "" ? <p className="font-bold text-danger">貼った文からは決められませんでした。どれかを選んでください</p> : null}
           {scope === "grades" ? (
             <div className="flex flex-wrap gap-2 rounded-lg bg-surface p-3">
               {gradeList.map((g) => {

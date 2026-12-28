@@ -172,3 +172,37 @@ describe("AI に渡す前の伏せ字", () => {
     expect(unmask(texts[0], map)).toBe(src);
   });
 });
+
+describe("問い合わせ：言い方で取り違えない（知らない文 40通で見つけたもの）", () => {
+  it.each<[string, string]>([
+    ["運動会のDVD、やっぱり要らなくなりました。まだ間に合いますか？", "cancel"], ["カードの画面で間違えてキャンセルを押してしまいました。注文は入っているでしょうか？", "payment"], ["盤もパキッと割れていました。写真を送ります。", "defect"], ["うちの子がほとんど映っていません。不公平ではないですか。", "contents"], ["個人情報を消してください。退会したいです", "leave"], ["領収書はもう出しました。DVDがまだ届きません", "delivery"],
+  ])("%s → %s", (t, want) => expect(classifyInquiry(t)).toBe(want));
+  it("「キャンセルしたいわけではない」は、取り消しの希望にしない", () => {
+    expect(classifyInquiry("キャンセルしたいわけではないのですが、注文がちゃんと通っているか不安です")).not.toBe("cancel");
+  });
+  it("用件が2つ・怒っているときは、知らせる", () => {
+    const warn = (t: string) => inquiryFindings(t, classifyInquiry(t), facts(), order()).filter((x) => x.kind === "warn").map((x) => x.text).join("\n");
+    expect(warn("①届くのはいつごろですか。②領収書はどこから出せますか。")).toMatch(/ほかの用件も書いてあります：いつ届くか/);
+    expect(warn("3回目の問い合わせです。いつまで待てばいいんですか。もう返金してください。")).toMatch(/お怒り/);
+    expect(warn("ブルーレイが再生できません")).not.toMatch(/ほかの用件|お怒り/);
+  });
+  it("下書き：割れた盤に再生機を聞かない。映っていないという苦情に「どの行事ですか」と聞き返さない。払った人には行き違いの一言", () => {
+    expect(inquiryBody("defect", facts({ text: "ケースと盤が割れていました" }), order())).not.toContain("再生した機器");
+    expect(inquiryBody("contents", facts({ text: "うちの子が映っていません" }), order())).toMatch(/ご期待に沿えず/);
+    expect(inquiryBody("payment", facts({ text: "きのう払ったのですが" }), order({ paymentStatus: "pending" }))).toMatch(/少しお時間がかかる/);
+    expect(pickOrder("退会したいです", [order()], "leave")).toBeNull();
+  });
+});
+
+describe("違う行事のメモを貼ったとき", () => {
+  const at = (name: string): OrderContext => ({ ...elementary, event: { schoolId: "midori", schoolName: "みどり小学校", name }, schools });
+  it("欄には何も入れず、行事が違うと知らせる", () => {
+    const memo = "みどり小学校 学習発表会\n2年1組 田中陽菜さん DVD 1枚\nお母さん 田中真理子さん 090-1234-5678 学校で受け取り 振込";
+    const r = readOrderMemo(memo, at("2026年度 運動会"));
+    expect(r.draft.children).toEqual([]);
+    expect(r.asks[0]).toMatch(/行事が違うようです。メモには「学習発表会」/);
+    expect(readOrderMemo(memo.replace("みどり小学校", "森の里小"), at("学習発表会")).asks[0]).toContain("森の里小学校");
+    expect(readOrderMemo(memo, at("学習発表会")).draft.children[0].quantities).toEqual({ d: 1 });
+    expect(readOrderMemo(memo.replace("学習発表会", "発表会"), at("学習発表会")).draft.children).toHaveLength(1);
+  });
+});
