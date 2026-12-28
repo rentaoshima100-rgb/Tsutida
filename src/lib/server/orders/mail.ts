@@ -90,7 +90,7 @@ export function orderVars(order: FullOrder): MailVars {
     order_url: order.member_id ? appUrl(`/mypage/orders/${order.order_no}`) : appUrl("/"),
     // 電話・申込書の注文は、マイページでは見られない
     order_check: order.member_id
-      ? `ご注文の内容は、マイページでもご確認いただけます。\n${appUrl(`/mypage/orders/${order.order_no}`)}`
+      ? `ご注文の確認と、${order.is_late ? "制作に入るまで" : "締切まで"}のキャンセルは、マイページからできます。\n${appUrl(`/mypage/orders/${order.order_no}`)}`
       : "ご注文のことでご不明な点がありましたら、注文番号をそえて、お問い合わせください。",
     event_url: appUrl(`/events/${order.event_id}`),
   };

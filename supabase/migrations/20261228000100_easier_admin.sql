@@ -584,12 +584,8 @@ where s.key = 'new_year_mail_sent_year'
 -- 電話・申込書の注文の人には「マイページで見られます」と書かない（マイページに入れないため）
 -- ---------------------------------------------------------------------
 update public.email_templates set
-  body = replace(replace(body,
-    E'ご注文の確認と、締切までのキャンセルは、マイページからできます。\n{{order_url}}', '{{order_check}}'),
-    E'ご注文の内容は、マイページでもご確認いただけます。\n{{order_url}}', '{{order_check}}'),
-  default_body = replace(replace(default_body,
-    E'ご注文の確認と、締切までのキャンセルは、マイページからできます。\n{{order_url}}', '{{order_check}}'),
-    E'ご注文の内容は、マイページでもご確認いただけます。\n{{order_url}}', '{{order_check}}')
+  body = regexp_replace(body, E'(ご注文の確認と、[^\n]*キャンセルは、マイページからできます。|ご注文の内容は、マイページでもご確認いただけます。)\n\\{\\{order_url\\}\\}', '{{order_check}}'),
+  default_body = regexp_replace(default_body, E'(ご注文の確認と、[^\n]*キャンセルは、マイページからできます。|ご注文の内容は、マイページでもご確認いただけます。)\n\\{\\{order_url\\}\\}', '{{order_check}}')
 where key in ('order_completed', 'payment_instructions');
 
 -- ---------------------------------------------------------------------

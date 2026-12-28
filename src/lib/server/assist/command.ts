@@ -39,7 +39,7 @@ export async function runCommand(text: string, staffId: string): Promise<{ items
     // お子さまの名前（「中村さくらちゃん」）を、学校の名前（さくら幼稚園）と間違えない。書いてある学年と種別の合わない学校も外す
     const noNames = shape === "order" ? text.normalize("NFKC").replace(/[^\s、。()]{1,8}(?:ちゃん|くん|君|さん|様)/g, " ").replace(/\([ぁ-んァ-ヶー\s]+\)/g, " ") : text;
     const fits = (kind: SchoolKind) => shape !== "order" || kind === "general" || (/[1-6]\s*年/.test(noNames) ? kind !== "preschool" && !(kind === "junior_high" && /[4-6]\s*年/.test(noNames)) : /年[少中長]|歳児/.test(noNames) ? kind === "preschool" : true);
-    const hit = findSchool(noNames, schools.filter((s) => fits(s.kind)));
+    const hit = findSchool(noNames, schools.filter((s) => fits(s.kind)), { clear: shape === "order" });
     const word = findEventWord(noNames);
     const kindOf = new Map(schools.map((s) => [s.id, s.kind]));
     if (shape === "event") return { by: "rules", items: [{ kind: "paste", title: "この文から、行事の下書きを作る", detail: "「行事を作る」の画面を開いて、欄に入れます（まだ公開しません）", href: `/admin/events/new${enc({ school: hit?.school.id })}`, carry: "event" }] };

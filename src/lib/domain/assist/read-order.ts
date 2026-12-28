@@ -138,7 +138,7 @@ function chosen<K extends string>(t: string, table: Record<K, RegExp>): { key: K
 /** 開いている行事と、メモに書いてある学校・行事が違うとき、その言葉を返す */
 function otherEvent(t: string, ctx: OrderContext): string | null {
   if (!ctx.event) return null;
-  const hit = ctx.schools ? findSchool(t, ctx.schools) : null;
+  const hit = ctx.schools ? findSchool(t, ctx.schools, { clear: true }) : null;
   if (hit && hit.school.id !== ctx.event.schoolId) return hit.school.name;
   const s = t.replace(/\s/g, "");
   const name = ctx.event.name.normalize("NFKC").replace(/\s/g, "");

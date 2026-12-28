@@ -40,7 +40,7 @@ function standsAlone(before: string, partial: boolean): boolean {
  * 「森の里小学校」「森の里小」「森の里」のどれでも見つける。2つ以上に当てはまれば、いちばん長く合うもの。同じ長さなら決めない。
  * 前に別の字が付いているとき（「越前あさひ小学校」と「福井あさひ小学校」、「東みどり小」と「みどり小」）は、別の学校とみなして決めない
  */
-export function findSchool(text: string, schools: SchoolRef[]): { school: SchoolRef; word: string } | null {
+export function findSchool(text: string, schools: SchoolRef[], opts: { /** 「みどり小」「さくら幼稚園」のように、学校・園と分かる書き方だけ（「中村さくら」を、さくら幼稚園と間違えない） */ clear?: boolean } = {}): { school: SchoolRef; word: string } | null {
   const t = schoolNameKey(text);
   let best: { school: SchoolRef; word: string; score: number }[] = [];
   for (const s of schools) {
@@ -50,7 +50,7 @@ export function findSchool(text: string, schools: SchoolRef[]): { school: School
     // 「福井あさひこども園」を「あさひこども園」と書いたとき（前の市の名前などを省いた形）
     const kana = /\p{Script=Hiragana}/u;
     const tails = kindWord ? Array.from({ length: Math.max(0, core.length - 2) }, (_, i) => i + 1).filter((i) => !(kana.test(core[i - 1]) && kana.test(core[i]))).map((i) => core.slice(i) + kindWord) : [];
-    const forms = [...new Set([full, full.replace(/学校$/, ""), ...tails, ...tails.map((w) => w.replace(/学校$/, "")), ...(core.length >= 2 ? [core] : [])])].filter((w) => w.length >= 2);
+    const forms = [...new Set([full, full.replace(/学校$/, ""), ...tails, ...tails.map((w) => w.replace(/学校$/, "")), ...(core.length >= 2 && !(opts.clear && kindWord) ? [core] : [])])].filter((w) => w.length >= 2);
     const at = (w: string): number => {
       for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) {
         const before = t.slice(0, i);

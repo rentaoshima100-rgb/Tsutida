@@ -195,6 +195,12 @@ describe("問い合わせ：言い方で取り違えない（知らない文 40�
 });
 
 describe("違う行事のメモを貼ったとき", () => {
+  it("お子さまの名前が、学校・園の名前と同じでも、違う行事とは言わない", () => {
+    const more = [...schools, { id: "sakura", name: "さくら幼稚園", kind: "preschool" as const }, { id: "hikari", name: "ひかり小学校", kind: "elementary" as const }];
+    const at2: OrderContext = { ...elementary, event: { schoolId: "midori", schoolName: "みどり小学校", name: "運動会" }, schools: more };
+    for (const memo of ["6年2組 中村さくら（なかむらさくら）ちゃん BD1枚", "2年1組 市村ひかりさん DVD1枚", "2年1組 さくらちゃん DVD1枚", "2年1組 大村 みどり DVD1枚"]) expect(readOrderMemo(memo, at2).asks.join(), memo).not.toContain("行事が違う");
+    expect(readOrderMemo("ひかり小 2年1組 中村さくらちゃん DVD1枚", at2).asks[0]).toContain("ひかり小学校");
+  });
   const at = (name: string): OrderContext => ({ ...elementary, event: { schoolId: "midori", schoolName: "みどり小学校", name }, schools });
   it("欄には何も入れず、行事が違うと知らせる", () => {
     const memo = "みどり小学校 学習発表会\n2年1組 田中陽菜さん DVD 1枚\nお母さん 田中真理子さん 090-1234-5678 学校で受け取り 振込";
