@@ -43,6 +43,13 @@ export function showFirstError(form: HTMLElement) {
 }
 
 /**
+ * 選んだ内容を state で持っているフォーム用。React が処理のあとに行う「初期値に戻す」を止める。
+ * 止めないと、画面の丸印や選択欄だけが最初の状態に戻り、送られる内容（state）と食い違う
+ * （例：画面は「銀行振込」なのに、コンビニ払いで注文ができる）。使い方：<form action={…} onReset={noReset}>
+ */
+export const noReset = (e: React.FormEvent<HTMLFormElement>) => e.preventDefault();
+
+/**
  * React は、サーバーの処理のあとフォームを初期値に戻す。エラーで戻ったときに、選んだ内容や入力が
  * 知らないうちに変わらないよう、送る直前の入力に戻す（打ち直しと、違う内容での送信を防ぐ）。
  * 使い方：const [formRef, keepInput] = useKeepInput(state); <form ref={formRef} onSubmit={keepInput} …>

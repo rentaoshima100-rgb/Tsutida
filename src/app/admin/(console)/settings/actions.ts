@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "@/lib/zod";
 import { requireStaff } from "@/lib/server/auth";
 import { isStaleSince, STALE_MESSAGE } from "@/lib/server/stale";
+import { alertStaff } from "@/lib/server/alerts";
 import { writeAudit } from "@/lib/server/audit";
 import { getSettings, settingsSchema, textVariables, type SettingKey } from "@/lib/server/settings";
 import { must } from "@/lib/supabase/rows";
@@ -99,6 +100,21 @@ export async function saveOrdering(_prev: FormState, fd: FormData): Promise<Form
   ]);
 }
 
+/** 手伝いの機能（AI・朝のまとめメール） */
+export async function saveAssist(_prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const limit = Number(numText(fd, "monthly_limit"));
+  const hour = Number(numText(fd, "digest_hour"));
+  if (!Number.isInteger(limit) || limit < 0 || limit > 100_000) return { message: "AI を使う回数の上限は、0〜100,000の整数で入力してください" };
+  if (!Number.isInteger(hour) || hour < 5 || hour > 20) return { message: "まとめメールの時刻は、5〜20時で入力してください" };
+  const digest = fd.get("digest_enabled") === "on";
+  if (digest && !(await getSettings()).contact_inbox) return { message: "まとめメールの宛先がありません。先に「事業者の情報」で、お問い合わせの受信アドレスを入れてください" };
+  return save(staff.user_id, fd, [
+    ["assist", { ai_enabled: fd.get("ai_enabled") === "on", monthly_limit: limit }],
+    ["staff_digest", { enabled: digest, hour }],
+  ]);
+}
+
 /** FAQ は「Q: 質問」「A: 答え」の行で書く */
 function parseFaq(text: string) {
   const items: { q: string; a: string }[] = [];
@@ -167,6 +183,8 @@ export async function addStaff(_prev: FormState, fd: FormData): Promise<FormStat
     await admin.auth.admin.deleteUser(created.user.id);
     return { message: "管理者を追加できませんでした。もう一度お試しください" };
   }
+  // 知らない間に管理者が増えていないか、すぐ気づけるように知らせる
+  await alertStaff({ to: "both", title: "管理者が追加されました", body: `${staff.name} さんが、${parsed.data.name}（${parsed.data.email}）を管理者に追加しました。\n心当たりがないときは、すぐに設定の画面で止めてください。`, key: `staff:${created.user.id}` });
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "staff.create", targetType: "staff", targetId: created.user.id, detail: parsed.data });
   revalidatePath("/admin/settings");
   return { ok: true, message: `追加しました。${parsed.data.email} の方に、/admin/login の「パスワードを設定する」からパスワードを決めてもらってください` };

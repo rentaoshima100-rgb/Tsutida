@@ -184,6 +184,8 @@ export async function markDelivered(staffId: string, eventId: string, classIds: 
     if (moved.has(i.id) || i.fulfillment_status === "delivered") parcels.set(`${i.order_id}:${i.class_id}`, { orderId: i.order_id, classId: i.class_id });
   }
   let notified = 0;
+  /** メールアドレスがなくて、お知らせが届かない注文 */
+  const noMail: string[] = [];
   const queue = [...parcels.entries()];
   await Promise.all(
     Array.from({ length: 5 }, async () => {
@@ -194,6 +196,7 @@ export async function markDelivered(staffId: string, eventId: string, classIds: 
         if (!order || lines.length === 0) continue;
         const sent = await sendOrderMail("delivered_to_school", order, { dedupeKey: `delivered_to_school:${key}`, vars: { order_lines: lines.map((i) => itemLine(i)).join("\n") } });
         notified += sent?.queued ?? 0;
+        if (!sent && moved.size > 0) noMail.push(order.order_no);
       }
     }),
   );
@@ -201,7 +204,7 @@ export async function markDelivered(staffId: string, eventId: string, classIds: 
     await writeAudit({ actorId: staffId, actorType: "staff", action: "items.delivered", targetType: "event", targetId: eventId, detail: { classes: classIds, items: moved.size } });
   }
   const waiting = mine.filter((i) => i.fulfillment_status === "accepted").length;
-  return { items: moved.size, notified, waiting };
+  return { items: moved.size, notified, waiting, noMail: noMail.sort() };
 }
 
 export type ShippingRow = {
@@ -246,7 +249,7 @@ export async function shippingData(eventId: string, late?: boolean): Promise<Shi
  */
 export async function importTracking(staffId: string, eventId: string, csv: string, defaultCarrier: string) {
   const admin = createAdminClient();
-  const result = { shipped: 0, corrected: 0, skipped: [] as string[] };
+  const result = { shipped: 0, corrected: 0, skipped: [] as string[], noMail: [] as string[] };
   /** 注文ごとの、これまでの発送のお知らせ。番号を直すたびに出し直す（前に使った番号に戻したときも届くように） */
   const shippedMails = async (orderId: string) => {
     const { data } = await admin.from("email_messages").select("body").eq("order_id", orderId).eq("template_key", "shipped").order("queued_at", { ascending: false });
@@ -255,10 +258,11 @@ export async function importTracking(staffId: string, eventId: string, csv: stri
   const notify = async (orderId: string, trackingNo: string | null, carrier: string, correction = 0) => {
     const full = await loadOrderById(orderId);
     if (!full) return;
-    await sendOrderMail("shipped", full, {
+    const sent = await sendOrderMail("shipped", full, {
       dedupeKey: `shipped:${orderId}:${trackingNo ?? ""}${correction ? `:${correction}` : ""}`,
       vars: { tracking_no: `${trackingNo ?? "（追跡番号のない郵便でお送りしました）"}${correction ? "（前にお知らせした番号が間違っていたため、訂正します）" : ""}`, carrier: carrier || defaultCarrier || "" },
     });
+    if (!sent) result.noMail.push(full.order_no);
   };
   const seen = new Set<string>();
   const done: string[] = [];

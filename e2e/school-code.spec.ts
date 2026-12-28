@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { adminLogin, registerChild, SAKURA_CODE, serviceClient, signupMember, uniqueEmail, uniqueKana } from "./helpers";
+import { adminLogin, pickClass, registerChild, SAKURA_CODE, serviceClient, signupMember, uniqueEmail, uniqueKana } from "./helpers";
 
 // ⑧⑨ 学校・園と年度で共通の登録コード：チラシ → 会員登録 → クラスと名前 → 注文 → 管理画面で直す・コードを変える
 test.describe.configure({ mode: "serial" });
@@ -29,10 +29,10 @@ test("チラシのQRコードから：会員登録 → クラスと名前 → �
   await page.getByLabel("お子さまのお名前").fill(childName);
   await page.locator("#fullNameKana").fill(kana);
   await page.getByRole("button", { name: "登録する" }).click();
-  await expect(page.getByText("お子さまのクラスを選んでください")).toBeVisible();
+  await expect(page.getByText("学年を選んでください")).toBeVisible();
   await expect(page.getByLabel("お子さまのお名前")).toHaveValue(childName);
   await expect(page.locator("#fullNameKana")).toHaveValue(kana);
-  await page.locator("#classId").selectOption({ label: "年少 もも組" });
+  await pickClass(page, "年少 もも組");
   await expect(page.getByText(`さくら幼稚園　年少 もも組　${childName}さん`)).toBeVisible();
   await page.screenshot({ path: "test-results/shots/r08-member-step2.png", fullPage: true });
   await page.getByRole("button", { name: "登録する" }).click();
@@ -41,7 +41,7 @@ test("チラシのQRコードから：会員登録 → クラスと名前 → �
 
   // きょうだい：コードを入れ直さずに、続けて登録する
   await page.getByRole("button", { name: "同じコードで、きょうだいも登録する" }).click();
-  await page.locator("#classId").selectOption({ label: "年長 ぞう組" });
+  await pickClass(page, "年長 ぞう組");
   await page.getByLabel("お子さまのお名前").fill(`${childName} 兄`);
   await page.locator("#fullNameKana").fill(`${kana} あに`);
   await page.getByRole("button", { name: "登録する" }).click();
@@ -66,7 +66,8 @@ test("クラスの選び間違い・コードの間違いを知らせる", async
   await expect(page.getByText("コードが見つかりません")).toBeVisible();
   await registerChild(page, SAKURA_CODE, childName, kana, "年中 りす組");
   await expect(page.getByText("このお子さまは「年少 もも組」で登録済みです")).toBeVisible();
-  await expect(page.locator("#classId option:checked")).toHaveText("年中 りす組");
+  await expect(page.getByRole("radio", { name: "年中", exact: true })).toBeChecked();
+  await expect(page.locator("#className")).toHaveValue("りす組");
 
   // 注文しておく（次のテストで、クラスの直しが注文にも反映されることを見る）
   await page.goto(`/events/${UNDOKAI}/order`);
@@ -113,7 +114,6 @@ test("管理画面：コードを変えると前のコードは使えず、新�
   const db = serviceClient();
   const name = `コード変更${String(Date.now()).slice(-7)}園`;
   const { data: school } = await db.from("schools").insert({ name, kind: "preschool" }).select("id").single();
-  await db.from("classes").insert({ school_id: school!.id, fiscal_year: 2026, grade_label: "年長", name: "ほし組", capacity: 10 });
   const page = await browser.newPage(DESKTOP);
   await adminLogin(page);
   await page.goto(`/admin/codes?school=${school!.id}&year=2026`);

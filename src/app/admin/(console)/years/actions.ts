@@ -10,28 +10,25 @@ import { str, type FormState } from "@/lib/form";
 
 // A04 年度の切り替え（6.3）
 
-export async function copyClasses(schoolId: string, toYear: number): Promise<FormState> {
+/** その年度のコードがまだない学校・園すべてに、登録コードを発行する。何度押しても、すでにあるコードは変わらない */
+export async function issueAll(year: number): Promise<FormState> {
   const staff = await requireStaff();
-  const { data, error } = await createAdminClient().rpc("copy_classes", { p_school_id: schoolId, p_from_year: toYear - 1, p_to_year: toYear });
-  if (error) return { message: "コピーできませんでした" };
-  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "year.copy_classes", targetType: "school", targetId: schoolId, detail: { to_year: toYear, count: data } });
-  await issueIfMissing(schoolId, toYear, staff.user_id);
-  revalidatePath("/admin/years");
-  return { ok: true, message: data ? `${data} クラスを作りました（登録コードも用意できています）` : "前年のクラスは、すべてコピー済みです（登録コードも、いまのまま使えます）" };
-}
-
-async function issueIfMissing(schoolId: string, year: number, staffId: string) {
-  if (await ensureSchoolCode(schoolId, year, staffId)) {
-    await writeAudit({ actorId: staffId, actorType: "staff", action: "code.issue", targetType: "school", targetId: schoolId, detail: { year } });
+  const admin = createAdminClient();
+  const [{ data: schools, error }, { data: codes, error: codeError }] = await Promise.all([
+    admin.from("schools").select("id"),
+    admin.from("school_codes").select("school_id").eq("fiscal_year", year).eq("status", "active"),
+  ]);
+  if (error || codeError) return { message: "読み込めませんでした。時間をおいて、もう一度押してください" };
+  const have = new Set((codes ?? []).map((c) => c.school_id));
+  const rest = (schools ?? []).filter((s) => !have.has(s.id));
+  let made = 0;
+  for (const s of rest) {
+    if (!(await ensureSchoolCode(s.id, year, staff.user_id))) continue;
+    await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "code.issue", targetType: "school", targetId: s.id, detail: { year } });
+    made++;
   }
-}
-
-/** クラスはあるのに、コードがまだない年度のコードを発行する */
-export async function issueForYear(schoolId: string, year: number): Promise<FormState> {
-  const staff = await requireStaff();
-  await issueIfMissing(schoolId, year, staff.user_id);
   revalidatePath("/admin/years");
-  return { ok: true, message: `${year}年度の登録コードを発行しました` };
+  return { ok: true, message: made ? `${made} 件の学校・園に、${year}年度の登録コードを発行しました` : `${year}年度の登録コードは、すべての学校・園にあります` };
 }
 
 export async function saveNewYearDate(_prev: FormState, fd: FormData): Promise<FormState> {

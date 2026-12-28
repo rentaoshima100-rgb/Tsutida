@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "audit_logs": {
+            "ai_requests": {
+                  Row: {
+                    "created_at": string,"duration_ms": number,"feature": string,"id": string,"input_tokens": number,"model": string,"outcome": string,"output_tokens": number,"staff_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"duration_ms"?: number,"feature": string,"id"?: string,"input_tokens"?: number,"model": string,"outcome": string,"output_tokens"?: number,"staff_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"duration_ms"?: number,"feature"?: string,"id"?: string,"input_tokens"?: number,"model"?: string,"outcome"?: string,"output_tokens"?: number,"staff_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"audit_logs": {
                   Row: {
                     "action": string,"actor_id": string | null,"actor_type": string,"created_at": string,"detail": NonNullable<Json>,"id": string,"target_id": string | null,"target_type": string | null
                   }
@@ -125,14 +139,14 @@ isOneToOne: false
                   ]
                 },"email_messages": {
                   Row: {
-                    "attempts": number,"body": string,"dedupe_key": string,"error": string | null,"event_id": string | null,"id": string,"is_marketing": boolean,"locked_until": string | null,"member_id": string | null,"order_id": string | null,"queued_at": string,"sent_at": string | null,"ses_message_id": string | null,"status": string,"subject": string,"template_key": string,"to_email": string,"updated_at": string
+                    "attempts": number,"body": string,"dedupe_key": string,"error": string | null,"event_id": string | null,"id": string,"is_marketing": boolean,"locked_until": string | null,"member_id": string | null,"order_id": string | null,"queued_at": string,"reply_to": string | null,"sent_at": string | null,"ses_message_id": string | null,"status": string,"subject": string,"template_key": string,"to_email": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempts"?: number,"body": string,"dedupe_key": string,"error"?: string | null,"event_id"?: string | null,"id"?: string,"is_marketing"?: boolean,"locked_until"?: string | null,"member_id"?: string | null,"order_id"?: string | null,"queued_at"?: string,"sent_at"?: string | null,"ses_message_id"?: string | null,"status"?: string,"subject": string,"template_key": string,"to_email": string,"updated_at"?: string
+                    "attempts"?: number,"body": string,"dedupe_key": string,"error"?: string | null,"event_id"?: string | null,"id"?: string,"is_marketing"?: boolean,"locked_until"?: string | null,"member_id"?: string | null,"order_id"?: string | null,"queued_at"?: string,"reply_to"?: string | null,"sent_at"?: string | null,"ses_message_id"?: string | null,"status"?: string,"subject": string,"template_key": string,"to_email": string,"updated_at"?: string
                   }
                   Update: {
-                    "attempts"?: number,"body"?: string,"dedupe_key"?: string,"error"?: string | null,"event_id"?: string | null,"id"?: string,"is_marketing"?: boolean,"locked_until"?: string | null,"member_id"?: string | null,"order_id"?: string | null,"queued_at"?: string,"sent_at"?: string | null,"ses_message_id"?: string | null,"status"?: string,"subject"?: string,"template_key"?: string,"to_email"?: string,"updated_at"?: string
+                    "attempts"?: number,"body"?: string,"dedupe_key"?: string,"error"?: string | null,"event_id"?: string | null,"id"?: string,"is_marketing"?: boolean,"locked_until"?: string | null,"member_id"?: string | null,"order_id"?: string | null,"queued_at"?: string,"reply_to"?: string | null,"sent_at"?: string | null,"ses_message_id"?: string | null,"status"?: string,"subject"?: string,"template_key"?: string,"to_email"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -217,14 +231,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "canceled_at": string | null,"contents": string | null,"created_at": string,"deadline_at": string,"delivery_method": string,"delivery_note": string | null,"fiscal_year": number,"held_on": string | null,"id": string,"jacket_image_path": string | null,"late_delivery_note": string | null,"late_enabled": boolean,"late_production_fixed_at": string | null,"late_until": string | null,"name": string,"production_fixed_at": string | null,"sale_start_notified_at": string | null,"sale_starts_at": string,"school_id": string,"shipping_fee": number | null,"status": string,"updated_at": string
+                    "canceled_at": string | null,"contents": string | null,"created_at": string,"deadline_at": string,"delivery_method": string,"delivery_note": string | null,"fiscal_year": number,"held_on": string | null,"id": string,"jacket_image_path": string | null,"late_delivery_note": string | null,"late_enabled": boolean,"late_production_fixed_at": string | null,"late_until": string | null,"name": string,"production_fixed_at": string | null,"sale_start_notified_at": string | null,"sale_starts_at": string,"school_id": string,"shipping_fee": number | null,"status": string,"target_grades": (string)[],"target_scope": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canceled_at"?: string | null,"contents"?: string | null,"created_at"?: string,"deadline_at": string,"delivery_method": string,"delivery_note"?: string | null,"fiscal_year": number,"held_on"?: string | null,"id"?: string,"jacket_image_path"?: string | null,"late_delivery_note"?: string | null,"late_enabled"?: boolean,"late_production_fixed_at"?: string | null,"late_until"?: string | null,"name": string,"production_fixed_at"?: string | null,"sale_start_notified_at"?: string | null,"sale_starts_at": string,"school_id": string,"shipping_fee"?: number | null,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"contents"?: string | null,"created_at"?: string,"deadline_at": string,"delivery_method": string,"delivery_note"?: string | null,"fiscal_year": number,"held_on"?: string | null,"id"?: string,"jacket_image_path"?: string | null,"late_delivery_note"?: string | null,"late_enabled"?: boolean,"late_production_fixed_at"?: string | null,"late_until"?: string | null,"name": string,"production_fixed_at"?: string | null,"sale_start_notified_at"?: string | null,"sale_starts_at": string,"school_id": string,"shipping_fee"?: number | null,"status"?: string,"target_grades"?: (string)[],"target_scope"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "canceled_at"?: string | null,"contents"?: string | null,"created_at"?: string,"deadline_at"?: string,"delivery_method"?: string,"delivery_note"?: string | null,"fiscal_year"?: number,"held_on"?: string | null,"id"?: string,"jacket_image_path"?: string | null,"late_delivery_note"?: string | null,"late_enabled"?: boolean,"late_production_fixed_at"?: string | null,"late_until"?: string | null,"name"?: string,"production_fixed_at"?: string | null,"sale_start_notified_at"?: string | null,"sale_starts_at"?: string,"school_id"?: string,"shipping_fee"?: number | null,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"contents"?: string | null,"created_at"?: string,"deadline_at"?: string,"delivery_method"?: string,"delivery_note"?: string | null,"fiscal_year"?: number,"held_on"?: string | null,"id"?: string,"jacket_image_path"?: string | null,"late_delivery_note"?: string | null,"late_enabled"?: boolean,"late_production_fixed_at"?: string | null,"late_until"?: string | null,"name"?: string,"production_fixed_at"?: string | null,"sale_start_notified_at"?: string | null,"sale_starts_at"?: string,"school_id"?: string,"shipping_fee"?: number | null,"status"?: string,"target_grades"?: (string)[],"target_scope"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -232,6 +246,32 @@ isOneToOne: false
       columns: ["school_id"]
 isOneToOne: false
       referencedRelation: "schools"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inquiries": {
+                  Row: {
+                    "body": string,"category": string,"checked_at": string | null,"created_at": string,"dedupe_key": string | null,"draft_body": string,"draft_subject": string,"drafted_by": string,"findings": NonNullable<Json>,"from_email": string,"from_name": string,"id": string,"member_id": string | null,"order_id": string | null,"purged_at": string | null,"received_at": string,"replied_at": string | null,"replied_by": string | null,"reply_body": string | null,"source": string,"status": string,"subject": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"category"?: string,"checked_at"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"draft_body"?: string,"draft_subject"?: string,"drafted_by"?: string,"findings"?: NonNullable<Json>,"from_email"?: string,"from_name"?: string,"id"?: string,"member_id"?: string | null,"order_id"?: string | null,"purged_at"?: string | null,"received_at"?: string,"replied_at"?: string | null,"replied_by"?: string | null,"reply_body"?: string | null,"source": string,"status"?: string,"subject"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: string,"category"?: string,"checked_at"?: string | null,"created_at"?: string,"dedupe_key"?: string | null,"draft_body"?: string,"draft_subject"?: string,"drafted_by"?: string,"findings"?: NonNullable<Json>,"from_email"?: string,"from_name"?: string,"id"?: string,"member_id"?: string | null,"order_id"?: string | null,"purged_at"?: string | null,"received_at"?: string,"replied_at"?: string | null,"replied_by"?: string | null,"reply_body"?: string | null,"source"?: string,"status"?: string,"subject"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inquiries_member_id_fkey"
+      columns: ["member_id"]
+isOneToOne: false
+      referencedRelation: "members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inquiries_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
       referencedColumns: ["id"]
     }
                   ]
@@ -413,14 +453,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "canceled_at": string | null,"created_at": string,"event_id": string,"id": string,"kind": string,"late_price": number | null,"late_sale": boolean,"media": string,"name": string,"price": number,"second_price": number | null,"sort_order": number,"status": string,"updated_at": string
+                    "canceled_at": string | null,"created_at": string,"event_id": string,"id": string,"kind": string,"late_price": number | null,"late_sale": boolean,"media": string,"name": string,"price": number,"second_price": number | null,"sort_order": number,"status": string,"target_grades": (string)[],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canceled_at"?: string | null,"created_at"?: string,"event_id": string,"id"?: string,"kind": string,"late_price"?: number | null,"late_sale"?: boolean,"media": string,"name": string,"price": number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"created_at"?: string,"event_id": string,"id"?: string,"kind": string,"late_price"?: number | null,"late_sale"?: boolean,"media": string,"name": string,"price": number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"target_grades"?: (string)[],"updated_at"?: string
                   }
                   Update: {
-                    "canceled_at"?: string | null,"created_at"?: string,"event_id"?: string,"id"?: string,"kind"?: string,"late_price"?: number | null,"late_sale"?: boolean,"media"?: string,"name"?: string,"price"?: number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"updated_at"?: string
+                    "canceled_at"?: string | null,"created_at"?: string,"event_id"?: string,"id"?: string,"kind"?: string,"late_price"?: number | null,"late_sale"?: boolean,"media"?: string,"name"?: string,"price"?: number,"second_price"?: number | null,"sort_order"?: number,"status"?: string,"target_grades"?: (string)[],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -588,6 +628,16 @@ isOneToOne: false
             "acquire_job_lock":
 { Args: { "p_holder": string,"p_name": string,"p_ttl": string }; Returns: boolean
                            },
+"admin_duplicate_orders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "child_name": string,"event_id": string,"event_name": string,"order_nos": (string)[],"product_name": string
+            }[]
+                           },
+"admin_work_queue":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "event_id": string,"event_name": string,"kind": string,"orders": number,"quantity": number,"school_name": string
+            }[]
+                           },
 "apply_paid_cancellation":
 { Args: { "p_actor": string,"p_expected_total": number,"p_item_ids": (string)[],"p_lines": Json,"p_method": string,"p_order_id": string,"p_reason": string,"p_shipping_fee": number,"p_subtotal": number,"p_system_fee": number }; Returns: string
                            },
@@ -599,6 +649,9 @@ isOneToOne: false
                            },
 "cancel_unpaid_order":
 { Args: { "p_order_id": string,"p_reason": string }; Returns: boolean
+                           },
+"check_school_code":
+{ Args: { "p_code": string,"p_ip_hash": string,"p_max_failures"?: number,"p_member_id": string,"p_window"?: string }; Returns: Json
                            },
 "claim_email_batch":
 { Args: { "p_lease"?: string,"p_limit": number }; Returns: {
@@ -613,6 +666,7 @@ isOneToOne: false
 "member_id": string | null,
 "order_id": string | null,
 "queued_at": string,
+"reply_to": string | null,
 "sent_at": string | null,
 "ses_message_id": string | null,
 "status": string,
@@ -627,8 +681,14 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"class_name_key":
+{ Args: { "p": string }; Returns: string
+                           },
 "copy_classes":
 { Args: { "p_from_year": number,"p_school_id": string,"p_to_year": number }; Returns: number
+                           },
+"correct_child":
+{ Args: { "p_child_id": string,"p_class_id": string,"p_fiscal_year": number,"p_full_name": string,"p_full_name_kana": string }; Returns: number
                            },
 "create_order":
 { Args: { "p_items": Json,"p_order": Json }; Returns: {
@@ -641,6 +701,11 @@ isOneToOne: false
 "event_audience":
 { Args: { "p_event_id": string,"p_unordered_only": boolean }; Returns: {
               "child_names": (string)[],"email": string,"full_name": string,"member_id": string,"unordered_child_names": (string)[]
+            }[]
+                           },
+"find_or_create_class":
+{ Args: { "p_fiscal_year": number,"p_grade_label": string,"p_grade_order": number,"p_max_per_grade"?: number,"p_name": string,"p_school_id": string }; Returns: {
+              "class_id": string,"created": boolean
             }[]
                            },
 "fix_production_counts":
@@ -681,20 +746,22 @@ isOneToOne: false
 "mark_order_pending":
 { Args: { "p_details": Json,"p_order_id": string,"p_payment_intent_id": string }; Returns: boolean
                            },
-"check_school_code":
-{ Args: { "p_code": string,"p_ip_hash": string,"p_max_failures"?: number,"p_member_id": string,"p_window"?: string }; Returns: Json
+"merge_classes":
+{ Args: { "p_from": string,"p_to": string }; Returns: Json
                            },
-"correct_child":
-{ Args: { "p_child_id": string,"p_class_id": string,"p_fiscal_year": number,"p_full_name": string,"p_full_name_kana": string }; Returns: number
-                           },
-"register_school_code":
-{ Args: { "p_class_id": string,"p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
-                           },
-"replace_school_code":
-{ Args: { "p_fiscal_year": number,"p_new_code": string,"p_school_id": string,"p_staff_id": string }; Returns: string
+"pending_signup":
+{ Args: { "p_email": string }; Returns: {
+              "code_sent_at": string,"signup_id": string,"user_id": string
+            }[]
                            },
 "register_code":
 { Args: { "p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
+                           },
+"register_school_child":
+{ Args: { "p_class_name": string,"p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_grade_label": string,"p_grade_order": number,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
+                           },
+"register_school_code":
+{ Args: { "p_class_id": string,"p_code": string,"p_full_name": string,"p_full_name_kana": string,"p_ip_hash": string,"p_max_accounts": number,"p_max_failures"?: number,"p_member_id": string,"p_target_child_id": string,"p_window"?: string }; Returns: Json
                            },
 "reissue_code":
 { Args: { "p_code_id": string,"p_new_code": string }; Returns: string
@@ -702,10 +769,22 @@ isOneToOne: false
 "release_job_lock":
 { Args: { "p_error"?: string,"p_holder": string,"p_name": string }; Returns: undefined
                            },
-"pending_signup":
-{ Args: { "p_email": string }; Returns: { "user_id": string, "code_sent_at": string | null, "signup_id": string | null }[] }
+"replace_school_code":
+{ Args: { "p_fiscal_year": number,"p_new_code": string,"p_school_id": string,"p_staff_id": string }; Returns: string
+                           },
 "resolve_proxy_child":
 { Args: { "p_class_id": string,"p_full_name": string,"p_full_name_kana": string }; Returns: string
+                           },
+"school_name_key":
+{ Args: { "p_name": string }; Returns: string
+                           },
+"school_year_counts":
+{ Args: { "p_fiscal_year": number }; Returns: {
+              "children": number,"classes": number,"school_id": string
+            }[]
+                           },
+"sync_event_targets":
+{ Args: { "p_event_id": string }; Returns: undefined
                            }
           }
           Enums: {

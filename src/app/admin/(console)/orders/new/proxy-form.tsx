@@ -1,22 +1,27 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { AssistPaste } from "@/components/admin/assist-paste";
 import { inputClass, selectClass } from "@/components/admin/ui";
-import { useKeepInput } from "@/components/forms/keep-input";
+import { noReset, showFirstError } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { Textarea } from "@/components/ui/textarea";
+import type { OrderDraft, ReadResult } from "@/lib/domain/assist/types";
+import { classNameKey } from "@/lib/domain/grades";
 import { calcOrder, formatYen, type PricingProduct } from "@/lib/domain/pricing";
-import { initialFormState, type FormState } from "@/lib/form";
+import type { ProxyState } from "./actions";
 
-type Product = PricingProduct & { label: string; classIds: string[] };
+type Product = PricingProduct & { label: string; classIds: string[]; grades: string[] };
 type Method = "konbini" | "bank_transfer" | "cash";
+type Kid = { grade: string; className: string; name: string; kana: string; qty: Record<string, number>; separate: boolean };
 
 const METHOD_LABEL: Record<Method, string> = {
   konbini: "コンビニ払い（払込票を印刷して渡す）",
   bank_transfer: "銀行振込（振込先を印刷して渡す）",
   cash: "現金（移行期間のみ。入金は注文の詳細で記録）",
 };
+const emptyKid = (): Kid => ({ grade: "", className: "", name: "", kana: "", qty: {}, separate: false });
 
 function Field({ label, required, children, hint }: { label: string; required?: boolean; children: React.ReactNode; hint?: string }) {
   return (
@@ -32,209 +37,237 @@ function Field({ label, required, children, hint }: { label: string; required?: 
 }
 
 /** A09 の入力。金額は calcOrder で画面上でも計算し、確定の値はサーバーで計算し直す */
-export function ProxyOrderForm({
-  action,
-  isLate,
-  deliveryMethod,
-  shippingFee,
-  systemFeePercent,
-  classes,
-  products,
-  methods,
-}: {
-  action: (prev: FormState, fd: FormData) => Promise<FormState>;
+export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippingFee, systemFeePercent, grades, classes, products, methods, firstKey }: {
+  action: (prev: ProxyState, fd: FormData) => Promise<ProxyState>;
+  eventId: string;
   isLate: boolean;
   deliveryMethod: "school" | "mail" | "either";
   shippingFee: number;
   systemFeePercent: number;
-  classes: { id: string; label: string }[];
+  /** 行事の対象の学年 */
+  grades: string[];
+  /** 登録のあるクラス（対象のものだけ） */
+  classes: { id: string; grade: string; name: string }[];
   products: Product[];
   methods: { konbini: boolean; bank_transfer: boolean };
+  firstKey: string;
 }) {
-  const [state, formAction] = useActionState(action, initialFormState);
+  const [state, formAction] = useActionState(action, {});
+  const formRef = useRef<HTMLFormElement>(null);
   const fixedDelivery: "school" | "mail" | null = isLate ? "mail" : deliveryMethod === "either" ? null : deliveryMethod;
-  const [classId, setClassId] = useState("");
-  // エラーで戻ったときに、選んでいたクラス・受け取り方法・支払い方法が最初の選択に戻らないようにする
-  const [formRef, keepInput] = useKeepInput(state);
+  const [kids, setKids] = useState<Kid[]>([emptyKid()]);
   const [delivery, setDelivery] = useState<"school" | "mail">(fixedDelivery ?? "school");
-  const [qty, setQty] = useState<Record<string, number>>({});
-  const available: Method[] = [...(methods.konbini ? (["konbini"] as const) : []), ...(methods.bank_transfer ? (["bank_transfer"] as const) : []), "cash"];
+  // コンビニ払いはメールアドレスが要るので、はじめは銀行振込にしておく（電話の方はメールがないことが多い）
+  const available: Method[] = [...(methods.bank_transfer ? (["bank_transfer"] as const) : []), ...(methods.konbini ? (["konbini"] as const) : []), "cash"];
   const [method, setMethod] = useState<Method>(available[0]);
-  const [email, setEmail] = useState("");
+  const [buyer, setBuyer] = useState({ name: "", kana: "", phone: "", email: "", postal: "", address: "", memo: "" });
+  const [phoneLater, setPhoneLater] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  // 画面を開いたときの番号を持ち続ける（続けて押しても、注文は1件だけ）
+  const [requestKey] = useState(firstKey);
+  useEffect(() => {
+    if (state.message && formRef.current) showFirstError(formRef.current);
+  }, [state]);
 
-  const usable = products.filter((p) => p.classIds.length === 0 || (classId !== "" && p.classIds.includes(classId)));
-  const pricing = useMemo(() => {
-    const lines = usable.filter((p) => (qty[p.id] ?? 0) > 0).map((p, i) => ({ lineNo: i + 1, productId: p.id, quantity: qty[p.id] }));
-    if (lines.length === 0) return null;
+  const set = (i: number, patch: Partial<Kid>) => {
+    setConfirmed(false);
+    setKids((list) => list.map((k, j) => (j === i ? { ...k, ...patch } : k)));
+  };
+  const allows = (p: Product, k: Kid) => {
+    if (p.grades.length > 0 && !p.grades.includes(k.grade)) return false;
+    if (p.classIds.length === 0) return true;
+    const c = classes.find((x) => x.grade === k.grade && classNameKey(x.name) === classNameKey(k.className));
+    return Boolean(c && p.classIds.includes(c.id));
+  };
+  const wide = fixedDelivery ?? delivery;
+  const lines = kids.flatMap((k) => products.filter((p) => allows(p, k) && (k.qty[p.id] ?? 0) > 0).map((p) => ({ kid: k, product: p, quantity: k.qty[p.id] })));
+  let pricing: ReturnType<typeof calcOrder> | null = null;
+  if (lines.length > 0) {
     try {
-      return calcOrder({ lines, products: new Map(usable.map((p) => [p.id, p])), isLate, deliveryMethod: delivery, shippingFee, systemFeePercent });
+      pricing = calcOrder({ lines: lines.map((l, i) => ({ lineNo: i + 1, productId: l.product.id, quantity: l.quantity })), products: new Map(products.map((p) => [p.id, p])), isLate, deliveryMethod: wide, shippingFee, systemFeePercent });
     } catch {
-      return null;
+      pricing = null;
     }
-  }, [usable, qty, isLate, delivery, shippingFee, systemFeePercent]);
+  }
 
-  const effectiveDelivery = fixedDelivery ?? delivery;
+  const applyDraft = ({ draft: d }: ReadResult<OrderDraft>) => {
+    setConfirmed(false);
+    if (d.children.length > 0) {
+      setKids((old) =>
+        d.children.map((c, i) => {
+          const before = old[i] ?? emptyKid();
+          return { ...before, grade: c.grade && grades.includes(c.grade) ? c.grade : before.grade, className: c.className ?? before.className, name: c.name ?? before.name, kana: c.kana ?? before.kana, qty: { ...before.qty, ...c.quantities } };
+        }),
+      );
+    }
+    setBuyer((b) => ({ ...b, name: d.buyerName ?? b.name, kana: d.buyerKana ?? b.kana, phone: d.buyerPhone ?? b.phone, email: d.buyerEmail ?? b.email, postal: d.postalCode ?? b.postal, address: d.address ?? b.address }));
+    if (d.deliveryMethod && !fixedDelivery) setDelivery(d.deliveryMethod);
+    if (d.paymentMethod && available.includes(d.paymentMethod)) setMethod(d.paymentMethod);
+  };
+
+  const payload = JSON.stringify({
+    children: kids.map((k) => ({ grade: k.grade, className: k.className, name: k.name, kana: k.kana, separate: k.separate, quantities: Object.fromEntries(products.filter((p) => allows(p, k)).map((p) => [p.id, k.qty[p.id] ?? 0])) })),
+    deliveryMethod: wide, buyerName: buyer.name, buyerKana: buyer.kana, buyerPhone: buyer.phone, phoneLater, buyerEmail: buyer.email.trim(), shipPostalCode: buyer.postal, shipAddress: buyer.address,
+    paymentMethod: method, memo: buyer.memo, confirmed, requestKey,
+  });
+  const text = (key: keyof typeof buyer) => ({ value: buyer[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => { setConfirmed(false); setBuyer({ ...buyer, [key]: e.target.value }); }, autoComplete: "off", className: `${inputClass} h-10 w-full` });
 
   return (
-    <form ref={formRef} onSubmit={keepInput} action={formAction} className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-      <div className="space-y-6">
-        {state.message ? <Notice tone={state.ok ? "success" : "error"}>{state.message}</Notice> : null}
+    <div className="space-y-5">
+      <AssistPaste<OrderDraft>
+        kind="order"
+        title="電話のメモ・申込書の文を貼る（なくても作れます）"
+        placeholder={"例：6年2組 中村さくら（なかむらさくら） BD1枚\nお母さん 中村恵子 090-0000-0000 銀行振込"}
+        extra={{ eventId }}
+        onRead={applyDraft}
+      />
+      <form ref={formRef} action={formAction} onReset={noReset} className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+        <input type="hidden" name="payload" value={payload} />
+        <div className="space-y-6">
+          {state.message ? <Notice tone="error">{state.message}</Notice> : null}
 
-        <fieldset className="space-y-3">
-          <legend className="mb-2 text-base font-bold">お子さま</legend>
-          <Field label="学年・クラス" required>
-            <select name="classId" required value={classId} onChange={(e) => setClassId(e.target.value)} className={`${selectClass} h-10 w-full max-w-sm`}>
-              <option value="" disabled>選ぶ</option>
-              {classes.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </select>
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="お名前" required><input name="childName" required maxLength={40} defaultValue={state.values?.childName} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-            <Field label="ふりがな" required hint="同じクラスにふりがなが同じお子さまがいれば、そのお子さまの注文になります">
-              <input name="childKana" required maxLength={60} defaultValue={state.values?.childKana} className={`${inputClass} h-10 w-full`} autoComplete="off" />
-            </Field>
-          </div>
-          {state.values?.sameKana ? (
-            <label className="flex items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm font-bold">
-              <input type="checkbox" name="separateChild" className="size-4" />
-              {state.values.sameKana}さんとは別のお子さまとして登録する
-            </label>
-          ) : null}
-        </fieldset>
-
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-base font-bold">商品と枚数</legend>
-          {isLate ? <p className="text-sm text-muted-foreground">締切後の注文です。全枚数が締切後の価格になり、郵送でのお届けになります。</p> : null}
-          <ul className="divide-y rounded-xl border">
-            {products.map((p) => {
-              const ok = usable.includes(p);
-              const unit = isLate ? (p.latePrice ?? p.price) : p.price;
-              return (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm">
-                  <div>
-                    <p className="font-bold">{p.label}</p>
-                    <p className="text-muted-foreground">
-                      {formatYen(unit)}
-                      {!isLate && p.secondPrice !== null ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
-                      {p.classIds.length > 0 ? "　対象のクラスだけ" : ""}
-                    </p>
-                  </div>
-                  <label className="flex items-center gap-2">
-                    <span className="sr-only">{p.label}の枚数</span>
-                    <input
-                      type="number"
-                      name={`qty:${p.id}`}
-                      min={0}
-                      max={20}
-                      inputMode="numeric"
-                      disabled={!ok}
-                      value={ok ? (qty[p.id] ?? 0) : 0}
-                      onChange={(e) => setQty({ ...qty, [p.id]: Math.max(0, Math.min(20, Number(e.target.value) || 0)) })}
-                      className={`${inputClass} h-10 w-20 text-right`}
-                    />
-                    <span>枚</span>
-                  </label>
-                  {!ok && classId ? <p className="w-full text-xs text-muted-foreground">このクラスでは買えません</p> : null}
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
-
-        <fieldset className="space-y-3">
-          <legend className="mb-2 text-base font-bold">受け取り</legend>
-          {fixedDelivery ? (
-            <>
-              <input type="hidden" name="deliveryMethod" value={fixedDelivery} />
-              <p className="text-sm">{fixedDelivery === "school" ? "学校・園でお渡し" : "郵送"}（この行事はこの方法だけです）</p>
-            </>
-          ) : (
-            <div className="flex flex-wrap gap-4 text-sm">
-              {(["school", "mail"] as const).map((m) => (
-                <label key={m} className="flex items-center gap-2">
-                  <input type="radio" name="deliveryMethod" value={m} checked={delivery === m} onChange={() => setDelivery(m)} className="size-4" />
-                  {m === "school" ? "学校・園でお渡し" : `郵送（送料 ${formatYen(shippingFee)}、DVD・Blu-rayがあるとき）`}
-                </label>
-              ))}
-            </div>
-          )}
-        </fieldset>
-
-        <fieldset className="space-y-3">
-          <legend className="mb-2 text-base font-bold">注文者</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="お名前" required><input name="buyerName" required maxLength={40} defaultValue={state.values?.buyerName} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-            <Field label="ふりがな"><input name="buyerKana" maxLength={60} defaultValue={state.values?.buyerKana} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-            <Field label="電話番号" required><input name="buyerPhone" type="tel" required maxLength={20} defaultValue={state.values?.buyerPhone} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-            <Field label="メールアドレス" required={method === "konbini"} hint="あれば、支払いの案内と注文のお知らせをメールでも送ります">
-              <input name="buyerEmail" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} className={`${inputClass} h-10 w-full`} autoComplete="off" />
-            </Field>
-          </div>
-          {effectiveDelivery === "mail" ? (
-            <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
-              <Field label="郵便番号" required><input name="shipPostalCode" required maxLength={10} inputMode="numeric" defaultValue={state.values?.shipPostalCode} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-              <Field label="住所" required hint="お届け先の宛名は、注文者のお名前になります"><input name="shipAddress" required maxLength={200} defaultValue={state.values?.shipAddress} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
-            </div>
-          ) : null}
-        </fieldset>
-
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-base font-bold">支払い方法</legend>
-          {available.map((m) => (
-            <label key={m} className="flex items-center gap-2 text-sm">
-              <input type="radio" name="paymentMethod" value={m} checked={method === m} onChange={() => setMethod(m)} className="size-4" />
-              {METHOD_LABEL[m]}
-            </label>
-          ))}
-          {!methods.konbini || !methods.bank_transfer ? (
-            <p className="text-xs text-muted-foreground">設定でオフの支払い方法は出していません。</p>
-          ) : null}
-          {method === "konbini" && !email ? (
-            <Notice tone="warning">コンビニ払いには注文者のメールアドレスが必要です。メールがない方は、銀行振込か現金にしてください。</Notice>
-          ) : null}
-        </fieldset>
-
-        <Field label="メモ（社内用）">
-          <Textarea name="memo" maxLength={1000} rows={2} defaultValue={state.values?.memo} />
-        </Field>
-      </div>
-
-      <aside aria-label="金額" className="h-fit space-y-3 rounded-xl border-2 border-ink p-4 lg:sticky lg:top-4">
-        <h3 className="font-bold">金額</h3>
-        {pricing ? (
-          <dl className="space-y-1 text-sm">
-            {pricing.lines.map((l) => {
-              const p = usable.find((x) => x.id === l.productId)!;
-              return (
-                <div key={l.lineNo} className="flex justify-between gap-2">
-                  <dt>{p.label} ×{l.quantity}</dt>
-                  <dd className="whitespace-nowrap">{formatYen(l.amount)}</dd>
+          {kids.map((kid, i) => {
+            const known = classes.filter((c) => c.grade === kid.grade);
+            return (
+              <fieldset key={i} className="space-y-3 rounded-xl border p-4">
+                <legend className="px-1 text-base font-bold">お子さま{kids.length > 1 ? ` ${i + 1}人目` : ""}</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="学年" required>
+                    <select aria-label={`学年${i ? ` ${i + 1}人目` : ""}`} required value={kid.grade} onChange={(e) => set(i, { grade: e.target.value, className: "" })} className={`${selectClass} h-10 w-full`}>
+                      <option value="" disabled>選ぶ</option>
+                      {grades.map((g) => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="クラス" required>
+                    <input aria-label={`クラス${i ? ` ${i + 1}人目` : ""}`} required maxLength={20} value={kid.className} placeholder="例：1組" onChange={(e) => set(i, { className: e.target.value })} className={`${inputClass} h-10 w-full`} autoComplete="off" />
+                  </Field>
                 </div>
-              );
-            })}
-            <div className="flex justify-between gap-2 border-t pt-1">
-              <dt>送料</dt>
-              <dd>{formatYen(pricing.shippingFee)}</dd>
+                {known.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 text-sm" aria-label="登録のあるクラス">
+                    {known.map((c) => {
+                      const on = classNameKey(kid.className) !== "" && classNameKey(kid.className) === classNameKey(c.name);
+                      return <button key={c.id} type="button" aria-pressed={on} onClick={() => set(i, { className: c.name })} className={`min-h-8 rounded-lg border px-3 ${on ? "border-2 border-brand bg-[#fdf6f1] font-bold" : "bg-white"}`}>{on ? "✓ " : ""}{c.name}</button>;
+                    })}
+                  </div>
+                ) : null}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="お名前" required><input aria-label={`お子さまのお名前${i ? ` ${i + 1}人目` : ""}`} required maxLength={40} value={kid.name} onChange={(e) => set(i, { name: e.target.value })} className={`${inputClass} h-10 w-full`} autoComplete="off" /></Field>
+                  <Field label="ふりがな" required hint="同じクラスにふりがなが同じお子さまがいれば、そのお子さまの注文になります">
+                    <input aria-label={`お子さまのふりがな${i ? ` ${i + 1}人目` : ""}`} required maxLength={60} value={kid.kana} onChange={(e) => set(i, { kana: e.target.value })} className={`${inputClass} h-10 w-full`} autoComplete="off" />
+                  </Field>
+                </div>
+                {state.sameKana?.[i] || kid.separate ? (
+                  <label className="flex items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm font-bold">
+                    <input type="checkbox" checked={kid.separate} onChange={(e) => set(i, { separate: e.target.checked })} className="size-4" />
+                    {state.sameKana?.[i] ? `${state.sameKana[i]}さんとは` : ""}別のお子さまとして登録する
+                  </label>
+                ) : null}
+                <ul className="divide-y rounded-xl border">
+                  {products.map((p) => {
+                    const ok = allows(p, kid);
+                    const unit = isLate ? (p.latePrice ?? p.price) : p.price;
+                    const limited = p.grades.length ? `${p.grades.join("・")}だけ` : p.classIds.length ? "対象のクラスだけ" : "";
+                    return (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                        <div>
+                          <p className="font-bold">{p.label}</p>
+                          <p className="text-muted-foreground">
+                            {formatYen(unit)}
+                            {!isLate && p.secondPrice !== null ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
+                            {limited ? `　${limited}` : ""}
+                          </p>
+                        </div>
+                        <label className="flex items-center gap-2">
+                          <span className="sr-only">{p.label}の枚数{i ? ` ${i + 1}人目` : ""}</span>
+                          <input type="number" min={0} max={20} inputMode="numeric" disabled={!ok} value={ok ? (kid.qty[p.id] ?? 0) : 0} onFocus={(e) => e.target.select()} onChange={(e) => set(i, { qty: { ...kid.qty, [p.id]: Math.max(0, Math.min(20, Number(e.target.value) || 0)) } })} className={`${inputClass} h-10 w-20 text-right`} />
+                          <span>枚</span>
+                        </label>
+                        {!ok && kid.grade ? <p className="w-full text-xs text-muted-foreground">この学年・クラスでは買えません</p> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {kids.length > 1 ? <button type="button" onClick={() => setKids(kids.filter((_, j) => j !== i))} className="text-sm text-muted-foreground underline">このお子さまを外す</button> : null}
+              </fieldset>
+            );
+          })}
+          {kids.length < 6 ? <button type="button" onClick={() => setKids([...kids, emptyKid()])} className="text-sm font-bold text-brand underline">＋ きょうだいを追加する（1つの注文にまとまります）</button> : null}
+          {isLate ? <p className="text-sm text-muted-foreground">締切後の注文です。全枚数が締切後の価格になり、郵送でのお届けになります。</p> : null}
+
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-base font-bold">受け取り</legend>
+            {fixedDelivery ? <p className="text-sm">{fixedDelivery === "school" ? "学校・園でお渡し" : "郵送"}（この行事はこの方法だけです）</p> : (
+              <div className="flex flex-wrap gap-4 text-sm">
+                {(["school", "mail"] as const).map((m) => (
+                  <label key={m} className="flex items-center gap-2">
+                    <input type="radio" name="deliveryChoice" value={m} checked={delivery === m} onChange={() => setDelivery(m)} className="size-4" />
+                    {m === "school" ? "学校・園でお渡し" : `郵送（送料 ${formatYen(shippingFee)}、DVD・Blu-rayがあるとき）`}
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
+
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-base font-bold">注文者</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="お名前" required><input aria-label="注文者のお名前" required maxLength={40} {...text("name")} /></Field>
+              <Field label="ふりがな"><input aria-label="注文者のふりがな" maxLength={60} {...text("kana")} /></Field>
+              <div className="space-y-1">
+                <Field label="電話番号" required={!phoneLater}><input aria-label="電話番号" type="tel" required={!phoneLater} maxLength={20} {...text("phone")} /></Field>
+                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={phoneLater} onChange={(e) => setPhoneLater(e.target.checked)} className="size-4" />まだ聞いていない（あとで聞く。注文の「要対応」に残ります）</label>
+              </div>
+              <Field label="メールアドレス" required={method === "konbini"} hint="あれば、支払いの案内と注文のお知らせをメールでも送ります"><input aria-label="メールアドレス" type="email" {...text("email")} maxLength={200} /></Field>
             </div>
-            {systemFeePercent > 0 ? (
-              <div className="flex justify-between gap-2">
-                <dt>システム利用料（{systemFeePercent}%）</dt>
-                <dd>{formatYen(pricing.systemFee)}</dd>
+            {!buyer.email ? <p className="text-xs text-muted-foreground">メールアドレスがない方には、支払い期限・発送などのお知らせが届きません。支払い期限が近づくと、ダッシュボードの「今日やること」に出ます。</p> : null}
+            {wide === "mail" ? (
+              <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+                <Field label="郵便番号" required><input aria-label="郵便番号" required inputMode="numeric" {...text("postal")} maxLength={10} /></Field>
+                <Field label="住所" required hint="お届け先の宛名は、注文者のお名前になります"><input aria-label="住所" required {...text("address")} maxLength={200} /></Field>
               </div>
             ) : null}
-            <div className="flex justify-between gap-2 text-base font-bold">
-              <dt>合計</dt>
-              <dd>{formatYen(pricing.total)}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-sm text-muted-foreground">商品の枚数を入れると、ここに金額が出ます。</p>
-        )}
-        <SubmitButton size="lg" className="w-full" disabled={!pricing} pendingLabel="注文を作っています…">
-          注文を作る
-        </SubmitButton>
-        <p className="text-xs text-muted-foreground">作ったあと、払込票・振込先（現金は注文の控え）を印刷する画面に進みます。</p>
-      </aside>
-    </form>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-base font-bold">支払い方法</legend>
+            {available.map((m) => (
+              <label key={m} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="methodChoice" value={m} checked={method === m} onChange={() => setMethod(m)} className="size-4" />
+                {METHOD_LABEL[m]}
+              </label>
+            ))}
+            {!methods.konbini || !methods.bank_transfer ? <p className="text-xs text-muted-foreground">設定でオフの支払い方法は出していません。</p> : null}
+            {method === "konbini" && !buyer.email ? <Notice tone="warning">コンビニ払いには注文者のメールアドレスが必要です。メールがない方は、銀行振込か現金にしてください。</Notice> : null}
+          </fieldset>
+
+          <Field label="メモ（社内用）"><Textarea aria-label="メモ（社内用）" maxLength={1000} rows={2} value={buyer.memo} onChange={(e) => setBuyer({ ...buyer, memo: e.target.value })} /></Field>
+        </div>
+
+        <aside aria-label="金額" className="h-fit space-y-3 rounded-xl border-2 border-ink p-4 lg:sticky lg:top-4">
+          <h3 className="font-bold">金額</h3>
+          {pricing ? (
+            <dl className="space-y-1 text-sm">
+              {pricing.lines.map((l, i) => (
+                <div key={l.lineNo} className="flex justify-between gap-2">
+                  <dt>{kids.length > 1 ? `${lines[i].kid.name || "お子さま"}：` : ""}{lines[i].product.label} ×{l.quantity}</dt>
+                  <dd className="whitespace-nowrap">{formatYen(l.amount)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-2 border-t pt-1"><dt>送料</dt><dd>{formatYen(pricing.shippingFee)}</dd></div>
+              {systemFeePercent > 0 ? <div className="flex justify-between gap-2"><dt>システム利用料（{systemFeePercent}%）</dt><dd>{formatYen(pricing.systemFee)}</dd></div> : null}
+              <div className="flex justify-between gap-2 text-base font-bold"><dt>合計</dt><dd>{formatYen(pricing.total)}</dd></div>
+            </dl>
+          ) : <p className="text-sm text-muted-foreground">商品の枚数を入れると、ここに金額が出ます。</p>}
+          {state.confirm?.length ? (
+            <label className="flex items-start gap-2 rounded-lg border-2 border-ink bg-warn-soft p-3 text-sm font-bold">
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 size-4 shrink-0" />
+              <span>内容を確かめたので、このまま作る</span>
+            </label>
+          ) : null}
+          <SubmitButton size="lg" className="w-full" disabled={!pricing} pendingLabel="注文を作っています…">注文を作る</SubmitButton>
+          <p className="text-xs text-muted-foreground">作ったあと、払込票・振込先（現金は注文の控え）を印刷する画面に進みます。</p>
+        </aside>
+      </form>
+    </div>
   );
 }

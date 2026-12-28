@@ -6,7 +6,10 @@ import { writeAudit } from "@/lib/server/audit";
 import { retryRefund, staffCancel } from "@/lib/server/orders/cancel";
 import { loadOrderByNo } from "@/lib/server/orders/load";
 import { sendOrderMail } from "@/lib/server/orders/mail";
+import { PHONE_MISSING, removeAttention } from "@/lib/server/orders/attention";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
+import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
 import { formatYen } from "@/lib/domain/pricing";
 import { str, type FormState } from "@/lib/form";
 
@@ -113,4 +116,47 @@ export async function markRefundManual(orderNo: string, refundId: string): Promi
   if (error) return { message: "記録できませんでした。もう一度お試しください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.refund_retry", targetType: "order", targetId: orderNo, detail: { refund_id: refundId, manual: true } });
   return done(orderNo, "別の方法で返金したことを記録しました");
+}
+
+/** 代理注文の注文者の連絡先と、まだ送っていない注文のお届け先を直す。直した欄の名前だけを記録に残す（中身は残さない） */
+export async function saveContact(orderNo: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const order = await loadOrderByNo(orderNo);
+  if (!order) return { message: "注文が見つかりません" };
+  const row: { buyer_name?: string; buyer_kana?: string | null; buyer_phone?: string | null; buyer_email?: string | null; ship_name?: string; ship_postal_code?: string; ship_address?: string; ship_phone?: string | null } = {};
+  if (order.channel === "proxy") {
+    const name = str(fd, "buyerName");
+    if (!name || name.length > 40) return { message: "注文者のお名前を、40文字までで入力してください" };
+    const phoneText = str(fd, "buyerPhone");
+    const phone = phoneText ? normalizePhone(phoneText) : null;
+    if (phoneText && !phone) return { message: "電話番号を、市外局番から入力してください（例：0776-56-0000）" };
+    const email = str(fd, "buyerEmail").toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { message: "メールアドレスの形が正しくありません" };
+    row.buyer_name = name;
+    row.buyer_kana = str(fd, "buyerKana").slice(0, 60) || null;
+    row.buyer_phone = phone;
+    row.buyer_email = email || null;
+  }
+  const shipped = order.items.some((i) => i.fulfillment_status === "shipped");
+  if (order.delivery_method === "mail" && !shipped) {
+    const shipName = str(fd, "shipName");
+    const address = str(fd, "shipAddress");
+    const postal = normalizePostalCode(str(fd, "shipPostalCode"));
+    if (!shipName || !address) return { message: "お届け先のお名前と住所を入力してください" };
+    if (!postal) return { message: "郵便番号を7桁で入力してください（例：910-0000）" };
+    row.ship_name = shipName.slice(0, 40);
+    row.ship_address = address.slice(0, 200);
+    row.ship_postal_code = postal;
+    const shipPhoneText = str(fd, "shipPhone");
+    const shipPhone = shipPhoneText ? normalizePhone(shipPhoneText) : null;
+    if (shipPhoneText && !shipPhone) return { message: "お届け先の電話番号を、市外局番から入力してください" };
+    row.ship_phone = shipPhone;
+  }
+  const changed = Object.entries(row).filter(([k, v]) => (order as unknown as Record<string, unknown>)[k] !== v).map(([k]) => k);
+  if (changed.length === 0) return { ok: true, message: "変わったところはありません" };
+  await must(createAdminClient().from("orders").update(row).eq("id", order.id));
+  if (row.buyer_phone) await removeAttention(order.id, PHONE_MISSING);
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.contact", targetType: "order", targetId: orderNo, detail: { changed } });
+  revalidatePath(`/admin/orders/${orderNo}`);
+  return { ok: true, message: "連絡先とお届け先を直しました" };
 }

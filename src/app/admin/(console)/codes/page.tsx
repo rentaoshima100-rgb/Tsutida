@@ -44,7 +44,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="登録コード" description="学校・園ごと、年度ごとに1つで、全員共通のコードです。保護者は最初に1回だけ、このコードとお子さまのクラス・お名前を入力します。" />
+      <PageHeader title="登録コード" description="学校・園ごと、年度ごとに1つで、全員共通のコードです。保護者は最初に1回だけ、このコードとお子さまの学年・クラス・お名前を入力します。" />
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
           <AutoSubmitSelect name="school" defaultValue={schoolId} className={selectClass}>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect>
@@ -55,11 +55,6 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
       </form>
       {!school ? (
         <p className="text-sm text-muted-foreground">学校・園がまだありません。<Link href="/admin/schools" className="text-brand underline">学校・園を登録する</Link></p>
-      ) : classes.length === 0 ? (
-        <div className="space-y-3 rounded-xl border bg-white p-5 text-sm">
-          <p>「{school.name}」には、{year}年度のクラスがまだありません。クラスを作ると、登録コードが自動で発行されます。</p>
-          <Button asChild><Link href={`/admin/schools/${school.id}?year=${year}&from=codes#classes`}>「{school.name}」の{year}年度のクラスを作る</Link></Button>
-        </div>
       ) : (
         <>
           <Panel title={`${school.name}　${year}年度の登録コード（全員共通）`}>
@@ -91,7 +86,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
             )}
           </Panel>
 
-          <Panel title={`登録しているお子さま　${linkedCount}人（クラスの人数の合計 ${capacity}人）${children.length > linkedCount ? `　ほかに、電話注文だけのお子さま ${children.length - linkedCount}人` : ""}`}>
+          <Panel title={`登録しているお子さま　${linkedCount}人${capacity ? `（クラスの人数の合計 ${capacity}人）` : ""}${children.length > linkedCount ? `　ほかに、電話注文だけのお子さま ${children.length - linkedCount}人` : ""}`}>
             <div className="mb-3 flex flex-wrap gap-1.5">
               {[{ id: "", label: "すべて", n: children.length }, ...classes.map((c) => ({ id: c.id, label: `${c.grade_label} ${c.name}`, n: children.filter((x) => x.classId === c.id).length }))].map((t) => (
                 <Link key={t.id} href={`?school=${school.id}&year=${year}${t.id ? `&class=${t.id}` : ""}`} className={`rounded-lg border px-3 py-1.5 text-sm ${t.id === classId ? "border-brand bg-brand text-white" : "bg-white"}`}>

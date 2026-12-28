@@ -1,4 +1,5 @@
 import "server-only";
+import { productAllows } from "@/lib/domain/grades";
 import { createAdminClient } from "@/lib/supabase/server";
 import { saleWindow, type OrderWindow } from "@/lib/domain/deadlines";
 import { getSettings } from "@/lib/server/settings";
@@ -85,7 +86,7 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
     const enr = (enrollments ?? []).find((e) => e.child_id === link.child_id);
     if (!enr || !targetClasses.has(enr.class_id)) continue;
     const productIds = onSale
-      .filter((p) => p.product_targets.length === 0 || p.product_targets.some((t) => t.class_id === enr.class_id))
+      .filter((p) => productAllows(p, { id: enr.class_id, grade_label: enr.class.grade_label }))
       .map((p) => p.id);
     children.push({
       childId: link.child_id,

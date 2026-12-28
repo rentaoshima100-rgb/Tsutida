@@ -6,17 +6,23 @@ import { firstError, z } from "@/lib/zod";
 import { requireStaff } from "@/lib/server/auth";
 import { isStale, rowVersion, STALE_MESSAGE } from "@/lib/server/stale";
 import { writeAudit } from "@/lib/server/audit";
-import { ensureSchoolCode } from "@/lib/server/codes";
+import { activeSchoolCode, ensureSchoolCode } from "@/lib/server/codes";
+import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { SCHOOL_KINDS } from "@/lib/domain/status";
+import { SCHOOL_KINDS, type SchoolKind } from "@/lib/domain/status";
 import { schoolNameKey } from "@/lib/domain/schools";
+import { classNameKey, gradesFor, tidyClassName } from "@/lib/domain/grades";
+import { formatCode } from "@/lib/domain/codes";
+import { fiscalYearOf } from "@/lib/domain/time";
 import { numText, str, type FormState } from "@/lib/form";
 
 // A02 学校・園と、年度ごとの学年・クラス
 
+const DEFAULT_SYSTEM_FEE_PERCENT = 5;
+
 const schoolSchema = z.object({
   name: z.string().min(1, "名前を入力してください").max(60),
-  kind: z.enum(SCHOOL_KINDS),
+  kind: z.enum(SCHOOL_KINDS, "種別を選んでください"),
   systemFeePercent: z.coerce
     .number("システム利用料は数字で入力してください")
     .min(0, "システム利用料は0〜20%で入力してください")
@@ -44,7 +50,7 @@ function duplicateMessage(same: { id: string; name: string }): FormState {
 
 export async function saveSchool(schoolId: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
-  const parsed = schoolSchema.safeParse({ name: str(fd, "name"), kind: str(fd, "kind"), systemFeePercent: numText(fd, "systemFeePercent") || undefined, address: str(fd, "address"), memo: str(fd, "memo") });
+  const parsed = schoolSchema.safeParse({ name: str(fd, "name"), kind: str(fd, "kind"), systemFeePercent: numText(fd, "systemFeePercent") || (schoolId ? undefined : String(DEFAULT_SYSTEM_FEE_PERCENT)), address: str(fd, "address"), memo: str(fd, "memo") });
   if (!parsed.success) return { message: firstError(parsed.error, { name: "名前", kind: "種別", address: "住所", memo: "メモ" }) };
   const admin = createAdminClient();
   const row = { name: parsed.data.name, kind: parsed.data.kind, system_fee_percent: parsed.data.systemFeePercent, address: parsed.data.address || null, memo: parsed.data.memo || null };
@@ -62,8 +68,67 @@ export async function saveSchool(schoolId: string | null, _prev: FormState, fd: 
   const { data, error } = await admin.from("schools").insert(row).select("id").single();
   if (error) return { message: error.code === "23505" ? "同じ名前の学校・園が、すでに登録されています" : "登録できませんでした" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.create", targetType: "school", targetId: data.id, detail: row });
+  const code = await issueNow(data.id, staff.user_id);
   revalidatePath("/admin/schools");
-  return { ok: true, message: `「${row.name}」を登録しました` };
+  return { ok: true, message: `「${row.name}」を登録しました。登録コードは ${code} です`, link: { href: `/admin/events/new?school=${data.id}`, label: "続けて行事を作る" } };
+}
+
+/** 登録したその年度のコードを発行して、コードを返す */
+async function issueNow(schoolId: string, staffId: string): Promise<string> {
+  const year = fiscalYearOf(new Date());
+  if (await ensureSchoolCode(schoolId, year, staffId)) {
+    await writeAudit({ actorId: staffId, actorType: "staff", action: "code.issue", targetType: "school", targetId: schoolId, detail: { year } });
+  }
+  return formatCode((await activeSchoolCode(schoolId, year))?.code ?? "");
+}
+
+/** 名前から種別を決める。決められなければ「一般」にせず、人に選んでもらう */
+const bulkRow = z.object({ name: z.string().min(1).max(60), kind: z.enum(SCHOOL_KINDS) });
+
+/** 名前の一覧を貼って、まとめて登録する。すでにある名前は飛ばす。途中で失敗しても、もう一度押せば残りだけを登録する */
+export async function saveSchools(_prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const names = fd.getAll("bulkName").map(String);
+  const kinds = fd.getAll("bulkKind").map(String);
+  if (names.length === 0) return { message: "学校・園の名前を、1行に1つずつ貼ってください" };
+  if (names.length > 200) return { message: "一度に登録できるのは200件までです" };
+  const rows: { name: string; kind: (typeof SCHOOL_KINDS)[number] }[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const parsed = bulkRow.safeParse({ name: names[i].trim(), kind: kinds[i] });
+    if (!parsed.success) return { message: `${i + 1}件目「${names[i].slice(0, 30)}」の種別を選んでください（名前は60文字まで）` };
+    rows.push(parsed.data);
+  }
+  const admin = createAdminClient();
+  const { data: existing } = await admin.from("schools").select("name");
+  const seen = new Set((existing ?? []).map((s) => schoolNameKey(s.name)));
+  const skipped: string[] = [];
+  const failed: string[] = [];
+  let made = 0;
+  for (const row of rows) {
+    const key = schoolNameKey(row.name);
+    if (seen.has(key)) {
+      skipped.push(row.name);
+      continue;
+    }
+    seen.add(key);
+    const { data, error } = await admin.from("schools").insert({ ...row, system_fee_percent: DEFAULT_SYSTEM_FEE_PERCENT }).select("id").single();
+    if (error) {
+      failed.push(row.name);
+      continue;
+    }
+    await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "school.create", targetType: "school", targetId: data.id, detail: { ...row, bulk: true } });
+    await issueNow(data.id, staff.user_id);
+    made++;
+  }
+  revalidatePath("/admin/schools");
+  return {
+    ok: failed.length === 0,
+    message: [
+      made ? `${made} 件を登録し、登録コードも発行しました` : "新しく登録したものはありません",
+      skipped.length ? `すでにある ${skipped.length} 件は飛ばしました（${skipped.slice(0, 5).join("、")}${skipped.length > 5 ? " ほか" : ""}）` : "",
+      failed.length ? `登録できなかったもの：${failed.join("、")}` : "",
+    ].filter(Boolean).join("。"),
+  };
 }
 
 const classSchema = z.object({
@@ -80,7 +145,7 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
     fiscalYear: str(fd, "fiscalYear"),
     gradeLabel: str(fd, "gradeLabel"),
     gradeOrder: numText(fd, "gradeOrder") || "0",
-    name: str(fd, "name"),
+    name: tidyClassName(str(fd, "name"), str(fd, "gradeLabel")) ?? str(fd, "name"),
     capacity: numText(fd, "capacity") || "0",
   });
   if (!parsed.success) return { message: firstError(parsed.error, { fiscalYear: "年度", gradeLabel: "学年", gradeOrder: "並び順", name: "クラス名", capacity: "人数" }) };
@@ -97,7 +162,11 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   const { data: siblings } = await admin.from("classes").select("id, fiscal_year, grade_label, grade_order, name, capacity").eq("school_id", schoolId).eq("fiscal_year", row.fiscal_year);
   const current = (siblings ?? []).find((c) => c.id === classId);
   if (current && isStale(fd, rowVersion("classes", current))) return { message: STALE_MESSAGE };
-  const key = (c: { grade_label: string; name: string }) => `${schoolNameKey(c.grade_label)}/${schoolNameKey(c.name)}`;
+  // 並び順は学年で決まる。人には入れさせない
+  const { data: school } = await admin.from("schools").select("kind").eq("id", schoolId).single();
+  const grade = gradesFor((school?.kind ?? "general") as SchoolKind, siblings ?? []).find((g) => g.label === row.grade_label);
+  if (grade) row.grade_order = grade.order;
+  const key = (c: { grade_label: string; name: string }) => `${schoolNameKey(c.grade_label)}/${classNameKey(c.name)}`;
   const same = (siblings ?? []).find((c) => c.id !== classId && key(c) === key(row));
   if (same) return { message: `「${same.grade_label} ${same.name}」が、すでにあります` };
   const { error } = classId ? await admin.from("classes").update(row).eq("id", classId) : await admin.from("classes").insert(row);
@@ -111,10 +180,37 @@ export async function saveClass(schoolId: string, classId: string | null, _prev:
   return { ok: true, message: "保存しました" };
 }
 
+/** 書き方の違いで2つに分かれたクラスを1つにまとめる。お子さまと、まだ届けていない注文も移る */
+export async function mergeClass(schoolId: string, fromId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const toId = str(fd, "mergeTo");
+  if (!/^[0-9a-f-]{36}$/.test(toId) || toId === fromId) return { message: "まとめる先のクラスを選んでください" };
+  const admin = createAdminClient();
+  const { data: both } = await admin.from("classes").select("id, grade_label, name").eq("school_id", schoolId).in("id", [fromId, toId]);
+  const from = both?.find((c) => c.id === fromId);
+  const to = both?.find((c) => c.id === toId);
+  if (!from || !to) return { message: "クラスが見つかりません。画面を読み込み直してください" };
+  const { data, error } = await admin.rpc("merge_classes", { p_from: fromId, p_to: toId });
+  if (error) return { message: "まとめられませんでした。画面を読み込み直してください" };
+  const r = data as { children: number; items: number };
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.merge", targetType: "school", targetId: schoolId, detail: { from: `${from.grade_label} ${from.name}`, to: `${to.grade_label} ${to.name}`, ...r } });
+  revalidatePath(`/admin/schools/${schoolId}`);
+  return { ok: true, message: `「${from.grade_label} ${from.name}」を「${to.grade_label} ${to.name}」にまとめました（お子さま ${r.children}人、これから届ける明細 ${r.items}件）` };
+}
+
 /** 作り間違えたクラスを消す。お子さまの登録や、行事の対象になっていれば消せない */
 export async function deleteClass(schoolId: string, classId: string): Promise<FormState> {
   const staff = await requireStaff();
-  const { data, error } = await createAdminClient().from("classes").delete().eq("id", classId).eq("school_id", schoolId).select("grade_label, name, fiscal_year");
+  const admin = createAdminClient();
+  const [{ count: children }, { count: items }] = await Promise.all([
+    admin.from("child_enrollments").select("id", { count: "exact", head: true }).eq("class_id", classId),
+    admin.from("order_items").select("id", { count: "exact", head: true }).eq("class_id", classId),
+  ]);
+  if (children || items) return { message: "お子さまの登録か注文があるため、消せません。書き間違いのクラスは「ほかのクラスにまとめる」を使ってください" };
+  // 「全員」「学年」の行事の対象は自動でそろうので、クラスと一緒に外す。クラスを1つずつ選んだ行事が残っていれば、DB が止める
+  const { data: auto } = await admin.from("event_targets").select("event_id, event:events!inner(target_scope)").eq("class_id", classId).neq("event.target_scope", "classes");
+  if (auto?.length) await must(admin.from("event_targets").delete().eq("class_id", classId).in("event_id", auto.map((t) => t.event_id)));
+  const { data, error } = await admin.from("classes").delete().eq("id", classId).eq("school_id", schoolId).select("grade_label, name, fiscal_year");
   if (error) return { message: "お子さまの登録があるか、行事の対象になっているため、消せません" };
   if (!data?.length) return { message: "クラスが見つかりません。画面を読み込み直してください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "class.delete", targetType: "school", targetId: schoolId, detail: data[0] });

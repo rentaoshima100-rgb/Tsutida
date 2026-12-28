@@ -35,10 +35,11 @@ const s = StyleSheet.create({
   qr: { width: 22 * MM, height: 22 * MM },
 });
 
-export function CodeCardsDocument({ card }: { card: CardData }) {
+/** 学校・園ごとに1ページ（A4 に10枚） */
+export function CodeCardsDocument({ cards }: { cards: CardData[] }) {
   return (
     <Document title="登録コードのカード" author="ツチダ映像">
-      <Page size="A4" style={s.page}>
+      {cards.map((card) => <Page key={card.code} size="A4" style={s.page}>
         {Array.from({ length: 10 }, (_, i) => (
           <View key={i} style={s.card} wrap={false}>
             <View style={s.row}>
@@ -57,7 +58,7 @@ export function CodeCardsDocument({ card }: { card: CardData }) {
             </Text>
           </View>
         ))}
-      </Page>
+      </Page>)}
     </Document>
   );
 }

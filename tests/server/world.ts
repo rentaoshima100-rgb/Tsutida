@@ -143,15 +143,21 @@ export async function makeWorld() {
     try {
       await c.query("begin");
       await c.query("set local session_replication_role = replica");
+      // 画面の処理が作った行事・お子さま・コードも一緒に片づける
+      for (const e of (await c.query("select id from events where school_id = $1", [schoolId])).rows) if (!events.includes(e.id)) events.push(e.id);
+      for (const k of (await c.query("select ce.child_id from child_enrollments ce join classes c on c.id = ce.class_id where c.school_id = $1", [schoolId])).rows) children.push(k.child_id);
+      await c.query("delete from inquiries where member_id = any($1) or from_email like $2", [members, `%${tag}%`]);
       const o = "(select id from orders where event_id = any($1))";
       for (const t of ["refunds", "shipments", "order_items", "email_messages"]) await c.query(`delete from ${t} where order_id in ${o}`, [events]);
       await c.query("delete from email_messages where event_id = any($1) or member_id = any($2)", [events, members]);
       await c.query("delete from orders where event_id = any($1)", [events]);
+      await c.query("delete from product_targets where product_id in (select id from products where event_id = any($1))", [events]);
       await c.query("delete from products where event_id = any($1)", [events]);
       await c.query("delete from event_targets where event_id = any($1)", [events]);
       await c.query("delete from events where id = any($1)", [events]);
       await c.query("delete from member_children where member_id = any($1)", [members]);
-      await c.query("delete from child_enrollments where class_id = $1", [classId]);
+      await c.query("delete from child_enrollments where class_id in (select id from classes where school_id = $1)", [schoolId]);
+      await c.query("delete from school_codes where school_id = $1", [schoolId]);
       await c.query("delete from children where id = any($1)", [children]);
       await c.query("delete from members where id = any($1)", [members]);
       await c.query("delete from auth.users where id = any($1)", [members]);

@@ -283,7 +283,7 @@ test("管理画面：保存し忘れたまま公開できない。2つのタブ�
   expect(data!.contents).toBe(before || "開会式");
   // 止まったあとに同じ画面のほかの欄を保存しても、止まっていた古い内容は保存できない
   await tab2.locator('form', { has: tab2.getByRole("button", { name: "対象を保存する" }) }).getByRole("button", { name: "対象を保存する" }).click();
-  await expect(tab2.getByText("対象のクラスを保存しました")).toBeVisible();
+  await expect(tab2.getByText("対象を保存しました")).toBeVisible();
   await tab2.locator('form:has(textarea[name="contents"])').getByRole("button", { name: "保存する" }).click();
   await tab2.waitForTimeout(1500);
   expect((await db.from("events").select("contents").eq("id", UNDOKAI).single()).data!.contents).toBe(before || "開会式");

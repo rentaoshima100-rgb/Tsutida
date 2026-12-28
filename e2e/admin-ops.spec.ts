@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { adminLogin, latestMail, uniqueEmail } from "./helpers";
+import { adminLogin, fillProxyForm as fillProxy, latestMail, submitProxy, uniqueEmail } from "./helpers";
 
 // 管理画面の業務の流れ（A09 代理注文 → 印刷 → A08 現金の入金、A06・A10〜A12・A15、PDF・CSV、定期処理）
 test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
@@ -20,17 +20,6 @@ test.afterAll(async () => {
   await page.close();
 });
 
-async function fillProxy(p: Page, o: { klass: string; child: string; kana: string; qty: Record<string, number>; buyer: string; phone: string; email?: string; method: RegExp }) {
-  await p.locator('select[name="classId"]').selectOption({ label: o.klass });
-  await p.locator('input[name="childName"]').fill(o.child);
-  await p.locator('input[name="childKana"]').fill(o.kana);
-  for (const [name, n] of Object.entries(o.qty)) await p.getByLabel(`${name}の枚数`).fill(String(n));
-  await p.locator('input[name="buyerName"]').fill(o.buyer);
-  await p.locator('input[name="buyerPhone"]').fill(o.phone);
-  if (o.email) await p.locator('input[name="buyerEmail"]').fill(o.email);
-  await p.getByLabel(o.method).check();
-}
-
 test("A09 代理注文：コンビニ払い（メールあり）→ 払込票の印刷・メール", async () => {
   await page.goto(`/admin/orders/new?event=${UNDOKAI}`);
   await expect(page.getByRole("heading", { name: "代理注文" })).toBeVisible();
@@ -39,7 +28,7 @@ test("A09 代理注文：コンビニ払い（メールあり）→ 払込票の
   // 2枚目は2枚目からの価格（3,000円＋2,500円）、システム利用料5%（275円）
   await expect(page.locator('aside[aria-label="金額"]')).toContainText("5,775円");
   await page.screenshot({ path: "test-results/shots/a09-proxy-form.png", fullPage: true });
-  await page.getByRole("button", { name: "注文を作る" }).click();
+  await submitProxy(page);
   await expect(page).toHaveURL(/\/admin\/orders\/T\d{7}\/slip$/);
   await expect(page.getByRole("heading", { name: "お支払いのご案内", exact: true }).first()).toBeVisible();
   await expect(page.getByText("ファミリーマート").first()).toBeVisible();
@@ -56,7 +45,7 @@ test("A09 代理注文：コンビニ払い（メールあり）→ 払込票の
 test("A09 代理注文：銀行振込（メールなし）→ 振込先", async () => {
   await page.goto(`/admin/orders/new?event=${UNDOKAI}`);
   await fillProxy(page, { klass: "年長 きりん組", child: "紙 たろう", kana: "かみ たろう", qty: { "運動会 Blu-ray": 1 }, buyer: "紙 太郎", phone: "090-0000-2222", method: /銀行振込/ });
-  await page.getByRole("button", { name: "注文を作る" }).click();
+  await submitProxy(page);
   await expect(page).toHaveURL(/\/slip$/);
   await expect(page.getByText("銀行", { exact: true })).toBeVisible();
   await expect(page.getByText("3,675円").first()).toBeVisible();
@@ -67,26 +56,31 @@ test("A09 代理注文：コンビニ払いでメールがないと止める（�
   await fillProxy(page, { klass: "年少 もも組", child: "電話 じろう", kana: "でんわ じろう", qty: { "運動会 DVD": 1 }, buyer: "電話 次郎", phone: "090-0000-3333", method: /コンビニ払い/ });
   await page.getByRole("button", { name: "注文を作る" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "メールアドレスが必要です" })).toBeVisible();
-  await expect(page.locator('input[name="childName"]')).toHaveValue("電話 じろう");
-  await expect(page.locator('input[name="buyerPhone"]')).toHaveValue("090-0000-3333");
-  await expect(page.locator('select[name="classId"]')).not.toHaveValue("");
+  await expect(page.getByLabel("お子さまのお名前")).toHaveValue("電話 じろう");
+  await expect(page.getByLabel("電話番号", { exact: true })).toHaveValue("090-0000-3333");
+  await expect(page.getByLabel("学年", { exact: true })).toHaveValue("年少");
+  await expect(page.getByLabel("クラス", { exact: true })).toHaveValue("もも組");
+  // 画面の丸印と、送られる内容が食い違わない（エラーで戻っても「銀行振込」に戻らない）
+  await expect(page.getByLabel(/コンビニ払い/)).toBeChecked();
 });
 
 test("A05 行事を作る：入力エラーでも入力は消えない／商品の欄は中くらいの画面幅でもつぶれない", async () => {
   await page.goto("/admin/events/new");
-  await page.locator('select[name="schoolId"]').selectOption({ label: "さくら幼稚園" });
-  await page.locator('input[name="name"]').fill("2026年度 入力の確認");
-  await page.locator('select[name="deliveryMethod"]').selectOption("mail");
-  await page.locator('input[name="saleStartsAt"]').fill("2026-12-10T09:00");
-  await page.locator('input[name="deadlineAt"]').fill("2026-12-01T09:00");
-  await page.locator('textarea[name="contents"]').fill("収録内容の確認");
-  await page.getByRole("button", { name: "作る（非公開）" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "締切は販売開始より後にしてください" })).toBeVisible();
-  await expect(page.locator('input[name="name"]')).toHaveValue("2026年度 入力の確認");
-  await expect(page.locator('select[name="schoolId"]')).not.toHaveValue("");
-  await expect(page.locator('select[name="deliveryMethod"]')).toHaveValue("mail");
-  await expect(page.locator('input[name="saleStartsAt"]')).toHaveValue("2026-12-10T09:00");
-  await expect(page.locator('textarea[name="contents"]')).toHaveValue("収録内容の確認");
+  await page.getByLabel("学校・園", { exact: true }).selectOption({ label: "さくら幼稚園" });
+  await page.getByLabel("行事名").fill("2026年度 入力の確認");
+  await page.getByText("郵送だけ").click();
+  await page.getByText(/^卒業・卒園の学年だけ/).click();
+  await page.getByLabel("販売開始の日").fill("2026-12-10");
+  await page.getByLabel("締切の日").fill("2026-12-01");
+  await page.getByLabel("収録内容").fill("収録内容の確認");
+  await page.getByRole("button", { name: "作って、公開前の点検へ進む" }).click();
+  await expect(page.getByText("締切は販売開始より後にしてください")).toBeVisible();
+  await expect(page.getByLabel("行事名")).toHaveValue("2026年度 入力の確認");
+  await expect(page.getByLabel("学校・園", { exact: true })).not.toHaveValue("");
+  await expect(page.getByRole("radio", { name: "郵送だけ" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^卒業・卒園の学年だけ/ })).toBeChecked();
+  await expect(page.getByLabel("販売開始の日")).toHaveValue("2026-12-10");
+  await expect(page.getByLabel("収録内容")).toHaveValue("収録内容の確認");
 
   await page.setViewportSize({ width: 852, height: 900 });
   await page.goto(`/admin/events/${UNDOKAI}`);
@@ -101,11 +95,11 @@ test("A09 代理注文：締切後の受付（郵送のみ・締切後の価格�
   await page.goto(`/admin/orders/new?event=${NATSU}`);
   await expect(page.getByText("締切後の注文です")).toBeVisible();
   await fillProxy(page, { klass: "年少 もも組", child: "現金 さくら", kana: "げんきん さくら", qty: { "夏まつり DVD": 2 }, buyer: "現金 桜", phone: "090-0000-4444", method: /現金/ });
-  await page.locator('input[name="shipPostalCode"]').fill("910-0001");
-  await page.locator('input[name="shipAddress"]').fill("福井県福井市大手1-1-1");
+  await page.getByLabel("郵便番号").fill("910-0001");
+  await page.getByLabel("住所", { exact: true }).fill("福井県福井市大手1-1-1");
   // 締切後の価格 3,500円×2 ＋ 送料600円 ＋ システム利用料5%（350円）
   await expect(page.locator('aside[aria-label="金額"]')).toContainText("7,950円");
-  await page.getByRole("button", { name: "注文を作る" }).click();
+  await submitProxy(page);
   await expect(page).toHaveURL(/\/slip$/);
   await expect(page.getByRole("heading", { name: "ご注文の控え" })).toBeVisible();
   await page.getByRole("link", { name: "注文の詳細へ" }).click();

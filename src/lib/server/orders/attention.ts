@@ -7,6 +7,10 @@ import { createAdminClient } from "@/lib/supabase/server";
 const SEPARATOR = " ／ ";
 export const REFUND_RETRY_NEEDED = "返金の処理に失敗しました。注文の詳細から返金をやり直してください";
 
+export const PHONE_MISSING = "電話番号をまだ聞いていません。わかったら、下の「連絡先とお届け先を直す」で入れてください";
+/** メールアドレスのない注文者には、期限切れ・発送などのお知らせが届かない */
+export const NO_MAIL_EXPIRED = "支払い期限が切れて取り消しになりました。メールアドレスのない方なので、お知らせは届いていません。電話でお知らせください";
+
 async function change(orderId: string, edit: (reasons: string[]) => string[]) {
   const admin = createAdminClient();
   const { data } = await admin.from("orders").select("needs_attention").eq("id", orderId).maybeSingle();

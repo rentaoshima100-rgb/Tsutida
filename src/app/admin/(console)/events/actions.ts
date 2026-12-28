@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { firstError, z } from "@/lib/zod";
 import { requireStaff } from "@/lib/server/auth";
-import { isStale, listVersion, rowVersion, STALE_MESSAGE, withTargets } from "@/lib/server/stale";
+import { isStale, rowVersion, STALE_MESSAGE, targetVersion, withTargets } from "@/lib/server/stale";
 import { writeAudit } from "@/lib/server/audit";
 import { enqueueUnorderedReminder } from "@/lib/server/jobs";
 import { cancelEventOrProduct } from "@/lib/server/orders/cancel";
@@ -14,7 +14,10 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { defaultLateUntil } from "@/lib/domain/deadlines";
 import { formatYen, PRICE_MAX, PRICE_MIN, SHIPPING_FEE_CHECK } from "@/lib/domain/pricing";
 import { endOfMinute } from "@/lib/domain/time";
+import { newEventSchema, productRows } from "@/lib/domain/event-input";
+import { gradesFor, graduatingGrade, type TargetScope } from "@/lib/domain/grades";
 import { schoolNameKey } from "@/lib/domain/schools";
+import { type SchoolKind } from "@/lib/domain/status";
 import { fromJstLocalInput, toJstLocalInput } from "@/lib/domain/time";
 import { numText, str, type FormState } from "@/lib/form";
 
@@ -120,25 +123,102 @@ export async function saveEvent(eventId: string | null, _prev: FormState, fd: Fo
   redirect(`/admin/events/${data.id}`);
 }
 
+/** 「行事を作る」の1画面分をまとめて作る（非公開）。途中で失敗したら、半分だけの行事を残さない */
+export async function createEvent(_prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(fd.get("payload") ?? ""));
+  } catch {
+    return { message: "入力を読み取れませんでした。画面を読み込み直してください" };
+  }
+  const parsed = newEventSchema.safeParse(raw);
+  if (!parsed.success) return { message: parsed.error.issues[0].message };
+  const v = parsed.data;
+  const admin = createAdminClient();
+  const [settings, { data: school }, { data: used }, { data: siblings }] = await Promise.all([
+    getSettings(),
+    admin.from("schools").select("id, kind").eq("id", v.schoolId).maybeSingle(),
+    admin.from("classes").select("grade_label, grade_order").eq("school_id", v.schoolId),
+    admin.from("events").select("name").eq("school_id", v.schoolId).eq("fiscal_year", v.fiscalYear).neq("status", "canceled"),
+  ]);
+  if (!school) return { message: "学校・園を選んでください" };
+  const known = new Set(gradesFor(school.kind as SchoolKind, used ?? []).map((g) => g.label));
+  if ([...v.grades, ...v.groups.flatMap((g) => g.grades)].some((g) => !known.has(g))) return { message: "この学校・園にない学年が入っています。学年を選び直してください" };
+  if ((siblings ?? []).some((e) => schoolNameKey(e.name) === schoolNameKey(v.name))) return { message: `この学校・園には、${v.fiscalYear}年度の「${v.name}」がすでにあります。別の行事なら、見分けられる名前にしてください` };
+  const sale = fromJstLocalInput(`${v.saleDate}T${v.saleTime}`);
+  const deadline = endOfMinute(fromJstLocalInput(`${v.deadlineDate}T${v.deadlineTime}`));
+  const products = productRows(v, settings.late_price_add);
+  if (products.some((p) => p.late_price > PRICE_MAX)) return { message: `締切後の価格が ${formatYen(PRICE_MAX)} を超えます。価格を確かめてください` };
+  const row = {
+    school_id: v.schoolId,
+    fiscal_year: v.fiscalYear,
+    name: v.name,
+    held_on: v.heldOn || null,
+    sale_starts_at: sale.toISOString(),
+    deadline_at: deadline.toISOString(),
+    delivery_method: v.deliveryMethod,
+    delivery_note: settings.delivery_note_default || null,
+    late_enabled: true,
+    late_until: endOfMinute(fromJstLocalInput(defaultLateUntil(`${v.deadlineDate}T${v.deadlineTime}`))).toISOString(),
+    late_delivery_note: settings.late_delivery_note_default || null,
+    contents: v.contents.trim() || null,
+    target_scope: v.scope,
+    target_grades: v.scope === "grades" ? v.grades : [],
+    status: "draft",
+  };
+  const { data: created, error } = await admin.from("events").insert(row).select("id").single();
+  if (error) return { message: "作成できませんでした。もう一度押してください" };
+  const { error: productError } = await admin.from("products").insert(products.map((p) => ({ ...p, event_id: created.id })));
+  if (productError) {
+    await admin.from("events").delete().eq("id", created.id);
+    return { message: "商品を作れなかったため、行事も作っていません。もう一度押してください" };
+  }
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.create", targetType: "event", targetId: created.id, detail: { ...row, products: products.map((p) => ({ name: p.name, price: p.price, second_price: p.second_price })) } });
+  redirect(`/admin/events/${created.id}?created=1`);
+}
+
+/** 行事の対象：全員・学年・（これまでの形の）クラス。全員と学年は、クラスが増えても自動でそろう */
 export async function saveTargets(eventId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
-  const classIds = fd.getAll("classId").map(String);
   const admin = createAdminClient();
-  const { data: existing } = await admin.from("event_targets").select("class_id").eq("event_id", eventId);
-  if (isStale(fd, listVersion((existing ?? []).map((e) => e.class_id)))) return { message: STALE_MESSAGE };
+  const [{ data: event }, { data: existing }, { data: products }] = await Promise.all([
+    admin.from("events").select("status, school_id, fiscal_year, target_scope, target_grades, school:schools!inner(kind)").eq("id", eventId).single(),
+    admin.from("event_targets").select("class_id").eq("event_id", eventId),
+    admin.from("products").select("id, name, status, target_grades, product_targets(class_id)").eq("event_id", eventId),
+  ]);
+  if (!event) return { message: "行事が見つかりません" };
+  const { data: classData } = await admin.from("classes").select("id, grade_label, grade_order").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year);
+  const classes = classData ?? [];
   const before = new Set((existing ?? []).map((e) => e.class_id));
-  const after = new Set(classIds);
+  if (isStale(fd, targetVersion(event.target_scope, event.target_grades, event.target_scope === "classes" ? [...before] : []))) return { message: STALE_MESSAGE };
+
+  const kind = event.school.kind as SchoolKind;
+  const choice = str(fd, "scope");
+  let scope: TargetScope = choice === "all" ? "all" : choice === "classes" ? "classes" : "grades";
+  let grades = choice === "graduates" ? [graduatingGrade(kind)].filter((g): g is string => Boolean(g)) : scope === "grades" ? fd.getAll("grade").map(String) : [];
+  // 画面にない学年は受け付けない
+  const known = gradesFor(kind, classes).map((g) => g.label);
+  if (grades.some((g) => !known.includes(g))) return { message: "この学校・園にない学年が入っています。学年を選び直してください" };
+  if (scope === "grades" && known.every((g) => grades.includes(g))) [scope, grades] = ["all", []];
+  const classIds = scope === "classes" ? fd.getAll("classId").map(String) : [];
+  const after = new Set(scope === "classes" ? classIds : classes.filter((c) => scope === "all" || grades.includes(c.grade_label)).map((c) => c.id));
+  const empty = scope === "grades" ? grades.length === 0 : scope === "classes" && after.size === 0;
+  if (empty && event.status === "published") return { message: "公開中の行事は、対象を1つ以上選んでください" };
+  if (empty && scope === "grades") return { message: "対象の学年を選んでください" };
+
   const remove = [...before].filter((c) => !after.has(c));
   const add = [...after].filter((c) => !before.has(c));
-  const [{ data: event }, { data: products }] = await Promise.all([
-    admin.from("events").select("status").eq("id", eventId).single(),
-    admin.from("products").select("id, name, status, product_targets(class_id)").eq("event_id", eventId),
-  ]);
-  if (event?.status === "published" && after.size === 0) return { message: "公開中の行事は、対象のクラスを1つ以上選んでください" };
-  // 一部のクラスだけの商品は、そのクラスを全部外すと「絞り込みなし＝全クラスに販売」になってしまうので、先に直してもらう
-  const orphan = (products ?? []).find((p) => p.status === "on_sale" && p.product_targets.length > 0 && p.product_targets.every((t) => !after.has(t.class_id)));
+  // 一部の学年・クラスだけの商品は、その対象を全部外すと「だれも買えない」か「全クラスに販売」になってしまうので、先に直してもらう
+  const orphan = (products ?? []).find((p) => {
+    if (p.status !== "on_sale") return false;
+    if (p.product_targets.length > 0 && p.product_targets.every((t) => !after.has(t.class_id))) return true;
+    if (p.target_grades.length === 0 || scope === "all") return false;
+    const left = scope === "grades" ? grades : classes.filter((c) => after.has(c.id)).map((c) => c.grade_label);
+    return !p.target_grades.some((g) => left.includes(g));
+  });
   if (orphan) {
-    return { message: `「${orphan.name}」は、いま外したクラスだけに売る商品です。先に「商品と価格」で、この商品の対象のクラスを変えるか、この商品をやめてください` };
+    return { message: `「${orphan.name}」は、いま外した${orphan.target_grades.length ? "学年" : "クラス"}だけに売る商品です。先に「商品と価格」で、この商品の対象を変えるか、この商品をやめてください` };
   }
   let orderedNote = "";
   if (remove.length) {
@@ -150,17 +230,24 @@ export async function saveTargets(eventId: string, _prev: FormState, fd: FormDat
       .in("items.class_id", remove)
       .is("items.canceled_at", null);
     if (count) orderedNote = `。外したクラスには注文が ${count} 件あります。注文はそのまま残り、これからの注文だけが止まります`;
-    await must(admin.from("product_targets").delete().in("class_id", remove).in("product_id", (products ?? []).map((p) => p.id)));
-    const { error } = await admin.from("event_targets").delete().eq("event_id", eventId).in("class_id", remove);
-    if (error) return { message: "対象のクラスを保存できませんでした" };
+    if (products?.length) await must(admin.from("product_targets").delete().in("class_id", remove).in("product_id", products.map((p) => p.id)));
   }
-  if (add.length) {
-    const { error } = await admin.from("event_targets").insert(add.map((class_id) => ({ event_id: eventId, class_id })));
-    if (error) return { message: "対象のクラスを保存できませんでした" };
+  // 決め方を保存すると、「全員」「学年」の対象のクラスは DB がそろえる
+  const { error } = await admin.from("events").update({ target_scope: scope, target_grades: grades }).eq("id", eventId);
+  if (error) return { message: "対象を保存できませんでした" };
+  if (scope === "classes") {
+    if (remove.length) {
+      const { error: e1 } = await admin.from("event_targets").delete().eq("event_id", eventId).in("class_id", remove);
+      if (e1) return { message: "対象のクラスを保存できませんでした" };
+    }
+    if (add.length) {
+      const { error: e2 } = await admin.from("event_targets").insert(add.map((class_id) => ({ event_id: eventId, class_id })));
+      if (e2) return { message: "対象のクラスを保存できませんでした" };
+    }
   }
-  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.update", targetType: "event", targetId: eventId, detail: { targets: classIds } });
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.update", targetType: "event", targetId: eventId, detail: { target_scope: scope, target_grades: grades, ...(scope === "classes" ? { targets: classIds } : {}) } });
   revalidatePath(`/admin/events/${eventId}`);
-  return { ok: true, message: `対象のクラスを保存しました${orderedNote}` };
+  return { ok: true, message: `対象を保存しました${orderedNote}` };
 }
 
 const productSchema = z.object({
@@ -213,12 +300,15 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
     late_sale: v.lateSale === "yes",
     late_price: latePrice,
     sort_order: v.sortOrder,
+    target_grades: fd.getAll("productGrade").map(String),
   };
   const admin = createAdminClient();
   const targets = fd.getAll("productClassId").map(String);
+  const targetGrades = fd.getAll("productGrade").map(String);
+  if (row.target_grades.some((g) => g.length === 0 || g.length > 20)) return { message: "対象の学年を選び直してください" };
   const [{ data: event }, { data: siblings }] = await Promise.all([
-    admin.from("events").select("status, event_targets(class_id)").eq("id", eventId).single(),
-    admin.from("products").select("id, name, media, status, price, second_price, late_price, late_sale, sort_order, product_targets(class_id)").eq("event_id", eventId),
+    admin.from("events").select("status, target_scope, target_grades, event_targets(class_id, class:classes!inner(grade_label))").eq("id", eventId).single(),
+    admin.from("products").select("id, name, media, status, price, second_price, late_price, late_sale, sort_order, target_grades, product_targets(class_id)").eq("event_id", eventId),
   ]);
   if (!event || event.status === "canceled") return { message: "中止した行事の商品は変更できません" };
   const same = (siblings ?? []).find((p) => p.id !== productId && p.status === "on_sale" && p.media === v.media && schoolNameKey(p.name) === schoolNameKey(v.name));
@@ -226,6 +316,10 @@ export async function saveProduct(eventId: string, productId: string | null, _pr
   const before = (siblings ?? []).find((p) => p.id === productId);
   if (before && isStale(fd, rowVersion("products", withTargets(before)))) return { message: STALE_MESSAGE };
   if (targets.some((t) => !event.event_targets.some((e) => e.class_id === t))) return { message: "商品の対象クラスは、行事の対象クラスから選んでください（別の画面で、行事の対象が変わっているかもしれません）" };
+  if (targetGrades.length > 0) {
+    const open = event.target_scope === "all" ? null : event.target_scope === "grades" ? event.target_grades : event.event_targets.map((t) => t.class.grade_label);
+    if (open && targetGrades.some((g) => !open.includes(g))) return { message: "商品の対象の学年は、行事の対象の中から選んでください（別の画面で、行事の対象が変わっているかもしれません）" };
+  }
   let id = productId;
   if (productId) {
     const { error } = await admin.from("products").update(row).eq("id", productId).eq("event_id", eventId).eq("status", "on_sale");
@@ -277,11 +371,15 @@ export async function setPublished(eventId: string, publish: boolean): Promise<F
   const staff = await requireStaff();
   const admin = createAdminClient();
   if (publish) {
-    const [{ count: t }, { count: p }] = await Promise.all([
+    const [{ data: ev }, { count: t }, { data: products }] = await Promise.all([
+      admin.from("events").select("target_scope, target_grades").eq("id", eventId).single(),
       admin.from("event_targets").select("class_id", { count: "exact", head: true }).eq("event_id", eventId),
-      admin.from("products").select("id", { count: "exact", head: true }).eq("event_id", eventId).eq("status", "on_sale"),
+      admin.from("products").select("name, target_grades").eq("event_id", eventId).eq("status", "on_sale"),
     ]);
-    if (!t || !p) return { message: "公開するには、対象のクラスと商品を1つ以上登録してください" };
+    const noTarget = !ev || (ev.target_scope === "grades" ? ev.target_grades.length === 0 : ev.target_scope === "classes" && !t);
+    if (noTarget || !products?.length) return { message: "公開するには、対象と商品を1つ以上登録してください" };
+    const dead = ev.target_scope === "grades" ? products.find((p) => p.target_grades.length > 0 && !p.target_grades.some((g) => ev.target_grades.includes(g))) : undefined;
+    if (dead) return { message: `「${dead.name}」は、対象の学年がだれも買えない設定です。商品の学年を直してから公開してください` };
   } else {
     const { count } = await admin.from("orders").select("id", { count: "exact", head: true }).eq("event_id", eventId).neq("payment_status", "draft");
     if (count) return { message: "注文がある行事は非公開にできません。販売をやめるときは「中止」を使ってください" };
@@ -376,19 +474,41 @@ export async function removeJacket(eventId: string): Promise<FormState> {
   return { ok: true, message: "ジャケット画像を外しました" };
 }
 
-/** 前年からコピー：行事の項目・商品をコピーし、対象は同じ学年・クラス名の新年度のクラスにする */
-export async function copyEvent(eventId: string): Promise<FormState> {
+/**
+ * 行事をコピーして、非公開で作る。
+ * ・次の年度へ：日付は1年うしろ（同じ曜日）
+ * ・ほかの学校・園へ：同じ年度・同じ日付
+ * 対象は学年で写す。クラスを1つずつ選んだ行事も、学年にそろえる（新しい年度に増えたクラスが、黙って外れないように）
+ */
+async function copyTo(eventId: string, to: { schoolId: string | null }): Promise<FormState> {
   const staff = await requireStaff();
   const admin = createAdminClient();
   const settings = await getSettings();
-  const { data: src } = await admin.from("events").select("*, products(*, product_targets(class:classes(grade_label, name))), event_targets(class:classes(grade_label, name))").eq("id", eventId).single();
+  const { data: src } = await admin
+    .from("events")
+    .select("*, school:schools!inner(kind), products(*, product_targets(class:classes(grade_label))), event_targets(class:classes(grade_label))")
+    .eq("id", eventId)
+    .single();
   if (!src) return { message: "行事が見つかりません" };
-  const year = src.fiscal_year + 1;
-  const shift = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 364 * 24 * 3600 * 1000).toISOString() : null);
+  const nextYear = to.schoolId === null;
+  let kind = src.school.kind;
+  if (to.schoolId) {
+    if (to.schoolId === src.school_id) return { message: "ほかの学校・園を選んでください" };
+    const { data: school } = await admin.from("schools").select("kind").eq("id", to.schoolId).maybeSingle();
+    if (!school) return { message: "コピー先の学校・園を選んでください" };
+    kind = school.kind;
+  }
+  const year = nextYear ? src.fiscal_year + 1 : src.fiscal_year;
+  const shift = (iso: string | null) => (iso && nextYear ? new Date(new Date(iso).getTime() + 364 * 24 * 3600 * 1000).toISOString() : iso);
+  const labels = (list: { class: { grade_label: string } | null }[]) => [...new Set(list.flatMap((t) => (t.class ? [t.class.grade_label] : [])))];
+  // 種別が違う学校・園には、同じ学年がない。対象は「全員」にして、コピー先で選び直してもらう
+  const sameKind = kind === src.school.kind;
+  const grades = !sameKind || src.target_scope === "all" ? [] : src.target_scope === "grades" ? src.target_grades : labels(src.event_targets);
+  const scope: TargetScope = !sameKind || src.target_scope === "all" ? "all" : "grades";
   const { data: created, error } = await admin
     .from("events")
     .insert({
-      school_id: src.school_id,
+      school_id: to.schoolId ?? src.school_id,
       fiscal_year: year,
       name: src.name.replace(String(src.fiscal_year), String(year)),
       held_on: src.held_on ? shift(`${src.held_on}T03:00:00Z`)!.slice(0, 10) : null,
@@ -400,38 +520,42 @@ export async function copyEvent(eventId: string): Promise<FormState> {
       late_enabled: src.late_enabled,
       late_until: shift(src.late_until),
       late_delivery_note: src.late_delivery_note,
-      contents: src.contents,
+      contents: nextYear ? src.contents : null,
+      target_scope: scope,
+      target_grades: grades,
       status: "draft",
     })
     .select("id")
     .single();
   if (error || !created) return { message: "コピーできませんでした" };
-  const { data: newClasses } = await admin.from("classes").select("id, grade_label, name").eq("school_id", src.school_id).eq("fiscal_year", year);
-  type Target = { class: { grade_label: string; name: string } | null };
-  const toNewClass = (t: Target) => (newClasses ?? []).find((c) => c.grade_label === t.class?.grade_label && c.name === t.class?.name)?.id;
-  const known = (id: string | undefined): id is string => Boolean(id);
-  const targets = (src.event_targets ?? []).map(toNewClass).filter(known);
-  const skipped: string[] = [];
-  try {
-    if (targets.length) await must(admin.from("event_targets").insert(targets.map((class_id) => ({ event_id: created.id, class_id }))));
-    for (const p of (src.products ?? []).filter((x) => x.status === "on_sale")) {
-      const limited = p.product_targets.map(toNewClass).filter(known);
-      // 一部のクラスだけの商品で、同じクラスが新しい年度にないときは写さない（全クラスに売られてしまうため）
-      if (p.product_targets.length > 0 && limited.length === 0) {
-        skipped.push(p.name);
-        continue;
-      }
-      const row = await must(
-        admin.from("products").insert({ event_id: created.id, kind: p.kind, media: p.media, name: p.name, price: p.price, second_price: p.second_price, late_price: p.late_price, late_sale: p.late_sale, sort_order: p.sort_order }).select("id").single(),
-      );
-      if (limited.length) await must(admin.from("product_targets").insert(limited.map((class_id) => ({ product_id: row!.id, class_id }))));
+  const products = (src.products ?? [])
+    .filter((p) => p.status === "on_sale")
+    .map((p) => ({
+      event_id: created.id, kind: p.kind, media: p.media, name: p.name, price: p.price, second_price: p.second_price, late_price: p.late_price, late_sale: p.late_sale, sort_order: p.sort_order,
+      target_grades: !sameKind ? [] : p.target_grades.length ? p.target_grades : labels(p.product_targets),
+    }));
+  // 種別が違うと学年で分けられないので、学年ごとに分けた商品は写さない（全員に売られてしまうため）
+  const split = (p: { target_grades: string[]; product_targets: unknown[] }) => p.target_grades.length > 0 || p.product_targets.length > 0;
+  const rows = sameKind ? products : products.filter((_, i) => !split((src.products ?? []).filter((p) => p.status === "on_sale")[i]));
+  if (rows.length) {
+    const { error: productError } = await admin.from("products").insert(rows);
+    if (productError) {
+      // 半分だけ写った行事を残さない
+      await admin.from("events").delete().eq("id", created.id);
+      console.error("[copyEvent]", productError.message);
+      return { message: "コピーできませんでした。もう一度お試しください" };
     }
-  } catch (e) {
-    // 半分だけ写った行事を残さない
-    await admin.from("events").delete().eq("id", created.id);
-    console.error("[copyEvent]", e instanceof Error ? e.message : e);
-    return { message: "コピーできませんでした。もう一度お試しください" };
   }
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.create", targetType: "event", targetId: created.id, detail: { copied_from: eventId } });
-  redirect(`/admin/events/${created.id}?copied=${year}${skipped.map((n) => `&skipped=${encodeURIComponent(n)}`).join("")}`);
+  redirect(`/admin/events/${created.id}?copied=${nextYear ? "year" : "school"}${rows.length < products.length ? "&dropped=1" : ""}${sameKind && (src.target_scope === "classes" || (src.products ?? []).some((p) => p.status === "on_sale" && p.product_targets.length > 0)) ? "&byclass=1" : ""}`);
+}
+
+export async function copyEvent(eventId: string): Promise<FormState> {
+  return copyTo(eventId, { schoolId: null });
+}
+
+export async function copyEventToSchool(eventId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const schoolId = str(fd, "toSchoolId");
+  if (!/^[0-9a-f-]{36}$/.test(schoolId)) return { message: "コピー先の学校・園を選んでください" };
+  return copyTo(eventId, { schoolId });
 }

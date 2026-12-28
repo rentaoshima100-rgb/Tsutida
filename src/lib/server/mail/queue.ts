@@ -18,6 +18,8 @@ export type MailItem = {
   eventId?: string | null;
   dedupeKey: string;
   vars: MailVars;
+  /** このメールに「返信」したときの宛先。空なら設定の返信先 */
+  replyTo?: string | null;
 };
 
 export type EnqueueResult = { queued: number; duplicates: number; failed: number; skipped: number };
@@ -114,6 +116,7 @@ export async function enqueueMails(templateKey: string, items: MailItem[]): Prom
       order_id: item.orderId ?? null,
       event_id: item.eventId ?? null,
       dedupe_key: item.dedupeKey,
+      reply_to: item.replyTo || null,
       subject,
       body,
       is_marketing: template.is_marketing,
@@ -211,7 +214,7 @@ export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?
         }
         const res = await sendMail({
           from,
-          replyTo: settings.mail_sender.reply_to || undefined,
+          replyTo: msg.reply_to || settings.mail_sender.reply_to || undefined,
           to: msg.to_email,
           subject: msg.subject,
           text: msg.body,

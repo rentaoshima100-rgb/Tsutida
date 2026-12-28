@@ -6,7 +6,6 @@ test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: fa
 test.describe.configure({ mode: "serial" });
 
 const SAKURA = "00000000-0000-4000-8000-000000000001";
-const MOMO = "00000000-0000-4000-8000-000000000101";
 const stamp = String(Date.now()).slice(-7);
 let admin: Page;
 let eventId = "";
@@ -23,13 +22,16 @@ test.afterAll(async () => {
 
 test("行事は最初から「締切後も受け付ける」がオン。商品は締切後の価格が＋1,000円で入り、販売しないも選べる", async () => {
   await admin.goto("/admin/events/new");
-  await expect(admin.locator('input[name="lateEnabled"]')).toBeChecked();
-  await admin.locator('select[name="schoolId"]').selectOption(SAKURA);
-  await admin.locator('input[name="name"]').fill(`再販売の確認 ${stamp}`);
-  await admin.locator('input[name="saleStartsAt"]').fill("2026-12-01T09:00");
-  await admin.locator('input[name="deadlineAt"]').fill("2030-01-10T19:00");
-  await admin.getByRole("button", { name: "作る（非公開）" }).click();
+  await admin.getByLabel("学校・園", { exact: true }).selectOption(SAKURA);
+  await admin.getByLabel("行事名").fill(`再販売の確認 ${stamp}`);
+  await admin.getByLabel("販売開始の日").fill("2026-12-01");
+  await admin.getByLabel("締切の日").fill("2030-01-10");
+  await admin.getByRole("button", { name: "作って、公開前の点検へ進む" }).click();
   await expect(admin.getByRole("heading", { name: `再販売の確認 ${stamp}` })).toBeVisible();
+  await expect(admin.locator('input[name="lateEnabled"]')).toBeChecked();
+  // 作った画面で入った商品は消して、下で1つずつ足す
+  await serviceClient().from("products").delete().eq("event_id", new URL(admin.url()).pathname.split("/").pop()!);
+  await admin.goto(new URL(admin.url()).pathname);
   eventId = new URL(admin.url()).pathname.split("/").pop()!;
 
   const add = admin.locator("form", { has: admin.getByRole("button", { name: "追加", exact: true }) });
@@ -57,7 +59,6 @@ test("行事は最初から「締切後も受け付ける」がオン。商品�
 
 test("締切を過ぎると、再販売する商品だけが郵送で買え、全部「販売しない」なら見られない", async ({ page }) => {
   const db = serviceClient();
-  await db.from("event_targets").insert({ event_id: eventId, class_id: MOMO });
   await db.from("events").update({ status: "published", deadline_at: new Date(Date.now() - 86_400_000).toISOString() }).eq("id", eventId);
   await resetCodeLinks("TEST0M000003");
   await signupMember(page, { email, name: "名簿 花子", kana: "めいぼ はなこ" });

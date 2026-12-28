@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isSchoolCode, normalizeCode } from "@/lib/domain/codes";
+import { classNameKey, GENERAL_CLASS, GENERAL_GRADE, gradesFor, tidyClassName } from "@/lib/domain/grades";
 import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
+import type { SchoolKind } from "@/lib/domain/status";
 import { hasEmoji } from "@/lib/domain/text";
 import { writeAudit } from "@/lib/server/audit";
 import { requireMember, type MemberRow } from "@/lib/server/auth";
@@ -21,7 +23,7 @@ const MESSAGES: Record<string, string> = {
     "ふりがなが、このコードのお子さまと一致しません。ご家族が先に登録したときと同じ、お子さまのふりがなを入力してください。",
   already_enrolled: "選んだお子さまには、この年度の別のコードがすでに登録されています。",
   child_not_linked: "お子さまを選び直してください。",
-  class_required: "お子さまのクラスを選んでください。",
+  class_required: "お子さまのクラスを確かめられませんでした。学年とクラスを、もう一度入れてください。",
   member_not_found: "会員の情報が見つかりません。ログインし直してください。",
 };
 
@@ -32,7 +34,12 @@ export type CodeInfo = {
   code: string;
   schoolName: string;
   fiscalYear: number | null;
-  classes: { id: string; label: string }[];
+  /** クラスのない団体（ダンス教室など）は true。学年・クラスは聞かない */
+  general: boolean;
+  /** 選べる学年 */
+  grades: string[];
+  /** すでに登録のあるクラス。押すと入るようにして、書き方の違いを減らす */
+  classes: { id: string; grade: string; name: string }[];
   /** この学校・年度で、すでに登録しているお子さま */
   linked: string[];
 };
@@ -48,7 +55,7 @@ export type RegisterState = FormState & {
 
 async function codeInfo(member: MemberRow, code: string): Promise<{ info: CodeInfo } | { error: string }> {
   // 以前の1人1枚のコードは、登録のときに名前と合わせて確かめる
-  if (!isSchoolCode(code)) return { info: { kind: "child", code, schoolName: "", fiscalYear: null, classes: [], linked: [] } };
+  if (!isSchoolCode(code)) return { info: { kind: "child", code, schoolName: "", fiscalYear: null, general: false, grades: [], classes: [], linked: [] } };
   const admin = createAdminClient();
   const settings = await getSettings();
   const { data, error } = await admin.rpc("check_school_code", {
@@ -66,18 +73,21 @@ async function codeInfo(member: MemberRow, code: string): Promise<{ info: CodeIn
   if (r.result === "locked") return { error: lockedMessage(settings.code_attempt_limit.window_minutes) };
   if (r.result !== "ok") return { error: MESSAGES[r.result] ?? "コードを確かめられませんでした" };
   const [{ data: school }, { data: classes }, { data: links }] = await Promise.all([
-    admin.from("schools").select("name").eq("id", r.school_id!).single(),
-    admin.from("classes").select("id, grade_label, name").eq("school_id", r.school_id!).eq("fiscal_year", r.fiscal_year!).order("grade_order").order("name"),
+    admin.from("schools").select("name, kind").eq("id", r.school_id!).single(),
+    admin.from("classes").select("id, grade_label, grade_order, name").eq("school_id", r.school_id!).eq("fiscal_year", r.fiscal_year!).order("grade_order").order("name"),
     admin.from("member_children").select("child:children!inner(full_name, child_enrollments!inner(fiscal_year, class_id))").eq("member_id", member.id).eq("fiscal_year", r.fiscal_year!).is("revoked_at", null),
   ]);
   const classIds = new Set((classes ?? []).map((c) => c.id));
+  const kind = (school?.kind ?? "general") as SchoolKind;
   return {
     info: {
       kind: "school",
       code,
       schoolName: school?.name ?? "",
       fiscalYear: r.fiscal_year!,
-      classes: (classes ?? []).map((c) => ({ id: c.id, label: `${c.grade_label} ${c.name}` })),
+      general: kind === "general",
+      grades: gradesFor(kind, classes ?? []).map((g) => g.label),
+      classes: (classes ?? []).map((c) => ({ id: c.id, grade: c.grade_label, name: c.name })),
       linked: (links ?? []).filter((l) => l.child.child_enrollments.some((e) => e.fiscal_year === r.fiscal_year && classIds.has(e.class_id))).map((l) => l.child.full_name),
     },
   };
@@ -92,7 +102,8 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   const member = await requireMember("/mypage/children");
   const values = {
     code: str(fd, "code"),
-    classId: str(fd, "classId"),
+    grade: str(fd, "grade"),
+    className: str(fd, "className"),
     fullName: str(fd, "fullName"),
     fullNameKana: str(fd, "fullNameKana"),
     target: str(fd, "target"),
@@ -110,9 +121,6 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   if (intent === "lookup") {
     const r = await codeInfo(member, code);
     if ("error" in r) return { message: r.error, values };
-    if (r.info.kind === "school" && r.info.classes.length === 0) {
-      return { message: "この学校・園のクラスが、まだ準備できていません。お問い合わせください。", values };
-    }
     return { info: r.info, values: { code } };
   }
 
@@ -136,19 +144,46 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     if (!link) return stay({ message: MESSAGES.child_not_linked });
     targetChildId = link.child.id;
     kana = link.child.full_name_kana;
-  } else {
-    const errors: Record<string, string> = {};
-    if (isSchoolCode(code) && !values.classId) errors.classId = "お子さまのクラスを選んでください";
+  }
+  // 学年とクラス。クラスのない団体（ダンス教室など）は、全員を1つのクラスにする
+  const errors: Record<string, string> = {};
+  let grade = GENERAL_GRADE;
+  let className: string | null = GENERAL_CLASS;
+  let gradeOrder = 1;
+  if (isSchoolCode(code)) {
+    // 学年の一覧は、画面から送られた内容を使わず、コードから引き直す。コードが使えなければ、このあとの登録の処理が知らせる
+    const { data: school } = await admin
+      .from("school_codes")
+      .select("fiscal_year, school:schools!inner(id, kind)")
+      .eq("code", code)
+      .eq("status", "active")
+      .maybeSingle();
+    if (school && school.school.kind !== "general") {
+      const { data: used } = await admin.from("classes").select("grade_label, grade_order").eq("school_id", school.school.id).eq("fiscal_year", school.fiscal_year);
+      const picked = gradesFor(school.school.kind as SchoolKind, used ?? []).find((g) => g.label === values.grade);
+      if (!picked) errors.grade = "学年を選んでください";
+      grade = values.grade;
+      gradeOrder = picked?.order ?? 0;
+      if (!values.className) errors.className = "クラス名を入力してください";
+      else {
+        className = tidyClassName(values.className, grade);
+        if (!className) errors.className = "クラス名だけを、20文字までで入力してください（例：1組、さくら組）";
+      }
+    }
+  }
+  if (!targetChildId) {
     if (!values.fullName) errors.fullName = "お子さまのお名前を入力してください";
     else if (hasEmoji(values.fullName)) errors.fullName = "お名前に絵文字は使えません";
+    else if (values.fullName.length > 40) errors.fullName = "お名前は40文字までで入力してください";
     if (!isKana(values.fullNameKana)) errors.fullNameKana = "ふりがなは、ひらがなかカタカナで入力してください";
-    if (Object.keys(errors).length > 0) return stay({ errors });
+    else if (values.fullNameKana.length > 60) errors.fullNameKana = "ふりがなは60文字までで入力してください";
   }
-  if (isSchoolCode(code) && !/^[0-9a-f-]{36}$/.test(values.classId)) return stay({ errors: { classId: "お子さまのクラスを選んでください" } });
+  if (Object.keys(errors).length > 0) return stay({ errors });
 
-  // クラスを選び間違えると、別のお子さまとして登録され、商品が違うクラスに届く。家族が先に登録したクラスと違うときは、確かめてもらう
+  // クラスを間違えると、別のお子さまとして登録され、商品が違うクラスに届く。家族が先に登録したクラスと違うときは、確かめてもらう
   if (info?.kind === "school" && !targetChildId && fd.get("classConfirmed") !== "on") {
-    const others = info.classes.map((c) => c.id).filter((id) => id !== values.classId);
+    const mine = info.classes.find((c) => c.grade === grade && classNameKey(c.name) === classNameKey(className!));
+    const others = info.classes.map((c) => c.id).filter((id) => id !== mine?.id);
     const { data: same } = others.length
       ? await admin.from("child_enrollments").select("id, child:children!inner(name_key, member_children!inner(member_id))").in("class_id", others).eq("child.name_key", nameKey(kana)).eq("child.member_children.fiscal_year", info.fiscalYear!).is("child.member_children.revoked_at", null).limit(20)
       : { data: [] };
@@ -169,7 +204,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     p_window: `${settings.code_attempt_limit.window_minutes} minutes`,
   };
   const { data: result, error } = isSchoolCode(code)
-    ? await admin.rpc("register_school_code", { ...common, p_class_id: values.classId })
+    ? await admin.rpc("register_school_child", { ...common, p_grade_label: grade, p_grade_order: gradeOrder, p_class_name: className! })
     : await admin.rpc("register_code", common);
   if (error) {
     console.error("[register_code]", error.message);

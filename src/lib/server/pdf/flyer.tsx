@@ -98,6 +98,7 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
           <View style={packed ? [s.deadline, { marginTop: 5, paddingVertical: 5 }] : s.deadline}>
             <Text style={s.deadlineLabel}>ご注文の締切</Text>
             <Text style={s.deadlineValue}>{formatJstDateTime(d.deadlineAt)}</Text>
+            <Text style={[base.small, { marginTop: 3 }]}>販売開始 {formatJstDateTime(d.saleStartsAt)}{d.target === "全員" ? "" : `　対象：${d.target}`}</Text>
           </View>
           {d.lateUntil ? (
             <Text style={[base.small, { marginTop: 3 }]}>締切のあとも {formatJstDateTime(d.lateUntil)} まで受け付けます（郵送のみ・締切後の価格）。</Text>

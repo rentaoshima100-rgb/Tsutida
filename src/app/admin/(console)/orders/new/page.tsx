@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
@@ -9,7 +10,8 @@ import { getSettings } from "@/lib/server/settings";
 import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
-import { productLabel } from "@/lib/domain/status";
+import { gradesFor } from "@/lib/domain/grades";
+import { productLabel, type SchoolKind } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 import { createProxyOrder } from "./actions";
 import { ProxyOrderForm } from "./proxy-form";
@@ -42,26 +44,29 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
   let form: React.ReactNode = null;
   if (picked) {
     const [{ data: event }, { data: targets }, { data: allProducts }, settings] = await Promise.all([
-      admin.from("events").select("*, school:schools!inner(system_fee_percent)").eq("id", picked.id).single(),
+      admin.from("events").select("*, school:schools!inner(id, kind, system_fee_percent)").eq("id", picked.id).single(),
       admin.from("event_targets").select("class:classes!inner(id, grade_label, grade_order, name)").eq("event_id", picked.id),
-      admin.from("products").select("id, name, kind, media, price, second_price, late_price, late_sale, sort_order, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
+      admin.from("products").select("id, name, kind, media, price, second_price, late_price, late_sale, sort_order, target_grades, product_targets(class_id)").eq("event_id", picked.id).eq("status", "on_sale").order("sort_order"),
       getSettings(),
     ]);
-    const classes = (targets ?? [])
-      .map((t) => t.class)
-      .sort((a, b) => a.grade_order - b.grade_order || a.name.localeCompare(b.name, "ja"))
-      .map((c) => ({ id: c.id, label: `${c.grade_label} ${c.name}` }));
+    const rows = (targets ?? []).map((t) => t.class).sort((a, b) => a.grade_order - b.grade_order || a.name.localeCompare(b.name, "ja"));
+    const classes = rows.map((c) => ({ id: c.id, grade: c.grade_label, name: c.name }));
+    // クラスの登録がまだなくても、学年を選んでクラス名を打てば注文を作れる
+    const grades = !event ? [] : event.target_scope === "grades" ? event.target_grades : event.target_scope === "classes" ? [...new Set(rows.map((c) => c.grade_label))] : gradesFor(event.school.kind as SchoolKind, rows).map((g) => g.label);
     const isLate = orderWindow(picked, now) === "late";
     const products = (allProducts ?? []).filter((p) => !isLate || p.late_sale);
     form =
-      event && classes.length > 0 && products.length > 0 ? (
+      event && grades.length > 0 && products.length > 0 ? (
         <ProxyOrderForm
           key={picked.id}
+          eventId={picked.id}
+          firstKey={randomUUID()}
           action={createProxyOrder.bind(null, picked.id)}
           isLate={isLate}
           deliveryMethod={event.delivery_method as "school" | "mail" | "either"}
           shippingFee={event.shipping_fee ?? settings.default_shipping_fee}
           systemFeePercent={Number(event.school.system_fee_percent)}
+          grades={grades}
           classes={classes}
           products={products.map((p) => ({
             id: p.id,
@@ -71,11 +76,12 @@ export default async function ProxyOrderPage(props: PageProps<"/admin/orders/new
             secondPrice: p.second_price,
             latePrice: p.late_price,
             classIds: p.product_targets.map((t) => t.class_id),
+            grades: p.target_grades,
           }))}
           methods={{ konbini: settings.payment_methods.konbini, bank_transfer: settings.payment_methods.bank_transfer }}
         />
       ) : (
-        <Notice tone="warning">この行事には、対象のクラスか販売中の商品がありません。行事の設定を確認してください。</Notice>
+        <Notice tone="warning">この行事には、対象の学年か販売中の商品がありません。行事の設定を確認してください。</Notice>
       );
   }
 

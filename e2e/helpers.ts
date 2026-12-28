@@ -72,13 +72,20 @@ export function uniqueKana(): string {
   return [...String(Date.now() % 1e9)].map((d, i) => k[(Number(d) + i * 3) % k.length]).join("");
 }
 
-/** 登録コードを入れて、お子さまを登録する。classLabel は共通コード（8文字）のときに選ぶクラス */
+/** 学年を押して、クラス名を入れる（「年少 もも組」）。クラスは、管理者が先に作っていなくてよい */
+export async function pickClass(page: Page, classLabel: string) {
+  const [grade, className] = classLabel.split(" ");
+  await page.getByRole("radio", { name: grade, exact: true }).check({ force: true });
+  await page.locator("#className").fill(className);
+}
+
+/** 登録コードを入れて、お子さまを登録する。classLabel は共通コード（8文字）のときの学年とクラス */
 export async function registerChild(page: Page, code: string, name: string, kana: string, classLabel?: string) {
   await page.goto("/mypage/children");
   await page.getByLabel("登録コード（8文字）").fill(code);
   await page.getByRole("button", { name: "次へ" }).click();
   await expect(page.getByRole("button", { name: "コードを入れ直す" })).toBeVisible();
-  if (classLabel) await page.locator("#classId").selectOption({ label: classLabel });
+  if (classLabel) await pickClass(page, classLabel);
   const newChild = page.getByText("はじめて登録するお子さま");
   if (await newChild.count()) await newChild.click();
   await page.getByLabel("お子さまのお名前").fill(name);
@@ -142,4 +149,29 @@ export async function resetCodeLinks(code: string) {
   const { data, error } = await admin.from("registration_codes").select("id").eq("code", code).single();
   if (error || !data) throw new Error(`登録コード ${code} がありません`);
   await admin.from("member_children").update({ revoked_at: new Date().toISOString() }).eq("registration_code_id", data.id).is("revoked_at", null);
+}
+
+/** 代理注文の画面で、お子さまと注文者を入れる */
+export async function fillProxyForm(p: Page, o: { klass: string; child: string; kana: string; qty: Record<string, number>; buyer: string; phone: string; email?: string; method: RegExp }) {
+  const [grade, className] = o.klass.split(" ");
+  await p.getByLabel("学年", { exact: true }).selectOption({ label: grade });
+  await p.getByLabel("クラス", { exact: true }).fill(className);
+  await p.getByLabel("お子さまのお名前", { exact: true }).fill(o.child);
+  await p.getByLabel("お子さまのふりがな", { exact: true }).fill(o.kana);
+  for (const [name, n] of Object.entries(o.qty)) await p.getByLabel(`${name}の枚数`).fill(String(n));
+  await p.getByLabel("注文者のお名前", { exact: true }).fill(o.buyer);
+  await p.getByLabel("電話番号", { exact: true }).fill(o.phone);
+  if (o.email) await p.getByLabel("メールアドレス", { exact: true }).fill(o.email);
+  await p.getByLabel(o.method).check();
+}
+
+/** 「確かめてください」が出たら、確かめたことにして作る */
+export async function submitProxy(p: Page) {
+  await p.getByRole("button", { name: "注文を作る" }).click();
+  const confirm = p.getByRole("checkbox", { name: /内容を確かめた/ });
+  await expect(confirm.or(p.getByRole("link", { name: "注文の詳細へ" })).first()).toBeVisible();
+  if (await confirm.count()) {
+    await confirm.check();
+    await p.getByRole("button", { name: "注文を作る" }).click();
+  }
 }

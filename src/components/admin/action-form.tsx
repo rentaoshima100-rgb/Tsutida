@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useKeepInput } from "@/components/forms/keep-input";
+import { noReset, useKeepInput } from "@/components/forms/keep-input";
 import { Notice } from "@/components/site/notice";
 import { initialFormState, type FormState } from "@/lib/form";
 
@@ -24,6 +24,7 @@ export function ActionForm({
   unsaved,
   requireSaved,
   version,
+  controlled,
 }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
   children: React.ReactNode;
@@ -35,6 +36,8 @@ export function ActionForm({
   requireSaved?: boolean;
   /** 開いたときの内容の印。別の画面で先に直されていたら、上書きせずに知らせる（lib/server/stale.ts） */
   version?: string;
+  /** 中の欄が、選んだ内容を state で持っているとき（保存のあとも、画面の表示と送られる内容をそろえておく） */
+  controlled?: boolean;
 }) {
   const [dirty, setDirty] = useState(false);
   // 直し始めたときの印を、保存できるまで持ち続ける。同じ画面のほかの欄を保存すると version だけが新しくなり、
@@ -70,6 +73,7 @@ export function ActionForm({
     <form
       ref={formRef}
       action={formAction}
+      onReset={controlled ? noReset : undefined}
       data-unsaved={unsaved && dirty ? unsaved : undefined}
       onInput={
         unsaved

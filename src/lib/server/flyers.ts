@@ -1,4 +1,6 @@
 import "server-only";
+import { gradesFor, targetLabel, type TargetScope } from "@/lib/domain/grades";
+import type { SchoolKind } from "@/lib/domain/status";
 import { appUrl } from "@/lib/env";
 import { activeSchoolCode } from "@/lib/server/codes";
 import { getSettings, type BusinessInfo } from "@/lib/server/settings";
@@ -21,6 +23,9 @@ export type FlyerData = {
   eventName: string;
   heldOn: string | null;
   contents: string | null;
+  saleStartsAt: string;
+  /** 対象（「全員」「6年だけ」など） */
+  target: string;
   deadlineAt: string;
   lateUntil: string | null;
   deliveryMethod: "school" | "mail" | "either";
@@ -51,7 +56,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
   const [{ data: event }, settings] = await Promise.all([
     admin
       .from("events")
-      .select("*, school:schools!inner(name, system_fee_percent), products(id, name, media, price, second_price, late_price, late_sale, status, sort_order, product_targets(class:classes(grade_label, name, grade_order)))")
+      .select("*, school:schools!inner(name, kind, system_fee_percent), event_targets(class:classes!inner(grade_label, name, grade_order)), products(id, name, media, price, second_price, late_price, late_sale, status, sort_order, target_grades, product_targets(class:classes(grade_label, name, grade_order)))")
       .eq("id", eventId)
       // 中止した行事のチラシを、間違えて配らないようにする
       .eq("status", "published")
@@ -67,6 +72,8 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     eventName: printable(event.name),
     heldOn: event.held_on,
     contents: event.contents ? printable(event.contents) : null,
+    saleStartsAt: event.sale_starts_at,
+    target: targetLabel(event.target_scope as TargetScope, event.target_grades, event.event_targets.map((t) => t.class), gradesFor(event.school.kind as SchoolKind, event.event_targets.map((t) => t.class))),
     deadlineAt: event.deadline_at,
     lateUntil: event.late_enabled && event.products.some((p) => p.status === "on_sale" && p.late_sale) ? event.late_until : null,
     deliveryMethod: event.delivery_method as FlyerData["deliveryMethod"],
@@ -76,7 +83,7 @@ export async function flyerData(eventId: string): Promise<FlyerData | null> {
     products: event.products
       .filter((p) => p.status === "on_sale")
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((p) => ({ id: p.id, name: productLabel(printable(p.name), p.media), limited: limitedTo(p.product_targets), price: p.price, secondPrice: p.second_price, latePrice: p.late_sale ? p.late_price : null })),
+      .map((p) => ({ id: p.id, name: productLabel(printable(p.name), p.media), limited: p.target_grades.length ? `${p.target_grades.join("・")}だけ` : limitedTo(p.product_targets), price: p.price, secondPrice: p.second_price, latePrice: p.late_sale ? p.late_price : null })),
     paymentMethods: methods,
     business: settings.business_info,
     orderUrl: appUrl(`/events/${event.id}?openExternalBrowser=1`),
@@ -124,7 +131,8 @@ export function announcementTexts(d: FlyerData): { key: string; label: string; t
         prices,
         ...(d.systemFeePercent > 0 ? [systemFeeText(d)] : []),
         "",
-        `■ ご注文の締切：${formatJstDateTime(d.deadlineAt)}`,
+        ...(d.target === "全員" ? [] : [`■ 対象：${d.target}`]),
+        `■ 販売の期間：${formatJstDateTime(d.saleStartsAt)} から ${formatJstDateTime(d.deadlineAt)} まで`,
         `■ お届け：${deliveryText(d)}`,
         "■ ご注文はこちらから",
         url,

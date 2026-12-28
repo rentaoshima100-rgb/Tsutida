@@ -26,9 +26,14 @@ export function listVersion(ids: string[]): string {
   return createHash("sha256").update([...ids].sort().join(",")).digest("base64url").slice(0, 16);
 }
 
+/** 行事の対象の決め方の印（全員・学年・クラスの一覧） */
+export function targetVersion(scope: string, grades: string[], classIds: string[]): string {
+  return listVersion([`scope:${scope}`, ...grades.map((g) => `grade:${g}`), ...classIds]);
+}
+
 /** 商品の内容に、対象のクラスを足す（商品と一緒に保存するため） */
-export function withTargets<T extends { product_targets: { class_id: string }[] }>(product: T) {
-  return { ...product, targets: product.product_targets.map((t) => t.class_id).sort() };
+export function withTargets<T extends { product_targets: { class_id: string }[]; target_grades: string[] }>(product: T) {
+  return { ...product, targets: [...product.product_targets.map((t) => t.class_id), ...product.target_grades].sort() };
 }
 
 /** 画面を開いたときと、いまの記録が違えば true。印が送られていなければ確かめない */

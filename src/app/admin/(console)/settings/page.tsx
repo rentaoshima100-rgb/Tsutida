@@ -4,10 +4,11 @@ import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/u
 import { ShippingFeeField } from "@/components/admin/shipping-fee-field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { isDemo } from "@/lib/demo";
+import { aiState } from "@/lib/server/assist/ai";
 import { requireStaff } from "@/lib/server/auth";
 import { getSettings } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
-import { addStaff, saveBusiness, saveOrdering, savePages, setStaffActive } from "./actions";
+import { addStaff, saveAssist, saveBusiness, saveOrdering, savePages, setStaffActive } from "./actions";
 
 export const metadata: Metadata = { title: "設定" };
 
@@ -29,6 +30,9 @@ const T = ({ label, name, value, rows = 8 }: { label: string; name: string; valu
 export default async function SettingsAdminPage() {
   const me = await requireStaff();
   const s = await getSettings();
+  const ai = await aiState();
+  const monthStart = `${new Date().toISOString().slice(0, 7)}-01T00:00:00Z`;
+  const { count: aiUsed } = await createAdminClient().from("ai_requests").select("id", { count: "exact", head: true }).gte("created_at", monthStart);
   const { data: latest } = await createAdminClient().from("settings").select("updated_at").order("updated_at", { ascending: false }).limit(1).maybeSingle();
   const version = latest?.updated_at;
   const { data: allStaff } = await createAdminClient().from("staff").select("*").order("created_at");
@@ -85,6 +89,25 @@ export default async function SettingsAdminPage() {
         </ActionForm>
       </Panel>
 
+      <div id="assist" className="scroll-mt-4" />
+      <Panel title="手伝いの機能">
+        <ActionForm version={version} unsaved="手伝いの機能" action={saveAssist} className="space-y-4 text-sm">
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 font-bold"><input type="checkbox" name="digest_enabled" defaultChecked={s.staff_digest.enabled} className="size-4" />朝のまとめメールを受け取る</label>
+            <p className="text-xs text-muted-foreground">「今日やること」と未対応の問い合わせを、毎朝メールで送ります（することがない日は送りません）。宛先：{s.contact_inbox || "まだ入っていません"}</p>
+            <F label="送る時刻（時）" name="digest_hour" value={s.staff_digest.hour} />
+          </div>
+          <div className="space-y-2 border-t pt-4">
+            <p className="font-bold">AI の状態：{{ ready: "✓ 使えます", off: "オフ", no_key: "鍵が入っていません（決まった形の読み取りだけで動いています）", demo: "デモでは使いません（決まった形の読み取りだけで動いています）" }[ai]}</p>
+            <label className="flex items-center gap-2 font-bold"><input type="checkbox" name="ai_enabled" defaultChecked={s.assist.ai_enabled} className="size-4" />読み取りと返信の下書きに AI を使う</label>
+            <p className="text-xs text-muted-foreground">決まった形で読めなかったところだけを AI に渡します。電話・メール・郵便番号は記号に置き換えますが、お子さまの名前などが入ることがあります。オンにする前に、プライバシーポリシーに AI の会社への委託を書き足してください。AI が注文・返金・送信をすることはありません。</p>
+            <F label="1か月に使う回数の上限" name="monthly_limit" value={s.assist.monthly_limit} />
+            <p className="text-xs text-muted-foreground">今月は {aiUsed ?? 0} 回使いました。</p>
+          </div>
+          <SubmitButton>保存する</SubmitButton>
+        </ActionForm>
+      </Panel>
+
       <Panel title="公開ページと規約類の文面">
         <ActionForm version={version} unsaved="公開ページの文面" action={savePages} className="grid gap-3 text-sm sm:grid-cols-2">
           <T label="トップ：説明" name="top_lead" value={s.page_top.lead} rows={2} />
@@ -122,7 +145,7 @@ export default async function SettingsAdminPage() {
             ))}
           </tbody>
         </table>
-        <ActionForm action={addStaff} className="flex flex-wrap items-end gap-2 text-sm">
+        <ActionForm action={addStaff} confirm="管理者を追加します。追加した人は、注文・会員・返金など、すべての操作ができるようになります。よろしいですか？" className="flex flex-wrap items-end gap-2 text-sm">
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">名前</span><input name="name" className={inputClass} /></label>
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">メールアドレス</span><input name="email" type="email" className={`${inputClass} w-64`} /></label>
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">役割</span><select name="role" className={selectClass}><option value="admin">管理者</option><option value="maintainer">保守</option></select></label>

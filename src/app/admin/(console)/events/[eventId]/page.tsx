@@ -4,20 +4,24 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/admin/action-form";
 import { EventFields } from "@/components/admin/event-form";
 import { ProductFields } from "@/components/admin/product-fields";
-import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
+import { TargetFields } from "@/components/admin/target-fields";
+import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
 import { jacketUrl } from "@/lib/server/events";
 import { countCancelRemaining } from "@/lib/server/orders/cancel";
 import { getSettings } from "@/lib/server/settings";
-import { listVersion, rowVersion, withTargets } from "@/lib/server/stale";
+import { rowVersion, targetVersion, withTargets } from "@/lib/server/stale";
+import { usualPrices } from "@/lib/server/event-setup";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
+import { eventChecks } from "@/lib/domain/event-input";
+import { gradesFor, graduatingGrade, targetLabel, type TargetScope } from "@/lib/domain/grades";
 import { formatYen } from "@/lib/domain/pricing";
-import { EVENT_STATUS_LABEL, MEDIA_LABEL } from "@/lib/domain/status";
-import { formatJstCompact, toJstLocalInput } from "@/lib/domain/time";
-import { cancelEvent, copyEvent, deleteEvent, deleteProduct, extendDeadline, removeJacket, saveEvent, saveProduct, saveTargets, sendLateNotice, setPublished, uploadJacket } from "../actions";
+import { EVENT_STATUS_LABEL, MEDIA_LABEL, productLabel, type SchoolKind } from "@/lib/domain/status";
+import { formatJstCompact, formatJstDateTime, toJstLocalInput } from "@/lib/domain/time";
+import { cancelEvent, copyEvent, copyEventToSchool, deleteEvent, deleteProduct, extendDeadline, removeJacket, saveEvent, saveProduct, saveTargets, sendLateNotice, setPublished, uploadJacket } from "../actions";
 import { JacketUpload } from "./jacket-upload";
 
 export const metadata: Metadata = { title: "行事の詳細" };
@@ -29,11 +33,10 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   await requireStaff();
   const { eventId } = await props.params;
   const sp = await props.searchParams;
-  const skipped = [sp.skipped ?? []].flat();
   const admin = createAdminClient();
-  const { data: event } = await admin.from("events").select("*, school:schools!inner(id, name)").eq("id", eventId).maybeSingle();
+  const { data: event } = await admin.from("events").select("*, school:schools!inner(id, name, kind)").eq("id", eventId).maybeSingle();
   if (!event) notFound();
-  const [{ data: schools }, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings] = await Promise.all([
+  const [{ data: schools }, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings, usual] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
     admin.from("classes").select("id, grade_label, name, grade_order").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year).order("grade_order").order("name"),
     admin.from("event_targets").select("class_id").eq("event_id", eventId),
@@ -41,14 +44,43 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
     admin.from("event_deadline_changes").select("*").eq("event_id", eventId).order("created_at"),
     admin.from("orders").select("id", { count: "exact", head: true }).eq("event_id", eventId).neq("payment_status", "draft"),
     getSettings(),
+    usualPrices(eventId),
   ]);
   const targetSet = new Set((targets ?? []).map((t) => t.class_id));
-  const grades = [...new Set((classes ?? []).map((c) => c.grade_label))];
+  const kind = event.school.kind as SchoolKind;
+  const scope = event.target_scope as TargetScope;
+  const gradeRows = gradesFor(kind, classes ?? []);
+  const gradeList = gradeRows.map((g) => g.label);
+  // 商品の対象に選べる学年（行事の対象の中から）
+  const openGrades = scope === "grades" ? gradeList.filter((g) => event.target_grades.includes(g)) : scope === "all" ? gradeList : [];
+  const targetText = targetLabel(scope, event.target_grades, (classes ?? []).filter((c) => targetSet.has(c.id)), gradeRows);
   const published = event.status === "published";
   const canceled = event.status === "canceled";
   const window = orderWindow(event, new Date());
   const jacket = await jacketUrl(event.jacket_image_path);
   const ordersTotal = orderCount ?? 0;
+  const onSale = (products ?? []).filter((p) => p.status === "on_sale");
+  // 公開前の点検：決まった条件だけで確かめる
+  const checks = event.status === "draft"
+    ? eventChecks({
+        now: new Date(), schoolKind: kind, fiscalYear: event.fiscal_year, heldOn: event.held_on, saleStartsAt: event.sale_starts_at, deadlineAt: event.deadline_at,
+        deliveryMethod: event.delivery_method, scope, grades: event.target_grades, classCount: targetSet.size, contents: event.contents, hasJacket: Boolean(event.jacket_image_path),
+        products: onSale.map((p) => ({ name: productLabel(p.name, p.media), media: p.media, price: p.price, secondPrice: p.second_price, targetGrades: p.target_grades })),
+        usual,
+      })
+    : [];
+  const blocked = checks.some((c) => c.level === "stop");
+  // 押す前に、何が起きるかを数字で見せる
+  const publishText = [
+    "公開します。よろしいですか？",
+    "",
+    `販売開始：${formatJstDateTime(event.sale_starts_at)}`,
+    `締切：${formatJstDateTime(event.deadline_at)}`,
+    `対象：${targetText}`,
+    ...onSale.slice(0, 8).map((p) => `${productLabel(p.name, p.media)}：${formatYen(p.price)}${p.second_price !== null ? `（2枚目から ${formatYen(p.second_price)}）` : ""}`),
+    "",
+    "販売開始の日時になると、対象の会員にお知らせメールが届きます。",
+  ].join("\n");
   // 中止の処理が途中で終わっていれば、残りの件数を出して続けられるようにする
   const canceledProducts = (products ?? []).filter((p) => p.status === "canceled");
   const remaining = canceled ? await countCancelRemaining(eventId) : 0;
@@ -65,19 +97,41 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
             <Link href={`/admin/production?event=${event.id}`} className="self-center text-sm text-brand underline">集計</Link>
             <ActionForm action={copyEvent.bind(null, event.id)} confirm="この行事を次の年度にコピーします（非公開で作ります）"><SubmitButton variant="outline" size="sm">次の年度にコピー</SubmitButton></ActionForm>
             {!canceled ? (
-              <ActionForm requireSaved action={setPublished.bind(null, event.id, !published)} confirm={published ? "非公開にします" : "公開します。販売開始の日時になると、対象の会員にお知らせメールが届きます"}>
+              <ActionForm requireSaved action={setPublished.bind(null, event.id, !published)} confirm={published ? "非公開にします" : publishText}>
                 <SubmitButton size="sm" variant={published ? "outline" : "default"}>{published ? "非公開にする" : "公開する"}</SubmitButton>
               </ActionForm>
             ) : null}
           </>
         }
       />
-      {sp.copied ? (
-        <Notice tone={skipped.length || targetSet.size === 0 ? "warning" : "success"} title={`${event.fiscal_year}年度の行事として、非公開で作りました`}>
-          日付・締切・価格を確かめてから公開してください。
-          {targetSet.size === 0 ? "対象のクラスは入っていません。先に「年度の切り替え」で前年のクラスをコピーしてください。" : ""}
-          {skipped.length ? `「${skipped.join("」「")}」は、売る相手のクラスが${event.fiscal_year}年度にまだないため、写していません。必要なら追加してください。` : ""}
+      {sp.created && !published ? <Notice tone="success" title="行事を作りました（まだ公開していません）">下の点検を見て、よければ右上の「公開する」を押してください。</Notice> : null}
+      {sp.copied && !published ? (
+        <Notice tone={sp.dropped || sp.byclass ? "warning" : "success"} title={`${sp.copied === "school" ? `「${event.school.name}」` : `${event.fiscal_year}年度`}の行事として、非公開で作りました`}>
+          対象は「{targetText}」です。日付・締切・価格を確かめてから公開してください。
+          {sp.byclass ? "元の行事はクラスを1つずつ選んでいたので、対象は学年にそろえて写しました。クラスごとに分けたディスクがあるときは、下で直してください。" : ""}
+          {sp.dropped ? "学年ごとに分かれた商品は、学校の種別が違うため写していません。必要なら追加してください。" : ""}
         </Notice>
+      ) : null}
+      {event.status === "draft" ? (
+        <Panel title={`公開前の点検${checks.filter((c) => c.level !== "info").length ? `　見てほしい所 ${checks.filter((c) => c.level !== "info").length} つ` : "　問題は見つかりませんでした"}`}>
+          <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[6rem_1fr]">
+            <dt className="text-muted-foreground">販売開始</dt><dd className="font-bold">{formatJstDateTime(event.sale_starts_at)}</dd>
+            <dt className="text-muted-foreground">締切</dt><dd className="font-bold">{formatJstDateTime(event.deadline_at)}</dd>
+            <dt className="text-muted-foreground">対象</dt><dd className="font-bold">{targetText}</dd>
+            <dt className="text-muted-foreground">商品</dt><dd className="font-bold">{onSale.length ? onSale.map((p) => `${productLabel(p.name, p.media)} ${formatYen(p.price)}`).join("、") : "まだありません"}</dd>
+          </dl>
+          {checks.length > 0 ? (
+            <ul className="mt-3 space-y-1.5 border-t pt-3 text-sm">
+              {checks.map((c, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className={`h-fit shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-bold ${c.level === "stop" ? "bg-ink text-white" : c.level === "warn" ? "border border-ink bg-warn-soft" : "border text-muted-foreground"}`}>{c.level === "stop" ? "× 直す" : c.level === "warn" ? "！ 確かめる" : "お知らせ"}</span>
+                  <span>{c.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {blocked ? <p className="mt-3 text-sm font-bold">「× 直す」が残っていると、公開できません。</p> : null}
+        </Panel>
       ) : null}
       {canceled ? <Notice tone="warning" title="この行事は中止しました">{event.canceled_at ? formatJstCompact(event.canceled_at) : ""}</Notice> : null}
       {remaining > 0 ? (
@@ -97,24 +151,19 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="対象の学年・クラス">
-          {(classes ?? []).length === 0 ? (
-            <p className="text-sm">この年度のクラスがありません。<Link href={`/admin/schools/${event.school_id}?year=${event.fiscal_year}`} className="text-brand underline">クラスを作る</Link></p>
-          ) : (
-            <ActionForm unsaved="対象の学年・クラス" version={listVersion([...targetSet])} action={saveTargets.bind(null, event.id)} className="space-y-3 text-sm">
-              {grades.map((g) => (
-                <fieldset key={g} className="space-y-1">
-                  <legend className="font-bold">{g}</legend>
-                  <div className="flex flex-wrap gap-3">
-                    {(classes ?? []).filter((c) => c.grade_label === g).map((c) => (
-                      <label key={c.id} className="flex items-center gap-1.5"><input type="checkbox" name="classId" value={c.id} defaultChecked={targetSet.has(c.id)} className="size-4" />{c.name}</label>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-              <SubmitButton variant="outline">対象を保存する</SubmitButton>
-            </ActionForm>
-          )}
+        <Panel title="対象">
+          <ActionForm controlled unsaved="対象" version={targetVersion(scope, event.target_grades, scope === "classes" ? [...targetSet] : [])} action={saveTargets.bind(null, event.id)} className="space-y-3 text-sm">
+            <TargetFields
+              key={targetVersion(scope, event.target_grades, scope === "classes" ? [...targetSet] : [])}
+              scope={scope}
+              grades={event.target_grades}
+              classIds={scope === "classes" ? [...targetSet] : []}
+              gradeList={gradeList}
+              graduating={graduatingGrade(kind)}
+              classes={(classes ?? []).map((c) => ({ id: c.id, grade: c.grade_label, name: c.name }))}
+            />
+            <SubmitButton variant="outline">対象を保存する</SubmitButton>
+          </ActionForm>
         </Panel>
         <Panel title="ジャケット画像（会員ページだけに出します）">
           <JacketUpload action={uploadJacket.bind(null, event.id)} currentUrl={jacket} />
@@ -154,14 +203,23 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
                       latePriceAdd={settings.late_price_add}
                     />
                     <SubmitButton size="sm" variant="outline">保存</SubmitButton>
-                    <details className="text-xs sm:col-span-3 xl:col-span-8">
-                      <summary className="cursor-pointer text-muted-foreground">この商品の対象を一部のクラスに絞る（空なら行事の対象と同じ）</summary>
-                      <div className="mt-1 flex flex-wrap gap-3">
-                        {(classes ?? []).filter((c) => targetSet.has(c.id)).map((c) => (
-                          <label key={c.id} className="flex items-center gap-1"><input type="checkbox" name="productClassId" value={c.id} defaultChecked={p.product_targets.some((t) => t.class_id === c.id)} />{c.grade_label} {c.name}</label>
-                        ))}
-                      </div>
-                    </details>
+                    {openGrades.length > 1 || p.target_grades.length > 0 ? (
+                      <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:col-span-3 xl:col-span-8">
+                        <legend className="sr-only">この商品を売る学年</legend>
+                        <span className="text-muted-foreground">売る学年（選ばなければ、行事の対象の全員）</span>
+                        {[...new Set([...openGrades, ...p.target_grades])].map((g) => <label key={g} className="flex items-center gap-1"><input type="checkbox" name="productGrade" value={g} defaultChecked={p.target_grades.includes(g)} />{g}</label>)}
+                      </fieldset>
+                    ) : null}
+                    {scope === "classes" || p.product_targets.length > 0 ? (
+                      <details className="text-xs sm:col-span-3 xl:col-span-8">
+                        <summary className="cursor-pointer text-muted-foreground">この商品の対象を一部のクラスに絞る（空なら行事の対象と同じ）</summary>
+                        <div className="mt-1 flex flex-wrap gap-3">
+                          {(classes ?? []).filter((c) => targetSet.has(c.id)).map((c) => (
+                            <label key={c.id} className="flex items-center gap-1"><input type="checkbox" name="productClassId" value={c.id} defaultChecked={p.product_targets.some((t) => t.class_id === c.id)} />{c.grade_label} {c.name}</label>
+                          ))}
+                        </div>
+                      </details>
+                    ) : null}
                   </ActionForm>
                   {!canceled ? (
                     <ActionForm action={deleteProduct.bind(null, event.id, p.id)} confirm={`「${p.name}」を消します。よろしいですか？（注文がある商品は消えません）`} className="mt-2 text-xs">
@@ -184,6 +242,13 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
           {!canceled ? (
             <ActionForm unsaved="追加する商品" action={saveProduct.bind(null, event.id, null)} className="grid items-end gap-2 rounded-lg border border-dashed p-3 text-sm sm:grid-cols-3 xl:grid-cols-[6rem_1fr_5.5rem_5.5rem_8rem_6rem_3.5rem_auto]">
               <ProductFields sortOrder={(products?.length ?? 0) + 1} latePriceAdd={settings.late_price_add} />
+              {openGrades.length > 1 ? (
+                <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:col-span-3 xl:col-span-8">
+                  <legend className="sr-only">この商品を売る学年</legend>
+                  <span className="text-muted-foreground">売る学年（選ばなければ、行事の対象の全員）</span>
+                  {openGrades.map((g) => <label key={g} className="flex items-center gap-1"><input type="checkbox" name="productGrade" value={g} />{g}</label>)}
+                </fieldset>
+              ) : null}
               <SubmitButton size="sm">追加</SubmitButton>
             </ActionForm>
           ) : null}
@@ -193,7 +258,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
       {published ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="締切の延長">
-            <ActionForm action={extendDeadline.bind(null, event.id)} className="space-y-2 text-sm">
+            <ActionForm action={extendDeadline.bind(null, event.id)} confirm="締切を延長します。延ばした締切は、短くは戻せません。よろしいですか？" className="space-y-2 text-sm">
               <p>いまの締切：{formatJstCompact(event.deadline_at)}</p>
               <input name="deadlineAt" type="datetime-local" defaultValue={toJstLocalInput(event.deadline_at)} className={`${inputClass} w-full`} />
               <label className="flex items-center gap-2"><input type="checkbox" name="notify" className="size-4" />まだ注文していない会員に、延長のお知らせを送る</label>
@@ -226,6 +291,19 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
           </Panel>
         </div>
       ) : null}
+
+      <details className="rounded-[14px] border bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-bold">ほかの学校・園にも、同じ行事を作る</summary>
+        <ActionForm action={copyEventToSchool.bind(null, event.id)} className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="space-y-1"><span className="block text-xs text-muted-foreground">コピー先（日付・価格・商品が同じ行事を、非公開で作ります）</span>
+            <select name="toSchoolId" defaultValue="" className={`${selectClass} min-w-64`}>
+              <option value="" disabled>選ぶ</option>
+              {(schools ?? []).filter((s) => s.id !== event.school_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+          <SubmitButton variant="outline">コピーして作る</SubmitButton>
+        </ActionForm>
+      </details>
 
       {event.status === "draft" && ordersTotal === 0 ? (
         <ActionForm action={deleteEvent.bind(null, event.id)} confirm={`「${event.name}」を消します。元に戻せません。よろしいですか？`} className="text-right">

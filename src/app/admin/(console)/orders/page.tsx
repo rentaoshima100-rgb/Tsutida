@@ -7,7 +7,7 @@ import { eventOptions } from "@/lib/server/event-options";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
-import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/domain/status";
+import { MEDIA_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/domain/status";
 import { searchFilter, searchPatterns } from "@/lib/domain/text";
 import { formatJstCompact } from "@/lib/domain/time";
 
@@ -15,12 +15,18 @@ export const metadata: Metadata = { title: "注文一覧" };
 
 const PAGE = 100;
 
+/** 「DVD 2・Blu-ray 1」。電話で「どっちを注文した？」と聞かれたときに、開かなくても分かるように */
+function discCount(items: { media_snapshot: string; quantity: number; canceled_at: string | null }[]): string {
+  const sum = (m: string) => items.filter((i) => i.media_snapshot === m && !i.canceled_at).reduce((n, i) => n + i.quantity, 0);
+  return (["dvd", "bluray"] as const).filter((m) => sum(m)).map((m) => `${MEDIA_LABEL[m]} ${sum(m)}`).join("・");
+}
+
 // A07 注文一覧：行事・学校・園・クラス・状態・支払い方法で絞り込み、名前・メール・注文番号で検索
 export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   await requireStaff();
   const sp = await props.searchParams;
   const get = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), q: get("q").trim(), page: Math.max(1, Math.floor(Number(get("page"))) || 1) };
+  const f = { event: get("event"), school: get("school"), klass: get("class"), status: get("status"), method: get("method"), channel: get("channel"), attention: get("attention") === "1" ? "1" : "", progress: get("progress") === "todo" ? "todo" : "", q: get("q").trim(), page: Math.max(1, Math.floor(Number(get("page"))) || 1) };
   const admin = createAdminClient();
 
   const [{ data: schools }, events] = await Promise.all([
@@ -44,7 +50,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   let query = admin
     .from("orders")
     .select(
-      `id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id), class_hit:order_items${f.klass ? "!inner" : ""}(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))` as "id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id), class_hit:order_items(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))",
+      `id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), payment_due_at, class_hit:order_items${f.klass ? "!inner" : ""}(id), progress_hit:order_items${f.progress ? "!inner" : ""}(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))` as "id, order_no, created_at, total, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), payment_due_at, class_hit:order_items(id), progress_hit:order_items(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))",
       { count: "exact" },
     )
     .neq("payment_status", "draft")
@@ -57,6 +63,8 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   if (f.status) query = query.eq("payment_status", f.status);
   if (f.method) query = query.eq("payment_method", f.method);
   if (f.channel === "web" || f.channel === "proxy") query = query.eq("channel", f.channel);
+  if (f.attention) query = query.not("needs_attention", "is", null);
+  if (f.progress) query = query.in("payment_status", ["paid", "partially_refunded"]).in("progress_hit.fulfillment_status", ["accepted", "in_production"]).is("progress_hit.canceled_at", null);
   if (orderNo) query = query.eq("order_no", orderNo);
   if (searching && patterns.length > 0) {
     query = query
@@ -102,6 +110,10 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">注文の経路</span>
           <select name="channel" defaultValue={f.channel} className={selectClass}><option value="">すべて</option><option value="web">ネット</option><option value="proxy">代理注文（電話・紙）</option></select>
         </label>
+        <label className="space-y-1"><span className="block text-xs text-muted-foreground">お届け</span>
+          <select name="progress" defaultValue={f.progress} className={selectClass}><option value="">すべて</option><option value="todo">まだ届けていない（支払い済み）</option></select>
+        </label>
+        <label className="flex h-9 items-center gap-1.5"><input type="checkbox" name="attention" value="1" defaultChecked={Boolean(f.attention)} className="size-4" />要対応だけ</label>
         <Button type="submit" variant="outline">絞り込む</Button>
         <Link href="/admin/orders" className="px-2 text-muted-foreground underline">条件を消す</Link>
       </form>
@@ -125,10 +137,10 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                 <td className="whitespace-nowrap py-2">{formatJstCompact(o.created_at)}</td>
                 <td className="py-2">{o.event.school.name}<br />{o.event.name}</td>
                 <td className="py-2">{o.member?.full_name ?? o.buyer_name}</td>
-                <td className="py-2">{[...new Set(o.items.map((i) => i.child?.full_name))].join("、")}</td>
+                <td className="py-2">{[...new Set(o.items.map((i) => i.child?.full_name))].join("、")}<br /><span className="whitespace-nowrap text-xs text-muted-foreground">{discCount(o.items)}</span></td>
                 <td className="py-2">{PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}<br /><span className="text-xs text-muted-foreground">{o.delivery_method === "mail" ? "郵送" : "学校・園"}</span></td>
                 <td className={`py-2 text-right ${o.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(o.total)}</td>
-                <td className="px-3 py-2"><PaymentBadge status={o.payment_status} /></td>
+                <td className="px-3 py-2"><PaymentBadge status={o.payment_status} />{o.payment_status === "pending" && o.payment_due_at ? <span className="mt-0.5 block whitespace-nowrap text-xs text-muted-foreground">期限 {formatJstCompact(o.payment_due_at)}</span> : null}</td>
               </tr>
             ))}
           </tbody>

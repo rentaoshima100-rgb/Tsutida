@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
 import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
+import { WorkSteps } from "@/components/admin/work-steps";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
@@ -9,7 +10,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { lateWaitingEvents, productionSummary, type ProductionRow } from "@/lib/server/fulfillment";
 import { productionFixAt } from "@/lib/domain/deadlines";
 import { formatJstCompact } from "@/lib/domain/time";
-import { toInProduction } from "./actions";
+import { fixNow, toInProduction } from "./actions";
 
 // 注文の数だけ、状態の変更とメールの処理をするので時間がかかる
 export const maxDuration = 300;
@@ -49,18 +50,24 @@ export default async function ProductionPage(props: PageProps<"/admin/production
   return (
     <div className="space-y-4">
       <PageHeader title="集計・制作" description="本数は、締切日の2日後の23:59（支払い期限が出そろった時点）に確定します。締切後の注文は、支払い済みならいつでも制作できます" />
+      <WorkSteps current="production" eventId={event?.id ?? ""} />
       <EventPicker value={eventId} />
       {event && summary ? (
         <>
           <Panel title={`通常の注文　${event.school.name} ${event.name}`}>
             {event.production_fixed_at ? (
               <Notice tone="success" title={`本数が確定しました（${formatJstCompact(event.production_fixed_at)}）`} className="mb-3" />
+            ) : productionFixAt(event.deadline_at) < new Date() ? (
+              <Notice tone="warning" title={`本数の確定の日時（${formatJstCompact(productionFixAt(event.deadline_at))}）を過ぎましたが、まだ確定していません`} className="mb-3">
+                自動の処理（1時間ごと）が遅れているようです。下のボタンで、いま確定できます。確定すると「制作中」にできます。
+                <ActionForm action={fixNow.bind(null, event.id)} className="mt-2"><SubmitButton>いま本数を確定する</SubmitButton></ActionForm>
+              </Notice>
             ) : (
               <Notice tone="info" title={`本数の確定：${formatJstCompact(productionFixAt(event.deadline_at))}`} className="mb-3">確定までは、支払い待ちの分を見込みとして別に数えています。</Notice>
             )}
             <SummaryTable rows={summary.normal} />
             {event.production_fixed_at && summary.normal.some((r) => r.accepted > 0) ? (
-              <ActionForm action={toInProduction.bind(null, event.id, false)} confirm="受付済みの分を「制作中」に変えます。よろしいですか？" className="mt-3">
+              <ActionForm action={toInProduction.bind(null, event.id, false)} confirm={`受付済みの ${summary.normal.reduce((n, r) => n + r.accepted, 0)} 枚を「制作中」に変えます。元には戻せません。よろしいですか？`} className="mt-3">
                 <SubmitButton>受付済みを「制作中」にする</SubmitButton>
               </ActionForm>
             ) : null}

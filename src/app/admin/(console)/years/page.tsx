@@ -3,17 +3,20 @@ import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
 import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { getSettings } from "@/lib/server/settings";
-import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatCode } from "@/lib/domain/codes";
 import { fiscalYearOf } from "@/lib/domain/time";
-import { copyClasses, issueForYear, saveNewYearDate } from "./actions";
+import { issueAll, saveNewYearDate } from "./actions";
+
+// 学校・園の数だけコードを発行するので時間がかかる
+export const maxDuration = 300;
 
 export const metadata: Metadata = { title: "年度の切り替え" };
 
-// A04 年度の切り替え：前年のクラスをコピー（新しい登録コードも発行）、入力のお願いメールの日付
+// A04 年度の切り替え：全部の学校・園の登録コードをまとめて発行・印刷、入力のお願いメールの日付
 export default async function YearsPage(props: PageProps<"/admin/years">) {
   await requireStaff();
   const sp = await props.searchParams;
@@ -21,47 +24,55 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
   const year = Number(sp.year ?? current + 1);
   const admin = createAdminClient();
   const settings = await getSettings();
-  const [{ data: schools }, classes, { data: marker }, { data: codes }] = await Promise.all([
+  const [{ data: schools }, { data: before }, { data: now }, { data: marker }, { data: codes }] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
-    readAll((a, b) => admin.from("classes").select("id, school_id, fiscal_year, capacity").in("fiscal_year", [year - 1, year]).order("id").range(a, b)),
+    admin.rpc("school_year_counts", { p_fiscal_year: year - 1 }),
+    admin.rpc("school_year_counts", { p_fiscal_year: year }),
     admin.from("settings").select("value").eq("key", "new_year_mail_sent_year").maybeSingle(),
     admin.from("school_codes").select("school_id, code").eq("fiscal_year", year).eq("status", "active"),
   ]);
+  const codeOf = new Map((codes ?? []).map((c) => [c.school_id, c.code]));
+  const missing = (schools ?? []).filter((s) => !codeOf.has(s.id)).length;
+  const children = (rows: { school_id: string; children: number }[] | null, id: string) => rows?.find((r) => r.school_id === id)?.children ?? 0;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="年度の切り替え"
-        description="毎年4月：前年のクラスをコピー（新しい登録コードも自動で発行）→ クラスと人数を確かめる → チラシやカードを印刷して学校・園で配る → 設定した日に入力のお願いメールが届く"
+        description="毎年4月にすることは、下の2つだけです。クラスは、保護者が新しい年度の登録をしたときに自動でできます"
         actions={<div className="flex gap-2 text-sm">{[year - 1, year + 1].map((y) => <Link key={y} href={`?year=${y}`} className="text-brand underline">{y}年度</Link>)}</div>}
       />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title={`1. ${year}年度の登録コードを出す`}>
+          {missing > 0 ? (
+            <ActionForm action={issueAll.bind(null, year)} className="space-y-3 text-sm">
+              <p>まだコードのない学校・園が <span className="font-bold">{missing} 件</span> あります。1回押すと、全部に発行します。</p>
+              <SubmitButton size="lg">全部の学校・園のコードを出す（{missing} 件）</SubmitButton>
+            </ActionForm>
+          ) : (
+            <p className="text-sm font-bold">✓ すべての学校・園にあります（{(schools ?? []).length} 件）</p>
+          )}
+        </Panel>
+        <Panel title="2. 印刷して、学校・園で配る">
+          <div className="space-y-3 text-sm">
+            <p>学校・園ごとに1ページ（A4に10枚）です。行事のチラシにも同じコードが入ります。</p>
+            {codeOf.size > 0 ? <Button asChild size="lg" variant="outline"><a href={`/api/admin/codes/cards?school=all&year=${year}`} target="_blank" rel="noopener">全部のカードをまとめて印刷する</a></Button> : <p className="text-muted-foreground">コードを出すと、ここから印刷できます。</p>}
+          </div>
+        </Panel>
+      </div>
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full text-sm">
-          <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="text-right">{year - 1}年度のクラス</th><th className="text-right">{year}年度のクラス</th><th className="text-right">人数</th><th className="pl-6">登録コード（全員共通）</th><th className="px-3" /></tr></thead>
+          <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="pl-6">{year}年度の登録コード（全員共通）</th><th className="text-right">{year - 1}年度に登録したお子さま</th><th className="px-3 text-right">{year}年度に登録したお子さま</th><th className="px-3" /></tr></thead>
           <tbody>
             {(schools ?? []).map((s) => {
-              const prev = classes.filter((c) => c.school_id === s.id && c.fiscal_year === year - 1);
-              const next = classes.filter((c) => c.school_id === s.id && c.fiscal_year === year);
-              const cap = next.reduce((n, c) => n + c.capacity, 0);
-              const code = (codes ?? []).find((c) => c.school_id === s.id)?.code ?? null;
+              const code = codeOf.get(s.id) ?? null;
               return (
                 <tr key={s.id} className="border-t">
                   <td className="px-3 py-2"><Link href={`/admin/schools/${s.id}?year=${year}`} className="font-bold text-brand underline">{s.name}</Link></td>
-                  <td className="text-right">{prev.length}</td>
-                  <td className="text-right">{next.length}</td>
-                  <td className="text-right">{cap}</td>
-                  <td className="pl-6 font-mono font-bold">{code ? formatCode(code) : <span className="font-sans font-normal text-muted-foreground">まだありません</span>}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex justify-end gap-2">
-                      {prev.length > 0 ? (
-                        <ActionForm action={copyClasses.bind(null, s.id, year)}><SubmitButton size="sm" variant="outline">前年のクラスをコピー</SubmitButton></ActionForm>
-                      ) : null}
-                      {next.length > 0 && !code ? (
-                        <ActionForm action={issueForYear.bind(null, s.id, year)}><SubmitButton size="sm">登録コードを発行</SubmitButton></ActionForm>
-                      ) : null}
-                      {code ? <Link href={`/admin/codes?school=${s.id}&year=${year}`} className="self-center text-xs text-brand underline">印刷へ</Link> : null}
-                    </div>
-                  </td>
+                  <td className="whitespace-nowrap pl-6 font-mono font-bold">{code ? formatCode(code) : <span className="font-sans font-normal text-muted-foreground">まだありません</span>}</td>
+                  <td className="text-right">{children(before, s.id)}人</td>
+                  <td className="px-3 text-right">{children(now, s.id)}人</td>
+                  <td className="px-3 text-right">{code ? <Link href={`/admin/codes?school=${s.id}&year=${year}`} className="whitespace-nowrap text-xs text-brand underline">この学校だけ印刷</Link> : null}</td>
                 </tr>
               );
             })}

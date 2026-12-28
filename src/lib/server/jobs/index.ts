@@ -6,16 +6,17 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { dueDeadlineReminder, paymentReminderDue, saleStartSendAt, whenLabel } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL } from "@/lib/domain/status";
-import { diffDays, fiscalYearOf, formatJstDateTime, formatJstMonthDay, jstDate } from "@/lib/domain/time";
+import { diffDays, fiscalYearOf, formatJstDateTime, formatJstMonthDay, jstDate, jstParts } from "@/lib/domain/time";
 import { alertStaff } from "@/lib/server/alerts";
 import { writeAudit } from "@/lib/server/audit";
-import { enqueueMails, processMailQueue, type MailItem } from "@/lib/server/mail/queue";
+import { enqueueMail, enqueueMails, processMailQueue, type MailItem } from "@/lib/server/mail/queue";
 import { getGateway } from "@/lib/server/payments";
-import { addAttention } from "@/lib/server/orders/attention";
+import { addAttention, NO_MAIL_EXPIRED } from "@/lib/server/orders/attention";
 import { loadOrderById } from "@/lib/server/orders/load";
 import { sendOrderMail } from "@/lib/server/orders/mail";
 import { processPaymentEvent, settleDraft } from "@/lib/server/payments/process";
 import { getSettings } from "@/lib/server/settings";
+import { todoList } from "@/lib/server/todo";
 
 // 定期処理（12章）。どのジョブも何回実行しても結果が同じになるように書く。
 // 日時の判定はすべて日本時間。毎回その時点の DB の値から対象を選び直す。
@@ -236,7 +237,10 @@ export async function jobExpirePending(now = new Date()) {
       await addAttention(o.id, `一部の入金（${formatYen(o.amount_received)}）があったまま期限切れになりました。返金してください`);
     }
     const order = await loadOrderById(o.id);
-    if (order) await sendOrderMail("order_auto_canceled", order, { dedupeKey: `order_auto_canceled:${o.id}` });
+    if (order) {
+      const mail = await sendOrderMail("order_auto_canceled", order, { dedupeKey: `order_auto_canceled:${o.id}` });
+      if (!mail) await addAttention(o.id, NO_MAIL_EXPIRED);
+    }
     await writeAudit({
       actorId: null,
       actorType: "system",
@@ -368,6 +372,37 @@ export async function jobMonitor(now = new Date()) {
   return { problems: problems.length };
 }
 
+/** J9 朝のまとめメール：今日やることを、ツチダ映像の受信アドレスに送る（設定でオンのときだけ。1日1通、することがなければ送らない） */
+export async function jobStaffDigest(now = new Date()) {
+  const s = await getSettings();
+  if (!s.staff_digest.enabled || !s.contact_inbox) return "off";
+  if (jstParts(now).hour < s.staff_digest.hour) return "not yet";
+  const todos = await todoList(now);
+  if (todos.length === 0) return "nothing to do";
+  const label = { now: "【先に】", next: "【作業】", look: "【確認】" } as const;
+  const r = await enqueueMail("staff_digest", {
+    to: s.contact_inbox,
+    dedupeKey: `staff_digest:${jstDate(now)}`,
+    vars: {
+      date: formatJstMonthDay(now),
+      count: todos.length,
+      todo_lines: todos.slice(0, 30).map((t) => `${label[t.level]}${t.title}${t.detail ? `\n　${t.detail}` : ""}\n　${appUrl(t.href)}`).join("\n\n"),
+      admin_url: appUrl("/admin"),
+    },
+  });
+  return { queued: r.queued };
+}
+
+/** J10 古い問い合わせの内容を消す：終わってから1年たったもの（個人情報を持ち続けない） */
+export async function jobPurgeInquiries(now = new Date()) {
+  const admin = createAdminClient();
+  const yearAgo = new Date(now.getTime() - 365 * 24 * 3600 * 1000).toISOString();
+  const { data, error } = await (admin.from("inquiries").update({ body: "（保存の期間を過ぎたため、内容を消しました）", from_name: "", from_email: "", subject: "", findings: [], draft_subject: "", draft_body: "", reply_body: null, member_id: null, purged_at: now.toISOString() }).neq("status", "open").lt("replied_at", yearAgo).is("purged_at", null).select("id"));
+  if (error) throw error;
+  await must(admin.from("email_messages").update({ body: "（保存の期間を過ぎたため、内容を消しました）", reply_to: null }).in("template_key", ["contact_received", "inquiry_reply"]).in("status", ["sent", "delivered", "bounced", "complained"]).lt("queued_at", yearAgo).neq("body", "（保存の期間を過ぎたため、内容を消しました）"));
+  return { purged: data?.length ?? 0 };
+}
+
 const HOURLY: [string, (now: Date) => Promise<JobResult>][] = [
   ["J1", jobSaleStarted],
   ["J2", jobDeadlineReminders],
@@ -377,6 +412,8 @@ const HOURLY: [string, (now: Date) => Promise<JobResult>][] = [
   ["J6", jobCleanupDrafts],
   ["J7", jobNewYear],
   ["J8", jobMonitor],
+  ["J9", jobStaffDigest],
+  ["J10", jobPurgeInquiries],
 ];
 
 export async function runHourlyJobs(now = new Date()) {

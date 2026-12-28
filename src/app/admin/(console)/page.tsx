@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Notice } from "@/components/site/notice";
+import { TodoList } from "@/components/admin/todo-list";
 import { PageHeader, Panel, Stat } from "@/components/admin/ui";
 import { requireStaff } from "@/lib/server/auth";
+import { todoList } from "@/lib/server/todo";
 import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { addDays, formatJstCompact, jstAt, jstDate } from "@/lib/domain/time";
@@ -44,7 +45,7 @@ export default async function DashboardPage() {
   const todayStart = jstAt(jstDate(now), 0).toISOString();
   const weekLater = jstAt(addDays(jstDate(now), 7), 0).toISOString();
 
-  const [events, todayOrders, pending, bounced, attention, refundsStuck] = await Promise.all([
+  const [events, todayOrders, pending, bounced, todos] = await Promise.all([
     // 行事ごとの注文の数は、注文の行を読まずに DB で数える（注文が何千件あっても欠けない）
     readAll((a, b) =>
       admin
@@ -65,13 +66,7 @@ export default async function DashboardPage() {
       .in("payment_status", ["pending", "paid", "partially_refunded"]),
     admin.from("orders").select("id", { count: "exact", head: true }).eq("payment_status", "pending"),
     admin.from("members").select("id", { count: "exact", head: true }).neq("email_status", "ok").is("withdrawn_at", null),
-    admin
-      .from("orders")
-      .select("order_no, needs_attention, updated_at")
-      .not("needs_attention", "is", null)
-      .order("updated_at", { ascending: false })
-      .limit(20),
-    admin.from("refunds").select("id", { count: "exact", head: true }).or("status.eq.failed,and(method.eq.stripe,stripe_refund_id.is.null)"),
+    todoList(now),
   ]);
 
   const selling = events.filter((e) => {
@@ -87,22 +82,7 @@ export default async function DashboardPage() {
     <div className="space-y-5">
       <PageHeader title="ダッシュボード" description={`${formatJstCompact(now)} 時点`} />
 
-      {(attention.data ?? []).length > 0 ? (
-        <Notice tone="warning" title={`要対応の注文が ${attention.data!.length} 件あります`}>
-          <ul className="mt-1 space-y-0.5">
-            {attention.data!.map((o) => (
-              <li key={o.order_no}>
-                <Link href={`/admin/orders/${o.order_no}`} className="font-bold underline">{o.order_no}</Link>：{o.needs_attention}
-              </li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
-      {(refundsStuck.count ?? 0) > 0 ? (
-        <Notice tone="error" title={`返金が終わっていないものが ${refundsStuck.count} 件あります`}>
-          注文の詳細の「返金」の欄から、やり直すか、別の方法で返金してください。
-        </Notice>
-      ) : null}
+      <Panel title={`今日やること　${todos.length} つ`}><TodoList items={todos} /></Panel>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="販売中の行事" value={`${open.length} 件`} href="/admin/events" />

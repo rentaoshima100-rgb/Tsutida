@@ -12,16 +12,11 @@ test("卒業式：同じ登録コードでも、対象にした6年生の保護�
   const db = serviceClient();
   const code = `GRD${String(Date.now()).slice(-5)}`;
   const { data: school } = await db.from("schools").insert({ name: `卒業確認${stamp}小学校`, kind: "elementary" }).select("id").single();
-  await db.from("classes").insert([
-    { school_id: school!.id, fiscal_year: 2026, grade_label: "1年生", grade_order: 1, name: "1組", capacity: 30 },
-    { school_id: school!.id, fiscal_year: 2026, grade_label: "6年生", grade_order: 6, name: "1組", capacity: 30 },
-    { school_id: school!.id, fiscal_year: 2026, grade_label: "6年生", grade_order: 6, name: "2組", capacity: 30 },
-  ]);
   await db.from("school_codes").insert({ school_id: school!.id, fiscal_year: 2026, code });
 
   // 1年生と6年生の保護者が、同じ登録コードで登録する（どちらもお知らせの受け取りに同意）
   const families = [];
-  for (const [label, name] of [["1年生 1組", "一年"], ["6年生 1組", "六年"]] as const) {
+  for (const [label, name] of [["1年 1組", "一年"], ["6年 1組", "六年"]] as const) {
     const context = await browser.newContext();
     const page = await context.newPage();
     const email = uniqueEmail(label.startsWith("1") ? "first" : "sixth");
@@ -36,7 +31,7 @@ test("卒業式：同じ登録コードでも、対象にした6年生の保護�
   const admin = await browser.newPage(DESKTOP);
   await adminLogin(admin);
   const ids: Record<string, string> = {};
-  for (const [name, classes] of [["運動会", ["1年生", "6年生"]], ["卒業式", ["6年生"]]] as const) {
+  for (const [name, scope] of [["運動会", "全員"], ["卒業式", "卒業・卒園の学年だけ（6年）"]] as const) {
     const { data: ev, error } = await db
       .from("events")
       .insert({ school_id: school!.id, fiscal_year: 2026, name: `${name} ${stamp}`, sale_starts_at: "2026-12-01T00:00:00Z", deadline_at: "2030-01-10T10:00:00Z", delivery_method: "mail" })
@@ -48,9 +43,9 @@ test("卒業式：同じ登録コードでも、対象にした6年生の保護�
     expect(product.error).toBeNull();
     await admin.goto(`/admin/events/${ev!.id}`);
     const targets = admin.locator("form", { has: admin.getByRole("button", { name: "対象を保存する" }) });
-    for (const g of classes) for (const box of await targets.locator("fieldset", { hasText: g }).locator('input[name="classId"]').all()) await box.check();
+    await targets.getByText(scope).click();
     await targets.getByRole("button", { name: "対象を保存する" }).click();
-    await expect(admin.getByText("対象のクラスを保存しました")).toBeVisible();
+    await expect(admin.getByText("対象を保存しました")).toBeVisible();
     if (name === "卒業式") await targets.screenshot({ path: "test-results/shots/g-targets.png" });
     admin.once("dialog", (d) => d.accept());
     await admin.getByRole("button", { name: "公開する" }).click();

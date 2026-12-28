@@ -18,5 +18,5 @@ export async function deliver(eventId: string, _prev: FormState, fd: FormData): 
         : "このクラスには、これから納品するものがありません（もう「納品済み」になっています）",
     };
   }
-  return { ok: true, message: `${r.items} 件の明細を「納品済み」にし、${r.notified} 件の注文者にお知らせします${r.waiting > 0 ? `。まだ「制作中」になっていない ${r.waiting} 件は、そのままです` : ""}` };
+  return { ok: true, message: `${r.items} 件の明細を「納品済み」にし、${r.notified} 通のお知らせを送ります${r.noMail.length ? `。メールアドレスのない方（${r.noMail.join("、")}）には届かないので、電話などでお知らせください` : ""}${r.waiting > 0 ? `。まだ「制作中」になっていない ${r.waiting} 件は、そのままです` : ""}` };
 }

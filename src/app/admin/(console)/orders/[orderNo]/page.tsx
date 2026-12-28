@@ -15,7 +15,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstCompact, formatJstDate } from "@/lib/domain/time";
-import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveMemo } from "./actions";
+import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveContact, saveMemo } from "./actions";
 import { StaffCancelForm } from "./staff-cancel-form";
 
 export const metadata: Metadata = { title: "注文の詳細" };
@@ -39,6 +39,9 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
   const cancellable = active.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? ""));
   const isPaid = order.payment_status === "paid" || order.payment_status === "partially_refunded";
   const stripeBase = "https://dashboard.stripe.com";
+  const canEditShip = order.delivery_method === "mail" && !["canceled", "refunded"].includes(order.payment_status) && !order.items.some((i) => i.fulfillment_status === "shipped");
+  const canEditContact = order.channel === "proxy" || canEditShip;
+  const codesHref = `/admin/codes?school=${order.event.school_id}&year=${order.event.fiscal_year}`;
 
   return (
     <div className="space-y-5">
@@ -77,6 +80,31 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               </>
             ) : null}
           </dl>
+          {canEditContact ? (
+            <details className="mt-3 border-t pt-3 text-sm">
+              <summary className="cursor-pointer font-bold text-brand underline">連絡先とお届け先を直す</summary>
+              <ActionForm unsaved="連絡先とお届け先" action={saveContact.bind(null, order.order_no)} className="mt-3 grid gap-2 sm:grid-cols-2">
+                {order.channel === "proxy" ? (
+                  <>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">注文者のお名前</span><input name="buyerName" defaultValue={order.buyer_name ?? ""} maxLength={40} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">ふりがな</span><input name="buyerKana" defaultValue={order.buyer_kana ?? ""} maxLength={60} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">電話番号</span><input name="buyerPhone" type="tel" defaultValue={order.buyer_phone ?? ""} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">メールアドレス</span><input name="buyerEmail" type="email" defaultValue={order.buyer_email ?? ""} className={`${inputClass} w-full`} /></label>
+                  </>
+                ) : null}
+                {canEditShip ? (
+                  <>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">お届け先のお名前</span><input name="shipName" defaultValue={order.ship_name ?? ""} maxLength={40} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">お届け先の電話番号</span><input name="shipPhone" type="tel" defaultValue={order.ship_phone ?? ""} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">郵便番号</span><input name="shipPostalCode" defaultValue={order.ship_postal_code ?? ""} className={`${inputClass} w-full`} /></label>
+                    <label className="space-y-1"><span className="block text-xs text-muted-foreground">住所</span><input name="shipAddress" defaultValue={order.ship_address ?? ""} maxLength={200} className={`${inputClass} w-full`} /></label>
+                  </>
+                ) : null}
+                <div className="sm:col-span-2"><SubmitButton variant="outline">直して保存する</SubmitButton></div>
+              </ActionForm>
+              <p className="mt-2 text-xs text-muted-foreground">お子さまの名前・クラスは「<Link href={codesHref} className="text-brand underline">登録コード</Link>」の画面で直せます。{order.channel === "web" ? "会員の名前・電話は、会員の方がマイページで直せます。" : ""}</p>
+            </details>
+          ) : null}
         </Panel>
         <Panel title="支払い">
           <dl className="grid grid-cols-[7rem_1fr] gap-y-1.5 text-sm">
@@ -105,6 +133,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
             <form action={`/api/admin/orders/${order.order_no}/receipt`} method="get" target="_blank" className="mt-3 flex flex-wrap items-end gap-2 text-sm">
               <label className="min-w-0 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">領収書の宛名</span><input name="name" defaultValue={buyerOf(order).name} maxLength={40} className={`${inputClass} w-full`} /></label>
               <Button type="submit" variant="outline" size="lg">領収書（PDF）を開く</Button>
+              <p className="w-full text-xs text-muted-foreground">{order.member ? "お客様も、マイページで宛名を変えて出せます。" : ""}</p>
             </form>
           ) : null}
         </Panel>
@@ -176,7 +205,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                   <td>{r.reason}</td>
                   <td className="text-right">
                     {r.method === "stripe" && !r.stripe_refund_id ? (
-                      <ActionForm action={retryRefundAction.bind(null, order.order_no, r.id)}><SubmitButton size="sm" variant="outline">返金をやり直す</SubmitButton></ActionForm>
+                      <ActionForm action={retryRefundAction.bind(null, order.order_no, r.id)} confirm={`${formatYen(r.amount)} の返金を、もう一度 Stripe に送ります。よろしいですか？`}><SubmitButton size="sm" variant="outline">返金をやり直す</SubmitButton></ActionForm>
                     ) : null}
                     {r.status === "failed" ? (
                       <ActionForm action={markRefundManual.bind(null, order.order_no, r.id)} confirm="Stripe 以外の方法（現金・振込）で返金したことを記録します"><SubmitButton size="sm" variant="outline">別の方法で返金した</SubmitButton></ActionForm>

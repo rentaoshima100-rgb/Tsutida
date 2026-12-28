@@ -9,6 +9,7 @@ import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCode } from "@/lib/domain/codes";
+import { classNameKey } from "@/lib/domain/grades";
 import { registerChildCode, type CodeInfo, type RegisterState } from "./actions";
 
 const noSubscribe = () => () => {};
@@ -86,7 +87,7 @@ export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
   );
 }
 
-/** コードを確かめたあと：お子さまのクラスとお名前 */
+/** コードを確かめたあと：お子さまの学年・クラスとお名前 */
 function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; state: RegisterState; action: (fd: FormData) => void; childOptions: ChildOption[] }) {
   const v = state.values ?? {};
   const e = state.errors ?? {};
@@ -94,12 +95,19 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
   // 前の年度に登録したお子さまだけを「新しい年度の登録」の候補に出す
   const options = childOptions.filter((c) => info.fiscalYear === null || !c.years.includes(info.fiscalYear));
   const [target, setTarget] = useState(v.target ?? "new");
-  const [classId, setClassId] = useState(v.classId ?? "");
+  const [grade, setGrade] = useState(v.grade ?? "");
+  const [className, setClassName] = useState(v.className ?? "");
   const [name, setName] = useState(v.fullName ?? "");
   // エラーで戻ったときに、選んでいたお子さまとクラスが最初の選択に戻らないようにする
   const [formRef, keepInput] = useKeepInput(state);
 
-  const classLabel = info.classes.find((c) => c.id === classId)?.label;
+  const known = info.classes.filter((c) => c.grade === grade);
+  // 学年を変えたら、前の学年のクラス名は残さない
+  const pickGrade = (g: string) => {
+    if (g !== grade) setClassName("");
+    setGrade(g);
+  };
+  const classLabel = info.general ? "" : grade && className.trim() ? `${grade} ${className.trim()}` : null;
   const childName = target === "new" ? name.trim() : (options.find((o) => o.id === target)?.label ?? "");
   return (
     <form ref={formRef} onSubmit={keepInput} action={action} className="space-y-5" noValidate>
@@ -137,20 +145,38 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
       ) : (
         <input type="hidden" name="target" value="new" />
       )}
-      {school ? (
-        <Field id="classId" label={`${info.fiscalYear}年度のクラス`} required error={classId ? null : e.classId}>
-          <select
-            id="classId"
-            name="classId"
-            value={classId}
-            onChange={(ev) => setClassId(ev.target.value)}
-            className={`${bigInput} w-full border border-input bg-white px-3`}
-            aria-invalid={Boolean(e.classId) && !classId}
-          >
-            <option value="" disabled>選んでください</option>
-            {info.classes.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-        </Field>
+      {school && !info.general ? (
+        <div className="space-y-5">
+          <fieldset className="space-y-2" aria-describedby={e.grade ? "grade-error" : undefined}>
+            <legend className="font-bold">{info.fiscalYear}年度の学年 <span className="ml-1 rounded bg-danger-soft px-1.5 py-0.5 text-xs font-bold text-danger">必須</span></legend>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {info.grades.map((g) => (
+                <label key={g} className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-border bg-white px-2 text-center font-bold has-checked:border-2 has-checked:border-brand has-checked:bg-[#fdf6f1] has-focus-visible:ring-2">
+                  <input type="radio" name="grade" value={g} checked={grade === g} onChange={() => pickGrade(g)} className="sr-only" />
+                  <span>{grade === g ? <span aria-hidden="true">✓&nbsp;</span> : null}{g}</span>
+                </label>
+              ))}
+            </div>
+            {e.grade && !grade ? <p id="grade-error" className="text-sm font-bold text-danger">{e.grade}</p> : null}
+          </fieldset>
+          {grade ? (
+            <Field id="className" label="クラス名" required error={e.className} hint={known.length ? "上に同じクラスがあれば、押すと入ります" : "例：1組、さくら組。クラスが1つだけの学年は「1組」と入れてください"}>
+              <Input id="className" name="className" value={className} maxLength={20} onChange={(ev) => setClassName(ev.target.value)} className={bigInput} autoComplete="off" aria-invalid={Boolean(e.className)} />
+              {known.length ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {known.map((c) => {
+                    const on = classNameKey(className) !== "" && classNameKey(className) === classNameKey(c.name);
+                    return (
+                      <button key={c.id} type="button" aria-pressed={on} onClick={() => setClassName(c.name)} className={`min-h-11 rounded-xl border px-4 font-bold ${on ? "border-2 border-brand bg-[#fdf6f1]" : "border-border bg-white"}`}>
+                        {on ? <span aria-hidden="true">✓&nbsp;</span> : null}{c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </Field>
+          ) : null}
+        </div>
       ) : null}
       {target === "new" ? (
         <div className="grid gap-5 sm:grid-cols-2">
@@ -162,9 +188,9 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
           </Field>
         </div>
       ) : null}
-      {school && classLabel && childName ? (
+      {school && classLabel !== null && childName ? (
         <p className="rounded-xl border border-border p-4 leading-7">
-          <span className="font-bold">{info.schoolName}　{classLabel}　{childName}{target === "new" ? "さん" : ""}</span> で登録します。商品のお届けに使うので、クラスとお名前に間違いがないか確かめてください。
+          <span className="font-bold">{info.schoolName}{classLabel ? `　${classLabel}` : ""}　{childName}{target === "new" ? "さん" : ""}</span> で登録します。商品のお届けに使うので、{info.general ? "お名前" : "クラスとお名前"}に間違いがないか確かめてください。
         </p>
       ) : null}
       {state.confirmClass ? (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CommandBar } from "@/components/admin/command-bar";
 import { AdminNav } from "@/components/admin/nav";
 import { requireStaff } from "@/lib/server/auth";
 import { adminSignOut } from "../login/actions";
@@ -22,10 +23,13 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             <summary className="cursor-pointer whitespace-nowrap py-1.5 font-bold">メニュー</summary>
             <div className="absolute z-20 mt-2 w-64 rounded-xl bg-sidebar p-3 text-sidebar-foreground shadow-lg">
               <AdminNav />
+              <form action={adminSignOut} className="mt-3 border-t border-white/15 pt-3 sm:hidden">
+                <button type="submit" className="w-full rounded-lg px-3 py-2 text-left text-sm underline">ログアウト（{staff.name}）</button>
+              </form>
             </div>
           </details>
-          <span className="hidden md:block" />
-          <div className="flex min-w-0 items-center gap-2 md:gap-3">
+          <CommandBar />
+          <div className="hidden min-w-0 items-center gap-2 sm:flex md:gap-3">
             <span className="truncate">
               {staff.name}（{staff.role === "maintainer" ? "保守" : "管理者"}）
             </span>

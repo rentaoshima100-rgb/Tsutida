@@ -3,18 +3,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/admin/action-form";
 import { SchoolFields } from "@/components/admin/school-fields";
-import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
+import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { requireStaff } from "@/lib/server/auth";
 import { rowVersion } from "@/lib/server/stale";
 import { createAdminClient } from "@/lib/supabase/server";
+import { classNameKey, gradesFor } from "@/lib/domain/grades";
+import type { SchoolKind } from "@/lib/domain/status";
 import { fiscalYearOf } from "@/lib/domain/time";
-import { deleteClass, deleteSchool, saveClass, saveSchool } from "../actions";
+import { deleteClass, deleteSchool, mergeClass, saveClass, saveSchool } from "../actions";
 
 export const metadata: Metadata = { title: "学校・園の詳細" };
 
-// A02 学校・園の詳細：名前・種別・住所・メモ、年度ごとの学年・クラス名と人数
+// A02 学校・園の詳細：名前・種別・住所・メモ、保護者の登録でできたクラスの確認と、まとめ直し
 export default async function SchoolPage(props: PageProps<"/admin/schools/[schoolId]">) {
   await requireStaff();
   const { schoolId } = await props.params;
@@ -24,11 +25,21 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
   if (!school) notFound();
   const current = fiscalYearOf(new Date());
   const year = Number(sp.year ?? current) || current;
-  // 登録コードの画面から来たときは、クラスを作ったあとに同じ学校・年度へ戻れるようにする
   const isGeneral = school.kind === "general";
-  const fromCodes = sp.from === "codes";
   const codesHref = `/admin/codes?school=${school.id}&year=${year}`;
   const { data: classes } = await admin.from("classes").select("*").eq("school_id", schoolId).eq("fiscal_year", year).order("grade_order").order("name");
+  const list = classes ?? [];
+  const { data: enrolled } = list.length ? await admin.from("classes").select("id, child_enrollments(count)").in("id", list.map((c) => c.id)) : { data: [] };
+  const childrenOf = new Map((enrolled ?? []).map((c) => [c.id, c.child_enrollments[0]?.count ?? 0]));
+  const grades = gradesFor(school.kind as SchoolKind, list);
+  // 同じ学年に、書き方だけが違うかもしれないクラス（「ばら」と「ばらさん」など、一方がもう一方を含む）
+  const twin = (c: (typeof list)[number]) => {
+    const key = classNameKey(c.name);
+    return list.find((o) => {
+      const other = classNameKey(o.name);
+      return o.id !== c.id && o.grade_label === c.grade_label && key.length > 1 && other.length > 1 && (key.includes(other) || other.includes(key));
+    });
+  };
   return (
     <div className="space-y-5">
       <PageHeader title={school.name} actions={<Link href={codesHref} className="text-sm text-brand underline">登録コードを見る</Link>} />
@@ -40,56 +51,74 @@ export default async function SchoolPage(props: PageProps<"/admin/schools/[schoo
       </Panel>
       <div id="classes" className="scroll-mt-4" />
       <Panel
-        title={`${year}年度の学年・クラス`}
+        title={isGeneral ? `${year}年度の登録` : `${year}年度のクラス`}
         actions={
           <div className="flex gap-2 text-sm">
-            {[year - 1, year + 1].map((y) => <Link key={y} href={`?year=${y}${fromCodes ? "&from=codes" : ""}`} className="text-brand underline">{y}年度</Link>)}
+            {[year - 1, year + 1].map((y) => <Link key={y} href={`?year=${y}`} className="text-brand underline">{y}年度</Link>)}
           </div>
         }
       >
-        {fromCodes ? (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface p-3 text-sm">
-            <p>{(classes ?? []).length === 0 ? "下の欄に学年・クラス名・人数を入れて「追加」を押してください。" : `${(classes ?? []).length} クラスを登録済みです。全部追加したら、登録コードの画面に戻ってください。`}</p>
-            <Button asChild variant={(classes ?? []).length === 0 ? "outline" : "default"}><Link href={codesHref}>「{school.name}」の登録コードの画面に戻る</Link></Button>
-          </div>
-        ) : null}
-        {isGeneral ? (
-          <p className="mb-3 text-sm text-muted-foreground">クラスのない団体（ダンス教室など）は、「参加者」「全員」のように1つだけ登録してください。</p>
-        ) : null}
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">学年</th><th>並び順</th><th>クラス名</th><th>人数</th><th /></tr></thead>
-          <tbody>
-            {(classes ?? []).map((c) => (
-              <tr key={c.id} className="border-t">
-                <td colSpan={5} className="py-1.5">
-                  <ActionForm version={rowVersion("classes", c)} unsaved={`${c.grade_label} ${c.name}`} action={saveClass.bind(null, school.id, c.id)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
-                    <input type="hidden" name="fiscalYear" value={year} />
-                    <input name="gradeLabel" defaultValue={c.grade_label} className={`${inputClass} w-full min-w-0`} aria-label="学年" />
-                    <input name="gradeOrder" type="number" defaultValue={c.grade_order} className={`${inputClass} w-full min-w-0`} aria-label="並び順" />
-                    <input name="name" defaultValue={c.name} className={`${inputClass} w-full min-w-0`} aria-label="クラス名" />
-                    <input name="capacity" type="number" defaultValue={c.capacity} className={`${inputClass} w-full min-w-0`} aria-label="人数" />
-                    <SubmitButton size="sm" variant="outline">保存</SubmitButton>
-                  </ActionForm>
-                  <ActionForm action={deleteClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」を消します。よろしいですか？（お子さまの登録があるクラスは消えません）`} className="text-right">
-                    <SubmitButton size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground">消す</SubmitButton>
-                  </ActionForm>
-                </td>
-              </tr>
-            ))}
-            <tr className="border-t">
-              <td colSpan={5} className="py-2">
-                <ActionForm unsaved="追加するクラス" action={saveClass.bind(null, school.id, null)} className="grid grid-cols-[1fr_5rem_1fr_7rem_auto] items-center gap-2">
-                  <input type="hidden" name="fiscalYear" value={year} />
-                  <input name="gradeLabel" placeholder={isGeneral ? "例：参加者" : "例：年長"} defaultValue={isGeneral && (classes ?? []).length === 0 ? "参加者" : undefined} className={`${inputClass} w-full min-w-0`} aria-label="学年" />
-                  <input name="gradeOrder" type="number" placeholder="3" className={`${inputClass} w-full min-w-0`} aria-label="並び順" />
-                  <input name="name" placeholder={isGeneral ? "例：全員" : "例：きりん組"} defaultValue={isGeneral && (classes ?? []).length === 0 ? "全員" : undefined} className={`${inputClass} w-full min-w-0`} aria-label="クラス名" />
-                  <input name="capacity" type="number" placeholder="20" className={`${inputClass} w-full min-w-0`} aria-label="人数" />
-                  <SubmitButton size="sm">追加</SubmitButton>
-                </ActionForm>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <p className="mb-3 text-sm text-muted-foreground">
+          {isGeneral
+            ? "クラスのない団体は、参加者全員を1つにまとめて持ちます。何もしなくて大丈夫です。"
+            : "クラスは、保護者が登録したときに自動で増えます。書き方の違いで2つに分かれたときだけ「ほかのクラスにまとめる」を使ってください。"}
+        </p>
+        {list.length === 0 ? <p className="text-sm">まだ登録はありません。</p> : (
+          <ul className="divide-y rounded-lg border text-sm">
+            {list.map((c) => {
+              const same = list.filter((o) => o.id !== c.id);
+              return (
+                <li key={c.id} className="px-3 py-2">
+                  <details>
+                    <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1">
+                      <span className="min-w-32 font-bold">{c.grade_label} {c.name}</span>
+                      <span>{childrenOf.get(c.id) ?? 0}人</span>
+                      {twin(c) ? <span className="rounded bg-warn-soft px-2 py-0.5 text-xs font-bold text-warn">「{twin(c)!.name}」と似ています</span> : null}
+                      <span className="ml-auto text-xs text-brand underline">直す・まとめる</span>
+                    </summary>
+                    <div className="mt-3 grid gap-3 rounded-lg bg-surface p-3 lg:grid-cols-2">
+                      <ActionForm version={rowVersion("classes", c)} unsaved={`${c.grade_label} ${c.name}`} action={saveClass.bind(null, school.id, c.id)} className="flex flex-wrap items-end gap-2">
+                        <input type="hidden" name="fiscalYear" value={year} />
+                        <input type="hidden" name="gradeLabel" value={c.grade_label} />
+                        <input type="hidden" name="gradeOrder" value={c.grade_order} />
+                        <label className="space-y-1"><span className="block text-xs text-muted-foreground">クラス名</span><input name="name" defaultValue={c.name} className={`${inputClass} w-32`} /></label>
+                        <label className="space-y-1"><span className="block text-xs text-muted-foreground">人数（空でも大丈夫）</span><input name="capacity" inputMode="numeric" defaultValue={c.capacity || ""} className={`${inputClass} w-24`} /></label>
+                        <SubmitButton size="sm" variant="outline">保存</SubmitButton>
+                      </ActionForm>
+                      {same.length ? (
+                        <ActionForm action={mergeClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」のお子さまと、これから届ける注文を、選んだクラスに移します。元に戻せません。よろしいですか？`} className="flex flex-wrap items-end gap-2">
+                          <label className="space-y-1"><span className="block text-xs text-muted-foreground">ほかのクラスにまとめる</span>
+                            <select name="mergeTo" defaultValue={twin(c)?.id ?? ""} className={`${selectClass} min-w-32`}>
+                              <option value="" disabled>まとめる先</option>
+                              {same.map((o) => <option key={o.id} value={o.id}>{o.grade_label} {o.name}</option>)}
+                            </select>
+                          </label>
+                          <SubmitButton size="sm" variant="outline">まとめる</SubmitButton>
+                        </ActionForm>
+                      ) : null}
+                      <ActionForm action={deleteClass.bind(null, school.id, c.id)} confirm={`「${c.grade_label} ${c.name}」を消します。よろしいですか？（お子さまの登録があるクラスは消えません）`}>
+                        <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">このクラスを消す</SubmitButton>
+                      </ActionForm>
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {isGeneral ? null : (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm text-brand underline">クラスを先に入れておく（入れておくと、保護者は押すだけになります）</summary>
+            <ActionForm unsaved="追加するクラス" action={saveClass.bind(null, school.id, null)} className="mt-2 flex flex-wrap items-end gap-2 text-sm">
+              <input type="hidden" name="fiscalYear" value={year} />
+              <label className="space-y-1"><span className="block text-xs text-muted-foreground">学年</span>
+                <select name="gradeLabel" defaultValue="" className={`${selectClass} w-28`}><option value="" disabled>選ぶ</option>{grades.map((g) => <option key={g.label} value={g.label}>{g.label}</option>)}</select>
+              </label>
+              <label className="space-y-1"><span className="block text-xs text-muted-foreground">クラス名</span><input name="name" placeholder="例：1組" className={`${inputClass} w-32`} /></label>
+              <SubmitButton size="sm">追加</SubmitButton>
+            </ActionForm>
+          </details>
+        )}
       </Panel>
       <ActionForm action={deleteSchool.bind(null, school.id)} confirm={`「${school.name}」を消します。元に戻せません。よろしいですか？`} className="text-right">
         <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">間違えて作った学校・園を消す</SubmitButton>

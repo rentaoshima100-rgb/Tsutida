@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MessageCircleQuestion } from "lucide-react";
 import { usePathname } from "next/navigation";
 import {
   BarChart3, Building2, CalendarRange, ClipboardList, Factory, FileText, Gauge, KeyRound, Mail, PackageOpen,
@@ -38,6 +39,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: React
   {
     label: "会員・メール",
     items: [
+      { href: "/admin/inquiries", label: "問い合わせ", icon: MessageCircleQuestion },
       { href: "/admin/members", label: "会員", icon: Users },
       { href: "/admin/mail", label: "メール", icon: Mail },
     ],

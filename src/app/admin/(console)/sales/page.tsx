@@ -95,7 +95,7 @@ export default async function SalesPage(props: PageProps<"/admin/sales">) {
                     <td className="text-right">{r.refunds > 0 ? formatYen(r.refunds) : "—"}</td>
                     {view === "event" ? (
                       <td className="text-right">
-                        {r.orderedChildren ?? 0}／{r.capacity ?? 0}人（{pct(r.orderedChildren ?? 0, r.capacity ?? 0)}）
+                        {r.capacity ? `${r.orderedChildren ?? 0}／${r.capacity}人（${pct(r.orderedChildren ?? 0, r.capacity)}）` : `${r.orderedChildren ?? 0}人`}
                       </td>
                     ) : null}
                   </tr>

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { ActionForm } from "@/components/admin/action-form";
+import { CheckAll } from "@/components/admin/check-all";
 import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
+import { WorkSteps } from "@/components/admin/work-steps";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,7 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
   return (
     <div className="space-y-4">
       <PageHeader title="仕分け（学校・園への納品）" description="学校・園で受け取る分だけを出します。同じお子さまの分は、ご家族が別々に注文した分も1行にまとめます" />
+      <WorkSteps current="sorting" eventId={event?.id ?? ""} />
       <EventPicker value={eventId} />
       {event ? (
         <>
@@ -59,6 +62,7 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
           <Panel title="クラスごとの人数と、納品済みへの変更">
             {classes.length === 0 ? <p className="text-sm text-muted-foreground">受付済み・制作中の、学校・園で受け取る分はありません。</p> : (
               <ActionForm action={deliver.bind(null, event.id)} confirm="選んだクラスの「制作中」の明細を「納品済み」にし、注文者にメールを送ります" className="space-y-3">
+                <CheckAll name="class" label="全部のクラスを選ぶ" />
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs text-muted-foreground"><tr><th className="w-8" /><th className="py-1.5">クラス</th><th className="text-right">お子さま</th><th className="text-right">枚数</th></tr></thead>
                   <tbody>

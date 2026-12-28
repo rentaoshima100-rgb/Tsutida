@@ -129,10 +129,10 @@ describe("行事の保存", () => {
   it("一部のクラスだけの商品が、クラスを外したことで全員に売り出されない", async () => {
     const e = await w.event();
     const [{ id: other }] = await sql<{ id: string }>("insert into classes(school_id,fiscal_year,grade_label,grade_order,name) values($1,2026,'年中',2,'ゆり組') returning id", [w.schoolId]);
-    expect(await ev.saveTargets(e.id, {}, form({ classId: [w.classId, other] }))).toMatchObject({ ok: true });
+    expect(await ev.saveTargets(e.id, {}, form({ scope: "classes", classId: [w.classId, other] }))).toMatchObject({ ok: true });
     expect(await ev.saveProduct(e.id, null, {}, productForm({ name: "ゆり組だけ", price: "3000", productClassId: [other] }))).toMatchObject({ ok: true });
-    expect((await ev.saveTargets(e.id, {}, form({ classId: [w.classId] }))).message).toContain("ゆり組だけ");
-    expect((await ev.saveTargets(e.id, {}, form({ classId: [] }))).message).toContain("1つ以上");
+    expect((await ev.saveTargets(e.id, {}, form({ scope: "classes", classId: [w.classId] }))).message).toContain("ゆり組だけ");
+    expect((await ev.saveTargets(e.id, {}, form({ scope: "classes", classId: [] }))).message).toContain("1つ以上");
     expect(await sql("select 1 from event_targets where event_id=$1", [e.id])).toHaveLength(2);
 
     // チラシには、クラスを限った商品だと書く
@@ -140,13 +140,16 @@ describe("行事の保存", () => {
     expect(d.products.find((p) => p.name.startsWith("ゆり組だけ"))?.limited).toBe("年中 ゆり組だけ");
     expect(announcementTexts(d)[0].text).toContain("年中 ゆり組だけ");
 
-    // 次の年度へのコピーでも、限定のまま。同じクラスがまだないときは、その商品を写さない
-    for (const [i, g, n] of [[1, "年少", "もも組"], [2, "年中", "ゆり組"]] as const) await sql("insert into classes(school_id,fiscal_year,grade_label,grade_order,name) values($1,2027,$2,$3,$4)", [w.schoolId, g, i, n]);
+    // 次の年度へのコピーでも、限定のまま（学年にそろえる）。新しい年度のクラスがまだなくても写せて、あとからできたクラスは自動で入る
     const go = await ev.copyEvent(e.id).catch((x: Redirected) => x);
     expect(go).toBeInstanceOf(Redirected);
     const id = (go as Redirected).to.match(/[0-9a-f-]{36}/)![0];
-    const copied = await sql<{ name: string; classes: string[] }>("select p.name, array_remove(array_agg(c.name), null) classes from products p left join product_targets t on t.product_id=p.id left join classes c on c.id=t.class_id where p.event_id=$1 group by p.id order by p.sort_order", [id]);
-    expect(copied.find((p) => p.name === "ゆり組だけ")?.classes).toEqual(["ゆり組"]);
+    const copied = await sql<{ name: string; classes: string[] }>("select p.name, p.target_grades classes from products p where p.event_id=$1 order by p.sort_order", [id]);
+    expect(copied.find((p) => p.name === "ゆり組だけ")?.classes).toEqual(["年中"]);
+    expect((go as Redirected).to).toContain("byclass=1");
+    expect(await sql("select 1 from event_targets where event_id=$1", [id])).toHaveLength(0);
+    await sql("insert into classes(school_id,fiscal_year,grade_label,grade_order,name) values($1,2027,'年中',4,'すみれ組'),($1,2027,'年長',5,'ぞう組')", [w.schoolId]);
+    expect(await sql("select c.name from event_targets t join classes c on c.id=t.class_id where t.event_id=$1", [id]), "対象の学年に新しくできたクラスだけが入る").toEqual([{ name: "すみれ組" }]);
     expect(copied.filter((p) => p.name !== "ゆり組だけ").every((p) => p.classes.length === 0)).toBe(true);
     await sql("delete from product_targets where product_id in (select id from products where event_id=$1)", [id]);
     await sql("delete from products where event_id=$1", [id]);
@@ -195,13 +198,13 @@ describe("制作・仕分け・発送", () => {
   it("学校渡し：制作中にしていない分を「納品済み」にしない。制作中にしてから納品すると、注文ごとに1通だけ届く", async () => {
     const e = await w.event();
     const o = [await paid(e), await paid(e, { dvd: 2, bd: 1 })];
-    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 0, notified: 0, waiting: 3 });
+    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 0, notified: 0, waiting: 3, noMail: [] });
     await sql("update events set production_fixed_at = now() where id = $1", [e.id]);
     await markInProduction(staffId, e.id, false);
     const s = (await productionSummary(e.id)).normal;
     expect(s.map((r) => [r.accepted, r.inProduction, r.done])).toEqual([[0, 3, 0], [0, 1, 0]]);
-    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 3, notified: 2, waiting: 0 });
-    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 0, notified: 0, waiting: 0 }); // もう一度押しても届かない
+    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 3, notified: 2, waiting: 0, noMail: [] });
+    expect(await markDelivered(staffId, e.id, [w.classId])).toEqual({ items: 0, notified: 0, waiting: 0, noMail: [] }); // もう一度押しても届かない
     for (const x of o) expect((await w.mails(x.member.id)).filter((m) => m.template_key === "delivered_to_school")).toHaveLength(1);
   });
   it("追跡番号の取り込み：住所のカンマ・空の番号・Excelの指数・全角・二重の行・別の行事を、正しく分ける", async () => {
@@ -273,7 +276,7 @@ describe("チラシ", () => {
 describe("お子さまの登録の直し", () => {
   it("電話注文だけのお子さまも、名前を直す一覧に出る", async () => {
     const e = await w.event();
-    const r = await placeProxyOrder(staffId, { eventId: e.id, classId: w.classId, childName: "電話 太郎", childKana: "でんわ たろう", quantities: { [e.dvd]: 1 }, deliveryMethod: "school", buyerName: "電話 花子", buyerKana: "", buyerPhone: "0776-00-0000", buyerEmail: "", shipPostalCode: "", shipAddress: "", paymentMethod: "cash", memo: "", separateChild: false });
+    const r = await placeProxyOrder(staffId, { eventId: e.id, children: [{ grade: "年少", className: "もも組", name: "電話 太郎", kana: "でんわ たろう", quantities: { [e.dvd]: 1 } }], deliveryMethod: "school", buyerName: "電話 花子", buyerKana: "", buyerPhone: "0776-00-0000", buyerEmail: "", shipPostalCode: "", shipAddress: "", paymentMethod: "cash", memo: "" });
     expect(r.ok).toBe(true);
     const list = await registeredChildren([w.classId], 2026);
     expect(list.filter((c) => c.name === "電話 太郎").map((c) => c.links)).toEqual([[]]);
@@ -299,7 +302,7 @@ describe("お子さまの登録の直し", () => {
 describe("現金の注文の返金", () => {
   it("2回に分けて取り消したら、お返しする額の知らせが2件とも残る（同じ額でも）", async () => {
     const e = await w.event();
-    const r = await placeProxyOrder(staffId, { eventId: e.id, classId: w.classId, childName: "現金 次郎", childKana: "げんきん じろう", quantities: { [e.dvd]: 1, [e.bd]: 1 }, deliveryMethod: "school", buyerName: "現金 花子", buyerKana: "", buyerPhone: "0776-00-0000", buyerEmail: "", shipPostalCode: "", shipAddress: "", paymentMethod: "cash", memo: "", separateChild: false });
+    const r = await placeProxyOrder(staffId, { eventId: e.id, children: [{ grade: "年少", className: "もも組", name: "現金 次郎", kana: "げんきん じろう", quantities: { [e.dvd]: 1, [e.bd]: 1 } }], deliveryMethod: "school", buyerName: "現金 花子", buyerKana: "", buyerPhone: "0776-00-0000", buyerEmail: "", shipPostalCode: "", shipAddress: "", paymentMethod: "cash", memo: "" });
     if (!r.ok) throw new Error(r.error);
     const o = await row<{ id: string }>("select id from orders where order_no=$1", [r.orderNo]);
     await sql("select mark_order_paid($1, array['pending'])", [o.id]);
