@@ -7,6 +7,8 @@ models/blaze_face_full_range.tflite
 wasm/
   MediaPipe Tasks  Apache License 2.0  The MediaPipe Authors
   https://www.apache.org/licenses/LICENSE-2.0
+  MediaPipe には、使われ方の数字（映像や音は入らない）を Google に送る機能がある。このサイトでは、
+  next.config.ts の Content-Security-Policy（connect-src 'self'）で、ブラウザーに止めさせている。
 
 practice.mp4
   練習用の動画。絵・曲・歓声は、このサイトのために作ったもの（実在の園・人ではない）。

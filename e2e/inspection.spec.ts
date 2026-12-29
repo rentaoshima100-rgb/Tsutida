@@ -128,6 +128,7 @@ test("2つのタブで、金額が同じでも支払い方法が違えば止ま�
   expect(await orders()).toHaveLength(0);
   await tab2.getByRole("button", { name: "注文を確定して支払う" }).click();
   await expect(tab2.getByText("お支払いのご案内")).toBeVisible();
+  await page.waitForTimeout(700); // 案内を読んでから押す。0.6秒以内の2回目は、2度押しとして受け付けない（SubmitButton）
   await page.getByRole("button", { name: "注文を確定して支払う" }).click();
   const list = await orders();
   expect(list.map((o) => [o.payment_method, o.payment_status])).toEqual([["konbini", "pending"]]);
