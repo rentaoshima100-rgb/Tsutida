@@ -53,17 +53,34 @@ describe("売れ筋", () => {
     const sales = events.map((e) => row(e.id, "年長", 40, e.id.startsWith("y") ? 32 : 20));
     const t = byTag(events, sales);
     expect(t).toHaveLength(1);
-    expect(t[0]).toMatchObject({ kind: "運動会・体育祭", tag: "リレー", verdict: { kind: "apart", better: "a", points: 30 } });
+    expect(t[0]).toMatchObject({ schoolKind: "preschool", kind: "運動会・体育祭", tag: "リレー", verdict: { kind: "apart", better: "a", points: 30 } });
+  });
+  it("種目のある・なしに、園と小学校を混ぜない（騎馬戦は小学校だけなので、混ぜると「あると売れない」に見える）", () => {
+    const events = [1, 2, 3, 4, 5].flatMap((i) => [ev(`p${i}`, "運動会", "玉入れ"), { ...ev(`e${i}`, "運動会", "騎馬戦"), schoolKind: "elementary" as const }]);
+    expect(byTag(events, events.map((e) => row(e.id, "年長", 40, e.id.startsWith("p") ? 26 : 13)))).toEqual([]);
   });
 });
 
 describe("分かったこと", () => {
-  it("偶然とは考えにくい差だけを、園と小学校を分けて文にする", () => {
-    const events = [ev("a", "運動会"), ev("b", "発表会"), { ...ev("c", "運動会"), schoolKind: "elementary" as const }];
-    const sales = [row("a", "年少", 60, 24), row("a", "年長", 60, 48), row("b", "年少", 60, 20), row("b", "年長", 60, 22), row("c", "1年", 40, 12), row("c", "6年", 40, 13)];
+  // 5校。学校ごとに買う割合が少しずつ違う（±）
+  const five = (id: string, name: string, over: Partial<InsightEvent> = {}) => [0, 1, 2, 3, 4].map((i) => ({ ...ev(`${id}${i}`, name), ...over }));
+  const sell = (id: string, grade: string, base: number) => [0, 1, 2, 3, 4].map((i) => row(`${id}${i}`, grade, 60, base + [0, 3, -2, 4, -5][i]));
+  it("はっきり違うものだけを、園と小学校を分けて文にする", () => {
+    const events = [...five("a", "運動会"), ...five("b", "発表会"), ...five("c", "運動会", { schoolKind: "elementary" })];
+    const sales = [...sell("a", "年少", 26), ...sell("a", "年長", 48), ...sell("b", "年少", 14), ...sell("b", "年長", 28), ...sell("c", "1年", 20), ...sell("c", "6年", 20)];
     const t = findings(events, sales);
-    expect(t.map((x) => x.text)).toEqual(["「運動会・体育祭」が、いちばん買われています（60%。ほかの行事は35%）", "「発表会・学芸会」は、ほかより買われていません（35%。ほかの行事は60%）", "年長が、いちばん買われています（58%。ほかの学年は37%）", "年少は、ほかより買われていません（37%。ほかの学年は58%）"]);
+    expect(t.map((x) => x.text)).toEqual(["「運動会・体育祭」は、ほかの行事よりよく買われています（62%。ほかの行事は35%）", "「発表会・学芸会」は、ほかの行事ほど買われていません（35%。ほかの行事は62%）", "年長は、ほかの学年よりよく買われています（63%。ほかの学年は33%）", "年少は、ほかの学年ほど買われていません（33%。ほかの学年は63%）"]);
     expect(t.every((x) => x.schoolKind === "preschool")).toBe(true);
+    expect(t.some((x) => x.partial)).toBe(false);
+  });
+  it("1つの学年だけの行事を外して比べた文には、印を付ける（下の表と数字が違うわけを画面に書くため）", () => {
+    const events = [...five("a", "運動会"), ...five("g", "卒園式")];
+    const t = findings(events, [...sell("a", "年少", 24), ...sell("a", "年長", 48), ...sell("g", "年長", 52)]);
+    expect(t.find((x) => x.text.startsWith("年長"))).toEqual({ schoolKind: "preschool", partial: true, text: "年長は、ほかの学年よりよく買われています（80%。ほかの学年は40%）" });
+    expect(t.filter((x) => x.text.startsWith("「")).every((x) => !x.partial)).toBe(true);
+  });
+  it("行事が1つずつしかないうちは、差が大きくても何も言わない（その学校だけのことかもしれない）", () => {
+    expect(findings([ev("a", "運動会"), ev("b", "発表会")], [row("a", "年少", 60, 24), row("a", "年長", 60, 54), row("b", "年少", 60, 10), row("b", "年長", 60, 12)])).toEqual([]);
   });
   it("1つの学年だけの行事（卒園式）で、その学年が得をしない。人数が少なければ何も言わない", () => {
     const events = [ev("a", "運動会"), ev("g", "卒園式")];

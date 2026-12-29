@@ -1,6 +1,6 @@
 // 売れ筋：行事と学年ごとの「買った割合」を、行事の種類・学年・種目で見る。計算だけ
 
-import { compareRates, LEAST, pct, rateOf, type Rate, type Verdict } from "./compare";
+import { compareEvents, edge, LEAST, pct, rateOf, type Rate, type Verdict } from "./compare";
 import { gradesFor } from "./grades";
 import type { SchoolKind } from "./status";
 
@@ -88,48 +88,59 @@ export function byEvent(events: InsightEvent[], sales: GradeSales[]): (Row & { e
   return group(events, sales, (e) => [e.id]).filter((r) => r.children > 0).map((r) => ({ ...r, event: byId.get(r.label)! })).sort(byRate);
 }
 
-/** 同じ種類の行事の中で、その種目が入っている行事と、入っていない行事を比べる。どちらかが3つより少なければ出さない */
-export function byTag(events: InsightEvent[], sales: GradeSales[]): { kind: string; tag: string; with: Row; without: Row; verdict: Verdict }[] {
-  const out: { kind: string; tag: string; with: Row; without: Row; verdict: Verdict }[] = [];
+const rateIn = (sales: GradeSales[], e: InsightEvent, of: (s: GradeSales) => boolean = () => true): Rate =>
+  sales.reduce((t, s) => (s.eventId === e.id && of(s) ? { n: t.n + s.children, k: t.k + s.buyers } : t), { n: 0, k: 0 });
+
+export type TagRow = { schoolKind: SchoolKind; kind: string; tag: string; with: Row; without: Row; verdict: Verdict };
+/**
+ * その種目が入っている行事と、入っていない行事を比べる。どちらかが3つより少なければ出さない。
+ * 比べるのは、同じ種別の学校の、同じ種類の行事の中だけ（園は小学校よりよく買われるので、混ぜると「騎馬戦があると売れない」のように見えてしまう）
+ */
+export function byTag(events: InsightEvent[], sales: GradeSales[]): TagRow[] {
+  const out: TagRow[] = [];
   const known = events.filter((e) => tagsOf(e.contents).length > 0);
-  for (const kind of new Set(known.map((e) => eventKind(e.name)))) {
-    const same = known.filter((e) => eventKind(e.name) === kind);
+  for (const key of new Set(known.map((e) => `${e.schoolKind}\u0000${eventKind(e.name)}`))) {
+    const [schoolKind, kind] = key.split("\u0000") as [SchoolKind, string];
+    const same = known.filter((e) => e.schoolKind === schoolKind && eventKind(e.name) === kind);
     for (const [tag] of TAGS) {
       const yes = same.filter((e) => tagsOf(e.contents).includes(tag));
       const no = same.filter((e) => !tagsOf(e.contents).includes(tag));
       if (yes.length < 3 || no.length < 3) continue;
-      const a = totals(yes, sales);
-      const b = totals(no, sales);
-      out.push({ kind, tag, with: a, without: b, verdict: compareRates(rate(a), rate(b)) });
+      out.push({ schoolKind, kind, tag, with: totals(yes, sales), without: totals(no, sales), verdict: compareEvents(yes.map((e) => rateIn(sales, e)), no.map((e) => rateIn(sales, e))) });
     }
   }
-  const size = (v: Verdict) => (v.kind === "apart" ? 0 : v.kind === "even" ? 1 : 2);
-  return out.sort((a, b) => size(a.verdict) - size(b.verdict) || Math.abs(b.with.buyers / Math.max(1, b.with.children) - b.without.buyers / Math.max(1, b.without.children)) - Math.abs(a.with.buyers / Math.max(1, a.with.children) - a.without.buyers / Math.max(1, a.without.children)));
+  const order = (v: Verdict) => (v.kind === "apart" ? 0 : v.kind === "even" ? 1 : 2);
+  const gap = (t: TagRow) => Math.abs(rateOf(rate(t.with)) - rateOf(rate(t.without)));
+  return out.sort((x, y) => order(x.verdict) - order(y.verdict) || gap(y) - gap(x));
 }
 
 /**
- * 画面のいちばん上に出す「分かったこと」。偶然とは考えにくい差だけを文にする。
- * 園と小学校は、もともと買う割合が違うので混ぜない。学年は、2つ以上の学年が出る行事だけで比べる（卒園式の年長で、年長が得をしないように）
+ * 画面のいちばん上に出す「分かったこと」。はっきり違うものだけを文にする（compareEvents で、行事どうしのばらつきも入れて比べる）。
+ * 園と小学校は、もともと買う割合が違うので混ぜない。学年は、2つ以上の学年が出る行事だけで比べる（卒園式の年長で、年長が得をしないように）。
+ * そのため下の「学年ごと」の表と数字が違うことがある。そのときは partial を付け、画面でわけを書く
  */
-export function findings(events: InsightEvent[], sales: GradeSales[]): { schoolKind: SchoolKind; text: string }[] {
-  const out: { schoolKind: SchoolKind; text: string }[] = [];
+export function findings(events: InsightEvent[], sales: GradeSales[]): { schoolKind: SchoolKind; text: string; partial: boolean }[] {
+  const out: { schoolKind: SchoolKind; text: string; partial: boolean }[] = [];
   for (const schoolKind of new Set(events.map((e) => e.schoolKind))) {
     const own = events.filter((e) => e.schoolKind === schoolKind);
     const mixed = own.filter((e) => sales.filter((s) => s.eventId === e.id).length >= 2);
-    const read = (list: InsightEvent[], rows: Row[], others: string, quote: (l: string) => string) => {
+    const read = (list: InsightEvent[], rows: Row[], others: string, name: (l: string) => string, split: (l: string) => Verdict) => {
       const all = totals(list, sales);
       const known = rows.filter((r) => r.children >= LEAST).sort(byRate);
       if (known.length < 2) return;
-      const rest = (r: Row): Rate => ({ n: all.children - r.children, k: all.buyers - r.buyers });
       const say = (r: Row, better: "a" | "b", tail: string) => {
-        const v = compareRates(rate(r), rest(r));
-        if (v.kind === "apart" && v.better === better) out.push({ schoolKind, text: `${quote(r.label)}${tail}（${pct(rateOf(rate(r)))}。${others}は${pct(rateOf(rest(r)))}）` });
+        const v = split(r.label);
+        const rest = { n: all.children - r.children, k: all.buyers - r.buyers };
+        if (v.kind === "apart" && v.better === better) out.push({ schoolKind, partial: list.length < own.length, text: `${name(r.label)}は、${others}${tail}（${pct(rateOf(rate(r)))}。${others}は${pct(rateOf(rest))}）` });
       };
-      say(known[0], "a", "が、いちばん買われています");
-      say(known.at(-1)!, "b", "は、ほかより買われていません");
+      say(known[0], "a", "よりよく買われています");
+      say(known.at(-1)!, "b", "ほど買われていません");
     };
-    read(own, byKindOfEvent(own, sales), "ほかの行事", (l) => `「${l}」`);
-    read(mixed, byGrade(mixed, sales), "ほかの学年", (l) => l);
+    read(own, byKindOfEvent(own, sales), "ほかの行事", (l) => `「${l}」`, (l) => {
+      const is = (e: InsightEvent) => eventKind(e.name) === l;
+      return compareEvents(own.filter(is).map((e) => rateIn(sales, e)), own.filter((e) => !is(e)).map((e) => rateIn(sales, e)));
+    });
+    read(mixed, byGrade(mixed, sales), "ほかの学年", (l) => l, (l) => compareEvents(mixed.map((e) => rateIn(sales, e, (s) => s.grade === l)), mixed.map((e) => rateIn(sales, e, (s) => s.grade !== l)), true));
   }
   return out;
 }
@@ -200,6 +211,7 @@ export function relation(events: InsightEvent[], sales: GradeSales[], minutes: {
   const byId = new Map(events.map((e) => [e.id, e]));
   const rows: RelationRow[] = [];
   const pairs: [number, number][] = [];
+  let groups = 0;
   for (const id of new Set(minutes.map((m) => m.eventId))) {
     const e = byId.get(id);
     if (!e) continue;
@@ -209,15 +221,18 @@ export function relation(events: InsightEvent[], sales: GradeSales[], minutes: {
     if (own.length === 0) continue;
     const mean = own.reduce((n, x) => n + x.minutes, 0) / own.length;
     const usual = own.reduce((n, x) => n + x.rate, 0) / own.length;
+    if (own.length >= 2) groups++;
     for (const x of own) {
       const share = mean > 0 ? x.minutes / mean : 1;
       rows.push({ eventId: id, grade: x.grade, name: e.name, school: e.schoolName, share, minutes: x.minutes, rate: x.rate, children: x.children });
       if (own.length >= 2) pairs.push([share, x.rate - usual]);
     }
   }
-  if (pairs.length < 12) return { rows, says: "まだ点が少ないので、関係があるかは分かりません。" };
+  // 行事の平均との差は、行事の中で足すと0になる。その分だけ、点の数より少なく見積もる
+  const free = pairs.length - groups - 1;
+  if (pairs.length < 12 || free < 3) return { rows, says: "まだ点が少ないので、関係があるかは分かりません。" };
   const c = rankCorrelation(pairs);
-  const strong = Math.abs(c) * Math.sqrt((pairs.length - 2) / Math.max(1e-9, 1 - c * c)) > 2.1;
+  const strong = Math.abs(c) * Math.sqrt(free / Math.max(1e-9, 1 - c * c)) > edge(free);
   if (!strong) return { rows, says: "映っている長さと売れ方に、はっきりした関係は見えません。" };
   return { rows, says: c > 0 ? "同じ行事の中では、長く映っている学年ほど、よく買われています。" : "同じ行事の中では、短く映っている学年のほうが、よく買われています。" };
 }

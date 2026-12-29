@@ -8,20 +8,27 @@ import type { SchoolKind } from "./status";
 import type { Scene } from "./video/timeline";
 
 const r = (key: string) => hash(key) / 4294967296;
-const SCHOOLS: { name: string; kind: SchoolKind; size: number }[] = [
-  ["見本あおば幼稚園", "preschool", 26], ["見本ひなた保育園", "preschool", 18], ["見本こもれび園", "preschool", 22], ["見本わかば幼稚園", "preschool", 30], ["見本そらいろ園", "preschool", 15], ["見本つくし保育園", "preschool", 20],
-  ["見本第一小学校", "elementary", 28], ["見本第二小学校", "elementary", 40], ["見本みなみ小学校", "elementary", 22], ["見本きた小学校", "elementary", 33], ["見本にし小学校", "elementary", 18], ["見本中央中学校", "junior_high", 46],
-].map(([name, kind, size]) => ({ name: name as string, kind: kind as SchoolKind, size: size as number }));
+const NAMES: [SchoolKind, string, string[]][] = [
+  ["preschool", "", ["あおば幼稚園", "ひなた保育園", "こもれび園", "わかば幼稚園", "そらいろ園", "つくし保育園", "みどり幼稚園", "たいよう保育園", "ほしぞら園", "こばと幼稚園", "なないろ保育園", "どんぐり園", "もりのこ幼稚園", "うみかぜ保育園"]],
+  ["elementary", "小学校", ["第一", "第二", "みなみ", "きた", "にし", "ひがし", "中央", "やまて", "かわべ", "みさき", "おか", "まつば"]],
+  ["junior_high", "中学校", ["中央", "みなみ", "きた", "にし"]],
+];
+/** 1学年の人数。園は14〜30人、小学校は18〜40人、中学校は30〜50人くらい */
+const SIZE: Partial<Record<SchoolKind, [number, number]>> = { preschool: [14, 30], elementary: [18, 40], junior_high: [30, 50] };
+const SCHOOLS: { name: string; kind: SchoolKind; size: number }[] = NAMES.flatMap(([kind, tail, names]) =>
+  names.map((n) => { const [low, high] = SIZE[kind]!; return { name: `見本${n}${tail}`, kind, size: Math.round(low + (high - low) * r(`${kind}${n}`)) }; }));
+/** 種目を入れると、どれだけ多く買われるか（作り物の決めごと） */
+const LIFT: Record<string, number> = { "運動会・親子競技": 0.17, "運動会・リレー": 0.05, "生活発表会・ダンス": 0.16, "学習発表会・合奏": 0.15 };
 const PLAN: Record<string, { name: string; base: number; items: string[]; only?: "last"; minutes: number }[]> = {
   preschool: [
-    { name: "運動会", base: 0.6, items: ["開会式", "かけっこ", "玉入れ", "ダンス", "親子競技", "リレー", "つなひき"], minutes: 88 },
-    { name: "生活発表会", base: 0.7, items: ["歌", "劇", "合奏", "ダンス", "オペレッタ"], minutes: 96 },
+    { name: "運動会", base: 0.46, items: ["開会式", "かけっこ", "玉入れ", "ダンス", "親子競技", "リレー", "つなひき"], minutes: 88 },
+    { name: "生活発表会", base: 0.6, items: ["歌", "劇", "合奏", "ダンス", "オペレッタ"], minutes: 96 },
     { name: "卒園式", base: 0.82, items: ["証書授与", "歌"], only: "last", minutes: 62 },
     { name: "夏まつり", base: 0.24, items: ["ダンス", "太鼓"], minutes: 34 },
   ],
   elementary: [
     { name: "運動会", base: 0.36, items: ["開会式", "徒競走", "ダンス", "玉入れ", "リレー", "組体操", "騎馬戦"], minutes: 118 },
-    { name: "学習発表会", base: 0.31, items: ["劇", "合唱", "合奏"], minutes: 104 },
+    { name: "学習発表会", base: 0.26, items: ["劇", "合唱", "合奏"], minutes: 104 },
     { name: "卒業式", base: 0.58, items: ["証書授与", "合唱"], only: "last", minutes: 74 },
   ],
   junior_high: [{ name: "合唱コンクール", base: 0.34, items: ["合唱"], minutes: 92 }, { name: "体育祭", base: 0.27, items: ["徒競走", "リレー", "組体操", "騎馬戦"], minutes: 126 }],
@@ -42,7 +49,7 @@ export function demoInsights(): { events: InsightEvent[]; sales: GradeSales[]; m
         const share = 0.6 + r(`${id}${grade}share`) * 0.9 + (gi === list.length - 1 ? 0.35 : 0);
         const m = p.only ? p.minutes : Math.round((p.minutes / list.length) * share);
         const mean = p.minutes / list.length;
-        const lift = (gi / Math.max(1, list.length - 1) - 0.5) * 0.16 + (items.includes("リレー") ? 0.05 : 0) + (p.only ? 0 : (m / mean - 1) * 0.16) + (r(`${id}${grade}n`) - 0.5) * 0.12;
+        const lift = (gi / Math.max(1, list.length - 1) - 0.5) * 0.16 + items.reduce((t, x) => t + (LIFT[`${p.name}・${x}`] ?? 0), 0) + (r(`${s.name}よく買う学校`) - 0.5) * 0.18 + (p.only ? 0 : (m / mean - 1) * 0.16) + (r(`${id}${grade}n`) - 0.5) * 0.12;
         const children = Math.max(6, Math.round(s.size * (0.85 + r(`${id}${grade}c`) * 0.3)));
         const buyers = Math.max(0, Math.min(children, Math.round(children * Math.max(0.05, Math.min(0.96, p.base + lift)))));
         const bluray = Math.round(buyers * (0.5 + r(`${id}${grade}b`) * 0.2));
