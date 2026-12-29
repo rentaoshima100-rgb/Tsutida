@@ -127,7 +127,11 @@ export function classMentions(text: string, kind: SchoolKind, classes: { grade: 
     // 「1C」「2-A」「5の2」を、いつもの書き方にそろえてから読む
     const word = m[0].replace(/^([1-6])\s*[\-の]?\s*([1-9]|[A-Da-d])$/, "$1年$2組");
     const hit = findClass(word, kind, classes);
-    if (hit) out.push({ at: m.index, end: m.index + m[0].length, grade: hit.grade, className: hit.className, word: m[0].trim() });
+    if (!hit) continue;
+    // 「さくら幼稚園の年長きりん組」は、前の園の名前まで拾うことがある。画面に出す言葉は、学年かクラスの名前から始める
+    const from = m[0].search(/年[少中長]|[0-5]歳|[1-6]\s*年/);
+    const start = from >= 0 ? from : hit.className ? m[0].lastIndexOf(hit.className) : 0;
+    out.push({ at: m.index, end: m.index + m[0].length, grade: hit.grade, className: hit.className, word: m[0].slice(Math.max(0, start)).trim() });
   }
   return out;
 }

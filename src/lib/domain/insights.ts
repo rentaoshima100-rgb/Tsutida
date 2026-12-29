@@ -1,6 +1,7 @@
 // 売れ筋：行事と学年ごとの「買った割合」を、行事の種類・学年・種目で見る。計算だけ
 
 import { compareRates, LEAST, pct, rateOf, type Rate, type Verdict } from "./compare";
+import { gradesFor } from "./grades";
 import type { SchoolKind } from "./status";
 
 /** 行事 × 学年の1行（DB の event_grade_sales） */
@@ -62,6 +63,18 @@ export const SMALL = 20;
 export const byKindOfEvent = (events: InsightEvent[], sales: GradeSales[]) => group(events, sales, (e) => [eventKind(e.name)]).sort(byRate);
 export const byGrade = (events: InsightEvent[], sales: GradeSales[]) => group(events, sales, (_e, s) => [s.grade]);
 export const totals = (events: InsightEvent[], sales: GradeSales[]) => group(events, sales, () => ["全部"])[0] ?? empty("全部");
+
+/** 登録したお子さまが1人でもいる行事。0人の行事は割合を出せないので、数えない */
+export function withChildren(events: InsightEvent[], sales: GradeSales[]): InsightEvent[] {
+  const ids = new Set(sales.filter((s) => s.children > 0).map((s) => s.eventId));
+  return events.filter((e) => ids.has(e.id));
+}
+
+/** 出てくる学年を、その種別のふつうの順に並べる。決まった学年にないもの（特別支援学級など）は最後に足す。落とさない */
+export function gradesIn(kind: SchoolKind, sales: GradeSales[]): string[] {
+  const used = [...new Set(sales.filter((s) => s.children > 0).map((s) => s.grade))];
+  return gradesFor(kind, used.map((g) => ({ grade_label: g, grade_order: 99 }))).map((g) => g.label).filter((g) => used.includes(g));
+}
 
 /** 行事の種類 × 学年 */
 export function kindByGrade(events: InsightEvent[], sales: GradeSales[], grades: string[]): { kind: string; cells: (Row | null)[]; all: Row }[] {

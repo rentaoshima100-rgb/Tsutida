@@ -107,4 +107,12 @@ describe("声で言うとおりに書いた文", () => {
     expect(r.unused).toEqual(["1/15まで留守", "17時以降に電話ほしい"]);
     expect(readOrderMemo("5年2組 高橋莉子（たかはしりこ） DVD1枚 母 高橋恵子 090-1234-5678 910-0017 福井市文京3-4-5 銀行振込", el).unused).toBeUndefined();
   });
+  it("理由だけでなく、その続きの頼みごとも出す。欄に入れた言葉は、つなげない", () => {
+    expect(readOrderMemo("もも組の山田はなちゃん、DVDを2枚。1月15日まで留守なので、そのあとに届けてほしいとのこと。", pre).unused).toEqual(["1月15日まで留守なので、そのあとに届けてほしいとのこと"]);
+    expect(readOrderMemo("もも組の山田はなちゃん。1月15日まで留守なので、DVDを2枚、郵送で。", pre).unused).toEqual(["1月15日まで留守なので"]);
+  });
+  it("読み取れたことに出す言葉は、園の名前の途中から始めない", () => {
+    expect(readOrderMemo("さくら幼稚園の年長きりん組、山田はなちゃん、DVD1枚", pre).sources["クラス"]).toBe("年長きりん組");
+    expect(readOrderMemo("さくら幼稚園のもも組、山田はなちゃん、DVD1枚", pre).sources["クラス"]).toBe("もも組");
+  });
 });

@@ -84,7 +84,7 @@ export function EventView({ data, playbackNote, sample, children }: { data: Even
                 {/* 締切後は、いま注文したときの受け取り方法とお届け予定だけを出す */}
                 {data.isLate ? DELIVERY_METHOD_LABEL.mail : DELIVERY_METHOD_LABEL[data.deliveryMethod]}
                 {data.isLate || data.deliveryMethod !== "school" ? <span className="block">郵送の送料：{formatYen(data.shippingFee)}</span> : null}
-                {(data.isLate ? data.lateDeliveryNote : data.deliveryNote) ? <span className="block text-muted-foreground">{data.isLate ? data.lateDeliveryNote : data.deliveryNote}</span> : null}
+                {(data.isLate ? data.lateDeliveryNote : data.deliveryNote) ? <span className="block text-muted-foreground [word-break:auto-phrase]">{data.isLate ? data.lateDeliveryNote : data.deliveryNote}</span> : null}
               </dd>
             </div>
           </dl>

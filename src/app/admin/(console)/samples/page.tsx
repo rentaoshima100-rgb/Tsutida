@@ -153,7 +153,7 @@ export default async function SamplesPage(props: PageProps<"/admin/samples">) {
           </>
         )
       ) : (
-        <Notice tone="info" title="上で行事を選ぶと、動画を調べられます">動画を選ぶと、歓声の大きい所・大勢の顔が見える所などを見つけて、見本の候補を出します。動画はパソコンの中だけで調べます。</Notice>
+        <Notice tone="info" title="上で行事を選ぶと、動画を調べられます"><span className="[word-break:auto-phrase]">動画を選ぶと、歓声の大きい所・大勢の顔が見える所などを見つけて、見本の候補を出します。動画はパソコンの中だけで調べます。</span></Notice>
       )}
 
       <Panel title={`結果（${fy}年度の全部の行事）`} actions={<Link href={`?${new URLSearchParams({ ...(eventId ? { event: eventId } : {}), ...(demoNumbers ? {} : { demo: "1" }) })}`} className="text-sm text-brand underline" scroll={false}>{demoNumbers ? "自分の数字に戻る" : "見本の数字で見る"}</Link>}>

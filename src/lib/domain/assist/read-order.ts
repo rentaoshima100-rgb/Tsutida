@@ -473,17 +473,27 @@ export function unusedWords(text: string, used: string[]): string[] {
   const key = (v: string) => spoken(flat(v)).replace(/[\s()・「」:]/g, "");
   const known = [...new Set(used.flatMap((w) => [w, ...w.split(/[、（(）)\s]/)]).map(key).filter(Boolean))].sort((a, b) => b.length - a.length);
   const out: string[] = [];
-  for (const line of spoken(flat(text)).split(/[\s。、!?！？]/)) {
-    let left = key(line);
-    for (const w of [...known, ...EVENT_WORDS]) left = left.split(w).join(" ");
-    left = left
+  /** 欄に入れた言葉を取り除いた残り */
+  const without = (line: string) => [...known, ...EVENT_WORDS].reduce((left, w) => left.split(w).join(" "), key(line));
+  const unread = (line: string) => {
+    const left = without(line)
       .replace(/DVD|BD|blu-?ray|ブルーレイ|ブルレイ|メールアドレス|メール|アドレス|TEL|FAX|コンビニ|クラス|フルネーム|ディスク/gi, " ")
       .replace(/(?:全部で|合計|合わせて|計)?(?:\d{1,2}|[一二三四五六七八九十]+)(?:枚|本|つ|セット|人|名)(?:ずつ|目)?|[1-6]年(?:生|\d{1,2}組)?|年[少中長](?:さん|児)?|\d{1,2}組|〒?\d{3}-\d{4}|0\d{1,4}-\d{1,4}-\d{3,4}|\d{1,3}(?:,\d{3})*円/g, " ")
       .replace(/注文者?|申し?込み?(?:書|者)?|依頼|電話(?:番号)?|携帯|連絡先?|番号|住所|郵便|郵送|振込|振り込み|銀行|現金|集金|支払い?|払込票|受け?取り?|受け?渡し?|渡し|希望|確認|復唱|名前|氏名|保護者|母親?|父親?|祖母|祖父|兄弟?|姉妹?|弟|妹|孫|息子|娘|子供|双子|枚数|商品|届け?先?|送り?先?|送料|自宅|家|方法|学校|小学校|中学校|幼稚園|保育園|園|組|年度|今回|以上|承り?|了解|願い?|頂け?|致し|申し?|思い?|場合|分|用|様|君|氏|受付|担当|本日|先ほど|先程/g, " ")
       .replace(/[ぁ-んー\-/~〜.,☎〒→%*×x&+=<>\[\]…]/g, " ")
       .trim();
     // 漢字・カタカナ・数字のまとまりが2文字以上残ったら、読んでいない言葉があるとみなす
-    if (/[\p{Script=Han}\p{Script=Katakana}\d]{2,}/u.test(left)) out.push(line.trim().slice(0, 40));
+    return /[\p{Script=Han}\p{Script=Katakana}\d]{2,}/u.test(left);
+  };
+  for (const sentence of spoken(flat(text)).split(/[\s。!?！？]/)) {
+    const parts = sentence.split("、");
+    parts.forEach((line, i) => {
+      if (!unread(line)) return;
+      // 「1/15まで留守なので、そのあとに届けてほしい」は、理由だけ出しても何をすればよいか分からない。欄に入れた言葉のない続きは、つなげて出す
+      const next = parts[i + 1]?.trim();
+      const joined = next && /(?:ので|から|ため|たら|れば|けど|けれど|が|て)$/.test(line.trim()) && !unread(next) && without(next) === key(next) && !/\d/.test(next);
+      out.push((joined ? `${line.trim()}、${next}` : line.trim()).slice(0, 60));
+    });
   }
   return [...new Set(out)].slice(0, 5);
 }

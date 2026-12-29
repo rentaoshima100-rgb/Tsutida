@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareRates, likelyRange, needed } from "@/lib/domain/compare";
-import { findings, byEvent, byTag, eventKind, kindByGrade, minutesByGrade, missingGrades, rankCorrelation, relation, tagsOf, type GradeSales, type InsightEvent } from "@/lib/domain/insights";
+import { findings, gradesIn, withChildren, byEvent, byTag, eventKind, kindByGrade, minutesByGrade, missingGrades, rankCorrelation, relation, tagsOf, type GradeSales, type InsightEvent } from "@/lib/domain/insights";
 import { demoInsights } from "@/lib/domain/insights-demo";
 import { assignSample, hash } from "@/lib/domain/samples";
 
@@ -141,5 +141,16 @@ describe("映っている長さと、売れ方", () => {
     expect(d).toEqual(demoInsights());
     expect(d.sales.every((s) => s.buyers <= s.children && s.children > 0)).toBe(true);
     expect(relation(d.events, d.sales, d.minutes).rows.length).toBeGreaterThan(20);
+  });
+});
+
+describe("数える行事と、出す学年", () => {
+  it("登録したお子さまが0人の行事は数えない（その種別の箱も出さない）", () => {
+    const events = [ev("a", "運動会"), ev("b", "発表会"), ev("c", "遠足")];
+    expect(withChildren(events, [row("a", "年長", 3, 1), row("b", "年長", 0, 0)]).map((e) => e.id)).toEqual(["a"]);
+  });
+  it("決まった学年の順に並べ、一覧にない学年も落とさない", () => {
+    expect(gradesIn("preschool", [row("a", "年長", 3, 1), row("a", "なかよし組", 2, 1), row("a", "年少", 3, 1), row("a", "年中", 0, 0)])).toEqual(["年少", "年長", "なかよし組"]);
+    expect(gradesIn("elementary", [row("a", "6年", 3, 1), row("a", "特別支援", 2, 1), row("a", "1年", 3, 1)])).toEqual(["1年", "6年", "特別支援"]);
   });
 });

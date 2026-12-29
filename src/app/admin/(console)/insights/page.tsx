@@ -8,8 +8,7 @@ import { requireStaff } from "@/lib/server/auth";
 import { insightData } from "@/lib/server/insights";
 import { readings } from "@/lib/server/samples";
 import { pct, rateOf, type Verdict } from "@/lib/domain/compare";
-import { gradesFor } from "@/lib/domain/grades";
-import { byEvent, byGrade, byKindOfEvent, byTag, findings, kindByGrade, minutesByGrade, rate, relation, SMALL, totals, type Row } from "@/lib/domain/insights";
+import { byEvent, byGrade, byKindOfEvent, byTag, findings, gradesIn, kindByGrade, minutesByGrade, rate, relation, SMALL, totals, withChildren, type Row } from "@/lib/domain/insights";
 import { demoInsights } from "@/lib/domain/insights-demo";
 import { SCHOOL_KIND_LABEL, SCHOOL_KINDS, type SchoolKind } from "@/lib/domain/status";
 import { fiscalYearOf } from "@/lib/domain/time";
@@ -25,7 +24,7 @@ const Label = ({ text }: { text: string }) => text.split(/(?<=・)/).map((t, i) 
 function Bar({ value, mean }: { value: number; mean?: number }) {
   return (
     <span aria-hidden className="relative block h-3.5 w-full rounded-[4px] bg-[#f1ebe2]">
-      <span className="absolute inset-y-0 left-0 rounded-r-[4px] rounded-l-[2px] bg-brand" style={{ width: `${Math.max(1, Math.round(value * 100))}%` }} />
+      <span className="absolute inset-y-0 left-0 rounded-r-[4px] rounded-l-[2px] bg-brand" style={{ width: value > 0 ? `${Math.max(1, Math.round(value * 100))}%` : 0 }} />
       {mean !== undefined ? <span className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `calc(${Math.round(mean * 100)}% - 1px)` }} /> : null}
     </span>
   );
@@ -54,7 +53,7 @@ function RateList({ head, rows, mean }: { head: string; rows: Row[]; mean: numbe
 }
 
 const says = (v: Verdict) =>
-  v.kind === "few" ? "まだ人数が少ないので分かりません" : v.kind === "even" ? "差があるとは言えません" : `${v.better === "a" ? "入っている" : "入っていない"}行事のほうが ${v.points}ポイント高い`;
+  v.kind === "few" ? "まだ人数が少ないので分かりません" : v.kind === "even" ? "差があるとは言えません" : <>{v.better === "a" ? "入っている" : "入っていない"}行事のほうが <span className="whitespace-nowrap">{v.points}ポイント高い</span></>;
 
 // 売れ筋：行事の種類・学年・種目・映っている長さと、買った割合
 export default async function InsightsPage(props: PageProps<"/admin/insights">) {
@@ -68,8 +67,9 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
   const real = demo ? null : await Promise.all([insightData(fy, now), readings({ fiscalYear: fy })]);
   const made = demo ? demoInsights() : null;
   const everyEvent = (made?.events ?? real![0].events).filter((e) => !kind || e.schoolKind === kind);
-  const events = everyEvent.filter((e) => e.closed);
   const sales = made?.sales ?? real![0].sales;
+  const closed = everyEvent.filter((e) => e.closed);
+  const events = withChildren(closed, sales);
   const all = totals(events, sales);
   const mean = rateOf(rate(all));
   // 園・小学校・中学校は、もともと買う割合も学年の名前も違うので、混ぜずに分けて出す
@@ -80,7 +80,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
   const minutes = made ? made.minutes.filter((m) => events.some((e) => e.id === m.eventId)) : minutesByGrade(real![1].map((v) => ({ eventId: v.eventId, parts: v.parts })));
   const points = relation(events, sales, minutes);
   const found = findings(events, sales);
-  const open = everyEvent.length - events.length;
+  const open = everyEvent.length - closed.length;
   const link = (over: Record<string, string | null>) => { const q = new URLSearchParams(); for (const [k, v] of Object.entries({ fy: String(fy), kind, demo: demo ? "1" : null, ...over })) if (v) q.set(k, v); return `?${q}`; };
 
   return (
@@ -96,9 +96,9 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
         {demo ? <input type="hidden" name="demo" value="1" /> : null}
         <Link href={link({ demo: demo ? null : "1" })} className="ml-auto rounded-lg border px-3 py-1.5 hover:bg-accent">{demo ? "自分の数字に戻る" : "見本の数字で見る"}</Link>
       </form>
-      {demo ? <Notice tone="warning" title="これは見本の数字です">1年分がたまるとどう見えるかを出しています。学校・園の名前も数字も作り物です。</Notice> : null}
+      {demo ? <Notice tone="warning" title="これは見本の数字です"><span className="[word-break:auto-phrase]">1年分がたまるとどう見えるかを出しています。学校・園の名前も数字も作り物です。</span></Notice> : null}
       {events.length === 0 ? (
-        <Notice tone="info" title="まだ、締切の済んだ行事がありません">
+        <Notice tone="info" title={closed.length > 0 ? "締切の済んだ行事に、登録したお子さまがいません" : "まだ、締切の済んだ行事がありません"}>
           {open > 0 ? `受付中の行事が ${open} 件あります。締切が過ぎると、ここに出ます。` : "行事を売り終えると、ここに出ます。"}どう見えるかは「見本の数字で見る」で確かめられます。
         </Notice>
       ) : (
@@ -128,9 +128,8 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
             const own = new Set(list.map((e) => e.id));
             const part = sales.filter((s) => own.has(s.eventId));
             const average = rateOf(rate(totals(list, part)));
-            const order = gradesFor(k, byGrade(list, part).map((g) => ({ grade_label: g.label, grade_order: 99 }))).map((g) => g.label);
-            const grades = byGrade(list, part).sort((x, y) => order.indexOf(x.label) - order.indexOf(y.label));
-            const labels = gradesFor(k).map((g) => g.label).filter((g) => part.some((s) => s.grade === g));
+            const labels = gradesIn(k, part);
+            const grades = byGrade(list, part).filter((g) => labels.includes(g.label)).sort((x, y) => labels.indexOf(x.label) - labels.indexOf(y.label));
             const table = kindByGrade(list, part, labels);
             return (
               <Panel key={k} title={SCHOOL_KIND_LABEL[k]}>
@@ -175,13 +174,13 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
 
           <Panel title="種目・演目のある・なし">
             {tags.length === 0 ? (
-              <p className="text-sm text-muted-foreground">同じ種類の行事で、その種目が入っているものと入っていないものが、3つずつたまると出ます。「収録内容」に種目を書いておくと、自動で数えます。</p>
+              <p className="text-sm text-muted-foreground [word-break:auto-phrase]">同じ種類の行事で、その種目が入っているものと入っていないものが、3つずつたまると出ます。「収録内容」に種目を書いておくと、自動で数えます。</p>
             ) : (
               <>
                 <ul className="divide-y text-sm">
-                  <li aria-hidden className="hidden pb-1.5 text-xs text-muted-foreground lg:grid lg:grid-cols-[10rem_9.5rem_8.5rem_8.5rem_minmax(0,1fr)] lg:gap-x-4"><span>種目</span><span>行事の種類</span><span className="text-right">入っている行事</span><span className="text-right">入っていない行事</span><span>分かること</span></li>
+                  <li aria-hidden className="hidden pb-1.5 text-xs text-muted-foreground lg:grid lg:grid-cols-[8.5rem_8rem_7rem_7rem_minmax(0,1fr)] xl:grid-cols-[10rem_9.5rem_8.5rem_8.5rem_minmax(0,1fr)] lg:gap-x-4"><span>種目</span><span>行事の種類</span><span className="text-right">入っている行事</span><span className="text-right">入っていない行事</span><span>分かること</span></li>
                   {tags.map((t) => (
-                    <li key={`${t.kind}${t.tag}`} className="grid grid-cols-2 gap-x-4 gap-y-1 py-2.5 lg:grid-cols-[10rem_9.5rem_8.5rem_8.5rem_minmax(0,1fr)] lg:items-center">
+                    <li key={`${t.kind}${t.tag}`} className="grid grid-cols-2 gap-x-4 gap-y-1 py-2.5 lg:grid-cols-[8.5rem_8rem_7rem_7rem_minmax(0,1fr)] xl:grid-cols-[10rem_9.5rem_8.5rem_8.5rem_minmax(0,1fr)] lg:items-center">
                       <b className="col-span-2 lg:col-span-1">{t.tag}<span className="ml-2 font-normal text-muted-foreground lg:hidden">{t.kind}</span></b>
                       <span className="hidden lg:block">{t.kind}</span>
                       {[{ name: "入っている", r: t.with }, { name: "入っていない", r: t.without }].map((x) => <span key={x.name} className="tabular-nums lg:text-right"><span className="mr-1.5 text-xs text-muted-foreground lg:hidden">{x.name}</span><b>{pct(rateOf(rate(x.r)))}</b><span className="block whitespace-nowrap text-xs text-muted-foreground">{x.r.events}行事・{x.r.children.toLocaleString()}人</span></span>)}
@@ -196,13 +195,13 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
 
           <Panel title="動画に映っている長さと、売れ方" actions={<Link href="/admin/samples" className="text-sm text-brand underline">動画を調べる</Link>}>
             {points.rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">「見本の動画」の画面で動画を調べて「種目の区切りを保存する」を押すと、学年ごとに映っている長さと、買った割合を並べて見られます。</p>
+              <p className="text-sm text-muted-foreground [word-break:auto-phrase]">「見本の動画」の画面で動画を調べて「種目の区切りを保存する」を押すと、学年ごとに映っている長さと、買った割合を並べて見られます。</p>
             ) : (
               <div className="grid gap-5 lg:grid-cols-[minmax(0,26rem)_1fr]">
                 <Scatter rows={points.rows} />
                 <div className="space-y-3 text-sm">
                   <p className="text-base font-bold [word-break:auto-phrase]">{points.says}</p>
-                  <p className="text-xs text-muted-foreground">点1つが、1つの行事の1つの学年です（{points.rows.length}点）。長さは、その学年の種目の時間を、その行事の1学年あたりの平均で割ったものです。1.0より右は、平均より長く映っています。</p>
+                  <p className="text-xs text-muted-foreground [word-break:auto-phrase]">点1つが、1つの行事の1つの学年です（{points.rows.length}点）。長さは、その学年の種目の時間を、その行事の1学年あたりの平均で割ったものです。1.0より右は、平均より長く映っています。</p>
                   <details><summary className="cursor-pointer font-bold">表で見る</summary>
                     <div className="mt-2 max-h-80 overflow-y-auto"><table className="w-full text-xs"><thead className="text-left text-muted-foreground"><tr><th className="py-1 font-normal">行事</th><th className="font-normal">学年</th><th className="text-right font-normal">映っている長さ</th><th className="text-right font-normal">買った割合</th></tr></thead>
                       <tbody>{points.rows.map((p) => <tr key={`${p.eventId}${p.grade}`} className="border-t"><td className="py-1.5 pr-2">{p.school}「{p.name}」</td><td className="whitespace-nowrap pr-2">{p.grade}</td><td className="whitespace-nowrap text-right tabular-nums">{p.minutes < 1 ? "1分未満" : `${Math.round(p.minutes)}分`}</td><td className="whitespace-nowrap pl-2 text-right tabular-nums">{pct(p.rate)}（{p.children}人）</td></tr>)}</tbody></table></div>
@@ -219,8 +218,8 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
                   <ol className="divide-y text-sm">
                     {b.rows.map((r) => (
                       <li key={r.event.id} className="flex items-center gap-3 py-2.5">
-                        <span className="min-w-0 flex-1"><span className="block font-bold [word-break:auto-phrase]">{demo ? r.event.name : <Link href={`/admin/events/${r.event.id}`} className="underline decoration-[#cbbfb2] underline-offset-4 hover:text-brand">{r.event.name}</Link>}</span><span className="block text-xs text-muted-foreground">{r.event.schoolName}</span></span>
-                        <span className="w-20 shrink-0 sm:w-28"><Bar value={rateOf(rate(r))} mean={mean} /></span>
+                        <span className="min-w-0 flex-1"><span className="block font-bold [word-break:auto-phrase]">{demo ? r.event.name : <Link href={`/admin/events/${r.event.id}`} className="underline decoration-[#cbbfb2] underline-offset-4 hover:text-brand">{r.event.name}</Link>}</span><span className="block text-xs text-muted-foreground [word-break:auto-phrase]">{r.event.schoolName}</span></span>
+                        <span className="hidden w-20 shrink-0 min-[375px]:block sm:w-28"><Bar value={rateOf(rate(r))} mean={mean} /></span>
                         <span className="w-20 shrink-0 text-right tabular-nums"><b className="text-base">{pct(rateOf(rate(r)))}</b><span className="block text-xs text-muted-foreground">{r.buyers}／{r.children}人</span></span>
                       </li>
                     ))}
@@ -229,7 +228,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
               </Panel>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">「登録した子」は、登録コードで登録したお子さまと、電話や紙で注文したお子さまです。チラシを見ても登録していないご家庭は入りません。取り消した注文は数えません。</p>
+          <p className="text-xs text-muted-foreground [word-break:auto-phrase]">「登録した子」は、登録コードで登録したお子さまと、電話や紙で注文したお子さまです。チラシを見ても登録していないご家庭は入りません。取り消した注文と、登録が1人もいない行事は数えません。</p>
         </>
       )}
     </div>

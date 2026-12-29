@@ -398,8 +398,8 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
         </div>
         <ul className="mt-3 divide-y text-sm">
           {parts.map((p, i) => (
-            <li key={`${i}-${parts.length}`} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 py-2.5 lg:grid-cols-[3.2rem_minmax(9rem,1fr)_minmax(0,1.1fr)_10rem_16.5rem]">
-              <button type="button" onClick={() => seek(p.start)} aria-label={`${clock(p.start)} の場面を見る`} className="justify-self-start rounded px-1 font-bold tabular-nums text-brand underline">{clock(p.start)}</button>
+            <li key={`${i}-${parts.length}`} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 py-2.5 lg:grid-cols-[4.6rem_minmax(9rem,1fr)_minmax(0,1.1fr)_10rem_16.5rem]">
+              <span className="flex items-baseline gap-1"><span className="w-4 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span><button type="button" onClick={() => seek(p.start)} aria-label={`${clock(p.start)} の場面を見る`} className="rounded px-1 font-bold tabular-nums text-brand underline">{clock(p.start)}</button></span>
               <input aria-label={`${i + 1}番目の種目の名前`} value={p.title} maxLength={60} onChange={(e) => { const g = gradesOf(e.target.value, kind).filter((x) => grades.includes(x)); editPart(i, { title: e.target.value, ...(g.length ? { grades: g } : {}) }); }} className={`${inputClass} w-full`} />
               <span className="col-span-2 flex flex-wrap gap-1.5 lg:col-span-1">{grades.map((g) => { const on = p.grades.includes(g); return <button key={g} type="button" aria-pressed={on} onClick={() => editPart(i, { grades: on ? p.grades.filter((x) => x !== g) : grades.filter((x) => x === g || p.grades.includes(x)) })} className={`rounded-lg border px-2 py-0.5 text-xs ${on ? "border-ink bg-ink font-bold text-white" : "text-muted-foreground hover:bg-accent"}`}>{on ? "✓" : ""}{g}</button>; })}</span>
               <span className="col-span-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:col-span-1">長さ {clock(p.end - p.start)}　歓声 {cheerWord(summary[i]?.cheer ?? 0)}</span>

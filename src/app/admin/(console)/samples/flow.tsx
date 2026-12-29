@@ -5,14 +5,12 @@ import { cheerWord, clock, partAt, type Clip, type Levels, type Part } from "@/l
 
 export const MARKS = ["①", "②", "③", "④", "⑤", "⑥"];
 
-/** 枠に入る長さの名前。入らなければ学年を外し、それでも入らなければ番号だけにする */
-function fitted(title: string, i: number, width: number): string {
-  const room = width / 12;
+/** 枠に入る長さの名前。入らなければ学年を外して少し小さくし、それでも入らなければ番号だけにする（番号は、下の一覧と同じ） */
+function fitted(title: string, i: number, width: number): { text: string; size: number; number?: true } {
   const wide = (s: string) => [...s].reduce((n, c) => n + (/[ -~]/.test(c) ? 0.55 : 1), 0);
-  if (wide(title) <= room) return title;
   const short = title.replace(/^(?:[0-9０-９・、～〜-]+\s*(?:年生?|歳児?)|年[少中長]|全員|全校|親子)[\s・]*/, "");
-  if (short && wide(short) <= room) return short;
-  return room >= 1 ? String(i + 1) : "";
+  for (const text of [title, short]) for (const size of [12, 11]) if (text && wide(text) * size <= width) return { text, size };
+  return { text: width >= 12 ? String(i + 1) : "", size: 12, number: true };
 }
 
 /** 動画の流れ。上から、種目・歓声・顔の見える人数・動き・曲。押すと、その時刻に飛ぶ */
@@ -55,6 +53,7 @@ export function Flow({ levels: l, parts, clips, chosen, seconds, now, onSeek }: 
   const gap = [15, 30, 60, 300, 600, 900, 1800].find((g) => (g / seconds) * inner >= 58) ?? 3600;
   const music: [number, number][] = [];
   l.music.forEach((v, k) => { if (v < 40) return; const s = k * l.step; const tail = music.at(-1); if (tail && s - tail[1] < l.step * 1.5) tail[1] = s + l.step; else music.push([s, Math.min(seconds, s + l.step)]); });
+  const names = parts.map((p, k) => fitted(p.title, k, x(p.end) - x(p.start) - 7));
   const label = (y: number, text: string) => (left ? <text x={0} y={y} fontSize={12} fontWeight={700} fill="#2b2724">{text}</text> : null);
   return (
     <div ref={box} className="relative select-none">
@@ -67,7 +66,7 @@ export function Flow({ levels: l, parts, clips, chosen, seconds, now, onSeek }: 
           return (
             <g key={k}>
               <rect x={x(p.start)} y={HEAD} width={Math.max(1, w - 2)} height={BAND - 4} rx={3} fill={k % 2 ? "#e9dfd1" : "#f3ece2"} />
-              <text x={x(p.start) + 5} y={HEAD + 17.5} fontSize={12} fill="#2b2724">{fitted(p.title, k, w - 7)}</text>
+              <text x={x(p.start) + 5} y={HEAD + 17.5} fontSize={names[k].size} fill="#2b2724">{names[k].text}</text>
               {k > 0 ? <line x1={x(p.start) - 1} x2={x(p.start) - 1} y1={HEAD + BAND} y2={H - 42} stroke="#e6ddd0" /> : null}
             </g>
           );
@@ -98,6 +97,7 @@ export function Flow({ levels: l, parts, clips, chosen, seconds, now, onSeek }: 
         {now !== undefined ? <line x1={x(now)} x2={x(now)} y1={HEAD - 4} y2={H - 26} stroke="#2b2724" strokeWidth={1.5} strokeDasharray="2 3" /> : null}
         {at !== null ? <line x1={x(at)} x2={x(at)} y1={HEAD - 4} y2={H - 26} stroke="#2b2724" strokeWidth={1} /> : null}
       </svg>
+      {names.some((v) => v.number) ? <p className="mt-1 text-xs text-muted-foreground [word-break:auto-phrase]">数字だけの所は、{onSeek ? "下の「種目の区切り」の番号です。" : ""}マウスを乗せると、種目の名前が出ます。</p> : null}
       {i !== null && at !== null ? (
         <div className="pointer-events-none absolute z-10 w-52 rounded-lg border bg-white p-2.5 text-xs shadow-lg" style={{ top: HEAD + BAND + 4, left: Math.min(Math.max(0, x(at) + 12), W - 212) }}>
           <p className="font-bold">{clock(at)}{part !== null ? `　${parts[part].title}` : ""}</p>

@@ -91,9 +91,9 @@ export function FulfillmentBadge({ status }: { status: string | null }) {
 export function Stat({ label, value, note, href }: { label: string; value: React.ReactNode; note?: string; href?: string }) {
   const body = (
     <>
-      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="text-sm text-muted-foreground [word-break:auto-phrase]">{label}</p>
       <p className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-tight sm:text-[1.75rem]">{value}</p>
-      {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
+      {note ? <p className="mt-1 text-xs text-muted-foreground [word-break:auto-phrase]">{note}</p> : null}
     </>
   );
   return href ? (
