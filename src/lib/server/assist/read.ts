@@ -25,7 +25,8 @@ export async function readEvent(text: string, opts: { schoolId?: string }, staff
 
 /** 決まった形で読めなかった欄を、AI（使えるとき）で埋める */
 export async function fillEvent(base: ReadResult<EventDraft>, text: string, schools: SchoolRef[], today: string, staffId: string | null): Promise<ReadResult<EventDraft>> {
-  if (base.asks.length === 0 || (await aiState()) !== "ready") return base;
+  // 行事が2つ以上あると分かっている文には使わない（AI は1つだけ選んで入れてしまう）
+  if (base.asks.length === 0 || base.asks.some((a) => /行事が2つ以上/.test(a)) || (await aiState()) !== "ready") return base;
   const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
   const { texts } = maskPersonal([text]);
   const ai = await askAi({
@@ -50,7 +51,8 @@ export async function fillEvent(base: ReadResult<EventDraft>, text: string, scho
     if (hit) fill("schoolId", hit.school.id, "学校・園", /どの学校/);
   }
   fill("name", ai.eventName, "行事名", /行事の名前/);
-  fill("heldOn", ai.heldOn, "開催日", /開催日/);
+  // 日が2つある・年が決まらないと分かっているときは、人に聞いたままにする
+  if (!base.asks.some((a) => /^開催日（.*決められませんでした/.test(a))) fill("heldOn", ai.heldOn, "開催日", /開催日/);
   fill("saleDate", ai.saleDate, "販売開始", /いつから/);
   fill("deadlineDate", ai.deadlineDate, "締切", /締切の日/);
   fill("deliveryMethod", ai.delivery, "受け取り方法", /受け取り方法/);
@@ -87,8 +89,8 @@ export async function readOrder(text: string, eventId: string, staffId: string):
 /** 決まった形で読めなかった欄を、AI（使えるとき）で埋める */
 export async function fillOrder(base: ReadResult<OrderDraft>, text: string, site: { grades: string[]; rows: { grade_label: string; name: string }[]; products: { id: string; media: string; target_grades: string[]; product_targets: { class_id: string }[] }[] }, staffId: string | null): Promise<ReadResult<OrderDraft>> {
   const { grades, rows, products } = site;
-  // 違う行事のメモ（お子さまの欄が空）には、AI も使わない
-  if (base.asks.length === 0 || base.draft.children.length === 0 || (await aiState()) !== "ready") return base;
+  // 違う行事のメモ（お子さまの欄が空）と、取り消し・届かないなど新しい注文ではなさそうな文には、AI も使わない
+  if (base.asks.length === 0 || base.warnings.some((w) => /新しい注文ではないかもしれません/.test(w)) || base.draft.children.length === 0 || (await aiState()) !== "ready") return base;
   // 電話・メール・郵便番号・住所は、もう読めているので渡さない
   const known = [base.draft.address ?? ""].filter(Boolean);
   const { texts, map } = maskPersonal([text], known);
@@ -105,7 +107,9 @@ export async function fillOrder(base: ReadResult<OrderDraft>, text: string, site
     }),
   });
   if (!ai) return base;
-  const draft: OrderDraft = { ...base.draft, children: base.draft.children.map((k) => ({ ...k })) };
+  const draft: OrderDraft = { ...base.draft, children: base.draft.children.map((k) => ({ ...k, quantities: { ...k.quantities } })) };
+  // 2通りに読めると分かっている欄は、AI に選ばせず、人に聞いたままにする
+  const torn = (label: string) => base.asks.some((a) => a.startsWith(label) && /出てきます|と書いてあります/.test(a));
   const sources = { ...base.sources };
   const got = (label: string, value: string) => (sources[label] ??= `${value}（AI の読み取り）`);
   const real = (v: string | null) => (v ? unmask(v, map).trim() : "");
@@ -122,7 +126,7 @@ export async function fillOrder(base: ReadResult<OrderDraft>, text: string, site
     // 文にない名前を作っていないか確かめる
     if (!k.name && name && text.normalize("NFKC").replace(/\s/g, "").includes(name.normalize("NFKC").replace(/\s/g, ""))) got(`お子さま${who}`, (k.name = name));
     if (!k.kana && c.kana && isKana(c.kana) && text.normalize("NFKC").replace(/\s/g, "").includes(c.kana.normalize("NFKC").replace(/\s/g, ""))) got(`ふりがな${who}`, (k.kana = c.kana));
-    if (Object.keys(k.quantities).length === 0) {
+    if (Object.keys(k.quantities).length === 0 && !(draft.children.length > 1 && base.asks.some((a) => /枚数（言い直し/.test(a)))) {
       for (const [media, n] of [["dvd", c.dvd], ["bluray", c.bluray]] as const) {
         const usable = products.filter((p) => p.media === media && productAllows(p, { id: "", grade_label: k.grade ?? "" }));
         if (n && usable.length === 1) {
@@ -133,8 +137,8 @@ export async function fillOrder(base: ReadResult<OrderDraft>, text: string, site
     }
   });
   const buyer = real(ai.buyerName);
-  if (!draft.buyerName && buyer && text.normalize("NFKC").replace(/\s/g, "").includes(buyer.normalize("NFKC").replace(/\s/g, ""))) got("注文者", (draft.buyerName = buyer));
-  if (!draft.paymentMethod && ai.paymentMethod) got("支払い方法", { konbini: "コンビニ", bank_transfer: "銀行振込", cash: "現金" }[(draft.paymentMethod = ai.paymentMethod)]);
+  if (!draft.buyerName && !torn("注文者") && buyer && text.normalize("NFKC").replace(/\s/g, "").includes(buyer.normalize("NFKC").replace(/\s/g, ""))) got("注文者", (draft.buyerName = buyer));
+  if (!draft.paymentMethod && !torn("支払い方法") && ai.paymentMethod) got("支払い方法", { konbini: "コンビニ", bank_transfer: "銀行振込", cash: "現金" }[(draft.paymentMethod = ai.paymentMethod)]);
   if (!draft.deliveryMethod && ai.deliveryMethod) got("受け取り", (draft.deliveryMethod = ai.deliveryMethod) === "mail" ? "郵送" : "学校・園");
   // 残った空の欄から、聞くことを作り直す
   const many = draft.children.length > 1;
