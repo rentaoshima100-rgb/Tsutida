@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import { fillText, getPublicSettings, textVariables } from "@/lib/server/settings";
 
@@ -19,7 +20,7 @@ export default async function FaqPage() {
                 ＋
               </span>
             </summary>
-            <p className="mt-3 leading-8">{fillText(item.a, vars)}</p>
+            <p className="mt-3 leading-8"><KeepEnd>{fillText(item.a, vars)}</KeepEnd></p>
           </details>
         ))}
       </div>

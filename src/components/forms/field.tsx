@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import { cn } from "@/lib/utils";
 
 /** ラベル・入力・説明・エラーをひとまとめにする（エラーは入力欄の近くに文字で出す） */
@@ -27,10 +28,10 @@ export function Field({
         ) : null}
       </label>
       {children}
-      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-sm text-muted-foreground"><KeepEnd>{hint}</KeepEnd></p> : null}
       {error ? (
         <p id={`${id}-error`} className="text-sm font-bold text-danger">
-          {error}
+          <KeepEnd>{error}</KeepEnd>
         </p>
       ) : null}
     </div>

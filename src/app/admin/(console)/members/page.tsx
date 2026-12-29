@@ -54,7 +54,7 @@ export default async function MembersPage(props: PageProps<"/admin/members">) {
           <tbody>
             {(members ?? []).map((m) => (
               <tr key={m.id} className="border-t">
-                <td className="px-3 py-2"><Link href={`/admin/members/${m.id}`} className="font-bold text-brand underline">{m.full_name}</Link><span className="block text-xs text-muted-foreground">{m.full_name_kana}</span></td>
+                <td className="px-3 py-2"><Link href={`/admin/members/${m.id}`} className="whitespace-nowrap font-bold text-brand underline">{m.full_name}</Link><span className="block whitespace-nowrap text-xs text-muted-foreground">{m.full_name_kana}</span></td>
                 <td>{m.email}{m.email_status !== "ok" ? <span className="block text-xs font-bold text-danger">{EMAIL_STATUS[m.email_status as keyof typeof EMAIL_STATUS]}</span> : null}{m.withdrawn_at ? <span className="block text-xs text-muted-foreground">退会済み</span> : null}</td>
                 <td>{m.phone}</td>
                 <td>{m.marketing_opt_in ? "受け取る" : "止めている"}</td>

@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import { CalendarDays, Clock, Disc3, Truck } from "lucide-react";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, MEDIA_LABEL } from "@/lib/domain/status";
@@ -74,7 +75,7 @@ export function EventView({ data, playbackNote, sample, children }: { data: Even
               <dd>
                 {formatJstDateTime(data.deadlineAt)}
                 {data.lateUntil ? (
-                  <span className="block text-muted-foreground">締切後のご注文は {formatJstDateTime(data.lateUntil)} まで（郵送のみ）</span>
+                  <span className="block text-muted-foreground"><KeepEnd>締切後のご注文は {formatJstDateTime(data.lateUntil)} まで（郵送のみ）</KeepEnd></span>
                 ) : null}
               </dd>
             </div>
@@ -82,16 +83,16 @@ export function EventView({ data, playbackNote, sample, children }: { data: Even
               <dt className="flex w-28 shrink-0 items-center gap-1.5 font-bold"><Truck className="size-4" aria-hidden />受け取り</dt>
               <dd>
                 {/* 締切後は、いま注文したときの受け取り方法とお届け予定だけを出す */}
-                {data.isLate ? DELIVERY_METHOD_LABEL.mail : DELIVERY_METHOD_LABEL[data.deliveryMethod]}
+                <KeepEnd>{data.isLate ? DELIVERY_METHOD_LABEL.mail : DELIVERY_METHOD_LABEL[data.deliveryMethod]}</KeepEnd>
                 {data.isLate || data.deliveryMethod !== "school" ? <span className="block">郵送の送料：{formatYen(data.shippingFee)}</span> : null}
-                {(data.isLate ? data.lateDeliveryNote : data.deliveryNote) ? <span className="block text-muted-foreground [word-break:auto-phrase]">{data.isLate ? data.lateDeliveryNote : data.deliveryNote}</span> : null}
+                {(data.isLate ? data.lateDeliveryNote : data.deliveryNote) ? <span className="block text-muted-foreground"><KeepEnd>{data.isLate ? data.lateDeliveryNote : data.deliveryNote}</KeepEnd></span> : null}
               </dd>
             </div>
           </dl>
           {data.contents ? (
             <div>
               <h2 className="font-bold">収録内容</h2>
-              <p className="mt-1 whitespace-pre-line text-[0.95rem] leading-7">{data.contents}</p>
+              <p className="mt-1 whitespace-pre-line text-[0.95rem] leading-7"><KeepEnd>{data.contents}</KeepEnd></p>
             </div>
           ) : null}
         </div>

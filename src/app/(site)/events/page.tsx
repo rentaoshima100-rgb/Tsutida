@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -51,7 +52,7 @@ export default async function EventsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <dt className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold"><Truck className="size-4" aria-hidden />受け取り</dt>
-                  <dd>{e.window === "late" ? "ご自宅へ郵送" : DELIVERY_METHOD_LABEL[e.deliveryMethod]}</dd>
+                  <dd><KeepEnd>{e.window === "late" ? "ご自宅へ郵送" : DELIVERY_METHOD_LABEL[e.deliveryMethod]}</KeepEnd></dd>
                 </div>
                 <div className="flex gap-2">
                   <dt className="font-bold">お子さま</dt>

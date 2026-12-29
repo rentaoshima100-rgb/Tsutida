@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -46,7 +47,7 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
                   {c.years.map((y) => (
                     <li key={y.fiscalYear} className="flex flex-wrap items-center justify-between gap-x-4">
                       <span>
-                        {y.fiscalYear}年度　{y.schoolName}　{y.gradeLabel} {y.className}
+                        {y.fiscalYear}年度　{y.schoolName}　<span className="inline-block">{y.gradeLabel} {y.className}</span>
                       </span>
                       <span className="text-muted-foreground">
                         つながっているアカウント {y.accounts}／{max}
@@ -61,7 +62,7 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
         )}
         {children.length > 0 ? (
           <p className="text-sm leading-6 text-muted-foreground">
-            クラスやお名前を間違えたときは、「登録を取り消す」を押してから、もう一度登録してください。ご注文のあとで気づいたときは、<Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link>ください。
+            <KeepEnd>クラスやお名前を間違えたときは、「登録を取り消す」を押してから、もう一度登録してください。ご注文のあとで気づいたときは、<Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link>ください。</KeepEnd>
           </p>
         ) : null}
         {children.length > 0 ? (

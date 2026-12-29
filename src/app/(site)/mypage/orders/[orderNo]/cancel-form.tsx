@@ -1,5 +1,6 @@
 "use client";
 
+import { KeepEnd } from "@/components/site/keep-end";
 import { useActionState, useMemo, useState } from "react";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
@@ -54,7 +55,7 @@ export function CancelForm({
       className="space-y-3 rounded-2xl border border-border p-5"
     >
       <h2 className="text-lg font-bold">ご注文の取り消し</h2>
-      <p className="text-[0.95rem] text-muted-foreground">{untilLabel}</p>
+      <p className="text-[0.95rem] text-muted-foreground"><KeepEnd>{untilLabel}</KeepEnd></p>
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       {mode === "order" ? (
         <>

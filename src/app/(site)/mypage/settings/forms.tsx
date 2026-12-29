@@ -1,5 +1,6 @@
 "use client";
 
+import { KeepEnd } from "@/components/site/keep-end";
 import { useActionState } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
@@ -99,7 +100,7 @@ export function WithdrawForm() {
     <Section title="退会">
       <form action={action} className="space-y-4" onSubmit={(e) => { if (!window.confirm("退会すると、このアカウントでログインできなくなります。よろしいですか？")) e.preventDefault(); }}>
         {state.message ? <Notice tone="error">{state.message}</Notice> : null}
-        <p className="text-[0.95rem]">退会すると、このアカウントでログインできなくなります。ご注文の記録は、法律で決められた期間保管します。</p>
+        <p className="text-[0.95rem]"><KeepEnd>退会すると、このアカウントでログインできなくなります。ご注文の記録は、法律で決められた期間保管します。</KeepEnd></p>
         <label className="flex items-start gap-3"><input type="checkbox" name="confirm" className="mt-1 size-5" /><span>上の内容を確認しました</span></label>
         <SubmitButton size="xl" variant="destructive">退会する</SubmitButton>
       </form>

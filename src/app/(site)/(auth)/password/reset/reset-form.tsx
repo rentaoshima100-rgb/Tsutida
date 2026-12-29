@@ -1,5 +1,6 @@
 "use client";
 
+import { KeepEnd } from "@/components/site/keep-end";
 import { useActionState } from "react";
 import { useKeepInput } from "@/components/forms/keep-input";
 import { Field, bigInput } from "@/components/forms/field";
@@ -21,7 +22,7 @@ export function ResetForm() {
     return (
       <form action={requestAction} className="space-y-5" noValidate>
         {requested.message ? <Notice tone="error">{requested.message}</Notice> : null}
-        <p className="leading-8">登録したメールアドレスに、パスワードを決め直すための6桁の確認番号を送ります。</p>
+        <p className="leading-8"><KeepEnd>登録したメールアドレスに、パスワードを決め直すための6桁の確認番号を送ります。</KeepEnd></p>
         <Field id="email" label="メールアドレス" error={e.email}>
           <Input id="email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={requested.values?.email} className={bigInput} />
         </Field>

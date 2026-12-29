@@ -83,7 +83,7 @@ export default async function MailPage(props: PageProps<"/admin/mail">) {
                 <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">日時</th><th>種類</th><th>宛先</th><th>件名</th><th className="px-3">状態</th></tr></thead>
                 <tbody>
                   {(mails ?? []).map((m) => (
-                    <tr key={m.id} className="border-t align-top">
+                    <tr key={m.id} className="border-t align-top [&>td]:py-2">
                       <td className="whitespace-nowrap px-3 py-2">{formatJstCompact(m.sent_at ?? m.queued_at)}</td>
                       <td>{TEMPLATE_LABEL[m.template_key] ?? m.template_key}</td>
                       <td>{m.to_email}</td>

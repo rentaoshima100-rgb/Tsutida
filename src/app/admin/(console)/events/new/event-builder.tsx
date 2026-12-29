@@ -250,7 +250,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
 
         <div className="flex flex-wrap items-center gap-3">
           <SubmitButton size="lg">作って、公開前の点検へ進む</SubmitButton>
-          <span className="text-xs text-muted-foreground">まだ公開されません。送料・お届け予定・締切後の受付は、設定の値が入ります（次の画面で変えられます）</span>
+          <span className="text-xs text-muted-foreground [word-break:auto-phrase]">まだ公開されません。送料・お届け予定・締切後の受付は、設定の値が入ります（次の画面で変えられます）</span>
         </div>
       </form>
     </div>

@@ -26,7 +26,7 @@ function EventTable({ events, soon }: { events: DashboardEvent[]; soon: Set<stri
             <td><Link href={`/admin/events/${e.id}`} className="font-bold text-brand underline">{e.name}</Link></td>
             <td>
               {formatJstCompact(e.deadline_at)}
-              {soon.has(e.id) ? <span className="ml-2 rounded bg-warn-soft px-1.5 py-0.5 text-xs font-bold text-warn">締切が近い</span> : null}
+              {soon.has(e.id) ? <span className="ml-2 inline-block whitespace-nowrap rounded bg-warn-soft px-1.5 py-0.5 text-xs font-bold text-warn">締切が近い</span> : null}
             </td>
             <td className="text-right">{e.paid[0]?.count ?? 0}</td>
             <td className="text-right">{e.pending[0]?.count ?? 0}</td>

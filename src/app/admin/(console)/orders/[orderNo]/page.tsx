@@ -179,7 +179,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
             </thead>
             <tbody>
               {order.items.map((i) => (
-                <tr key={i.id} className="border-t align-top">
+                <tr key={i.id} className="border-t align-top [&>td]:py-2">
                   <td className="py-2">{cancellable.some((c) => c.id === i.id) && isPaid ? <input type="checkbox" name="item" value={i.id} className="size-4" aria-label={`${i.child.full_name}の${productLabel(i.product_name_snapshot, i.media_snapshot)}を取り消す`} /> : null}</td>
                   <td className="py-2">{i.child.full_name}<span className="block text-xs text-muted-foreground">{i.child.full_name_kana}</span></td>
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>

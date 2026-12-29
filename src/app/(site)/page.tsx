@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ export default async function TopPage(props: PageProps<"/">) {
             <span className="inline-block">スマートフォンから</span>
             <span className="inline-block">注文できます</span>
           </h1>
-          <p className="text-[1.05rem] leading-8">{fillText(s.page_top.lead, vars)}</p>
+          <p className="text-[1.05rem] leading-8"><KeepEnd>{fillText(s.page_top.lead, vars)}</KeepEnd></p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button asChild size="xl">
               <Link href="/signup">会員登録をはじめる</Link>
@@ -59,7 +60,7 @@ export default async function TopPage(props: PageProps<"/">) {
         <h2 id="why" className="text-lg font-bold">
           行事のページは、在籍するご家庭だけが見られます
         </h2>
-        <p className="mt-2 leading-8">{fillText(s.page_top.why_login, vars)}</p>
+        <p className="mt-2 leading-8"><KeepEnd>{fillText(s.page_top.why_login, vars)}</KeepEnd></p>
       </section>
 
       <section aria-labelledby="flow" className="space-y-5">
@@ -82,7 +83,7 @@ export default async function TopPage(props: PageProps<"/">) {
               </span>
               <div>
                 <p className="font-bold">{step.title}</p>
-                <p className="text-[0.95rem] text-muted-foreground">{step.body}</p>
+                <p className="text-[0.95rem] text-muted-foreground"><KeepEnd>{step.body}</KeepEnd></p>
               </div>
             </li>
           ))}
@@ -113,7 +114,7 @@ export default async function TopPage(props: PageProps<"/">) {
           {b.name}
           {b.phone && b.phone !== "（未設定）" ? <>　お電話：<TelLink phone={b.phone} /></> : null}
         </p>
-        {b.hours ? <p className="text-muted-foreground">受付時間：{b.hours}</p> : null}
+        {b.hours ? <p className="text-muted-foreground"><KeepEnd>受付時間：{b.hours}</KeepEnd></p> : null}
         <p>
           <Link href="/contact" className="font-bold text-brand underline underline-offset-4">
             お問い合わせフォーム

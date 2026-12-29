@@ -53,9 +53,9 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                   {rows.map((r) => (
                     <tr key={r.orderId} className="border-t align-top">
                       <td className="py-2 font-mono">{r.orderNo}{r.isLate ? <span className="ml-1 rounded bg-surface px-1 text-xs">締切後</span> : null}</td>
-                      <td>{r.name}<span className={`block text-xs ${r.phone ? "text-muted-foreground" : "font-bold text-danger"}`}>{r.phone || "電話番号がありません"}</span></td>
-                      <td>〒{r.postalCode} {r.address}</td>
-                      <td>{r.contents}</td>
+                      <td className="py-2">{r.name}<span className={`block text-xs ${r.phone ? "text-muted-foreground" : "font-bold text-danger"}`}>{r.phone || "電話番号がありません"}</span></td>
+                      <td className="py-2">〒{r.postalCode} {r.address}</td>
+                      <td className="py-2">{r.contents}</td>
                       <td className="py-1.5 pl-3"><input name={`track:${r.orderNo}`} aria-label={`${r.orderNo}の追跡番号`} inputMode="numeric" autoComplete="off" placeholder="番号か「なし」" className={`${inputClass} w-44`} /></td>
                     </tr>
                   ))}

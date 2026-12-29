@@ -1,18 +1,21 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
+import { KeepEnd } from "./keep-end";
 
 // 「3,000円」のような金額だけのセルは、スマホの幅でも数字と「円」を分けない
 const components: Components = {
   td: ({ node: _node, className, children, ...props }) => (
     <td {...props} className={cn(className, typeof children === "string" && /^[\d,]+\u2060?円$/.test(children) && "whitespace-nowrap")}>
-      {children}
+      <KeepEnd>{children}</KeepEnd>
     </td>
   ),
+  p: ({ node: _node, children, ...props }) => <p {...props}><KeepEnd>{children}</KeepEnd></p>,
+  li: ({ node: _node, children, ...props }) => <li {...props}><KeepEnd>{children}</KeepEnd></li>,
 };
 
 /** 「2日後」「3,000円」の数字と単位の間で、行が変わらないようにする（見えない文字 U+2060 をはさむ） */
-const keepUnits = (t: string) => t.replace(/(\d)(?=(日後|日前|日間|週間|円|枚|人|文字|分|秒|桁))/g, "$1\u2060");
+const keepUnits = (t: string) => t.replace(/(\d)(日後|日前|日間|週間後|週間|円|枚|人|文字|分|秒|桁)/g, (_, n: string, unit: string) => [n, ...unit].join("\u2060"));
 
 /**
  * 管理画面で編集する文面（規約類・ご利用の流れなど）を出す。
