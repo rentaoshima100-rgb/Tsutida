@@ -403,6 +403,14 @@ export async function jobPurgeInquiries(now = new Date()) {
   return { purged: data?.length ?? 0 };
 }
 
+/** J11 見本の動画を見た記録を消す：出してから2年たったもの（だれに見せたかを持ち続けない） */
+export async function jobPurgeSampleViews(now = new Date()) {
+  const before = new Date(now.getTime() - 2 * 365 * 24 * 3600 * 1000).toISOString();
+  const { data, error } = await createAdminClient().from("sample_views").delete().lt("shown_at", before).select("id");
+  if (error) throw error;
+  return { purged: data?.length ?? 0 };
+}
+
 const HOURLY: [string, (now: Date) => Promise<JobResult>][] = [
   ["J1", jobSaleStarted],
   ["J2", jobDeadlineReminders],
@@ -414,6 +422,7 @@ const HOURLY: [string, (now: Date) => Promise<JobResult>][] = [
   ["J8", jobMonitor],
   ["J9", jobStaffDigest],
   ["J10", jobPurgeInquiries],
+  ["J11", jobPurgeSampleViews],
 ];
 
 export async function runHourlyJobs(now = new Date()) {

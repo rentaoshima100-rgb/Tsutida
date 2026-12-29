@@ -40,5 +40,7 @@ export type ReadResult<T> = {
   asks: string[];
   /** 読み取れたが、確かめてほしいこと */
   warnings: string[];
+  /** どの欄にも使わなかった言葉。黙って捨てない */
+  unused?: string[];
   by: "rules" | "ai";
 };

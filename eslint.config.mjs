@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // npm run build で node_modules から写す、よそで作られた部品
+    "public/video-tools/wasm/**",
   ]),
 ]);
 

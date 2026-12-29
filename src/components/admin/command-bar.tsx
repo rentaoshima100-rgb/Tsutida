@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 
-type Item = { kind: "answer" | "open" | "paste"; title: string; detail?: string; href?: string; carry?: "order" | "event" };
+type Item = { kind: "answer" | "open" | "paste" | "howto"; title: string; detail?: string; href?: string; carry?: "order" | "event"; steps?: string[]; note?: string; links?: { label: string; href: string }[] };
 
-const EXAMPLES = ["支払い待ちの注文", "今月の売上はいくら", "まだ届けていない注文", "チラシを出したい"];
+const EXAMPLES = ["支払い待ちの注文", "今月の売上はいくら", "まだ届けていない注文", "どの学年がよく買ってる？", "返金のやり方", "コードをなくしたと言われた", "4月にすること"];
 export const CARRY_KEY = "assist_carry";
 
 /**
@@ -112,13 +112,22 @@ export function CommandBar() {
           {busy ? <p className="p-2 text-muted-foreground">探しています…</p> : null}
           {!busy && !error && items === null ? (
             <div className="p-2">
-              <p className="text-xs text-muted-foreground">言葉で書くと、その画面を開いたり、数字を答えたりします。電話のメモや、学校からのメールもそのまま貼れます。</p>
+              <p className="text-xs text-muted-foreground">言葉で書くと、その画面を開いたり、数字ややり方を答えたりします。電話のメモや、学校からのメールもそのまま貼れます。</p>
               <div className="mt-2 flex flex-wrap gap-1.5">{EXAMPLES.map((x) => <button key={x} type="button" onClick={() => { setText(x); void run(x); }} className="rounded-lg border px-2.5 py-1 hover:bg-accent">{x}</button>)}</div>
             </div>
           ) : null}
           {items && items.length === 0 ? <p className="p-2">分かりませんでした。学校の名前や「支払い待ち」「チラシ」のような言葉を入れてみてください。</p> : null}
           {items?.map((i, n) =>
-            i.href ? (
+            i.kind === "howto" ? (
+              <section key={n} aria-label={i.title} className="mb-1 rounded-lg border-2 border-ink p-3">
+                <h2 className="font-bold [word-break:auto-phrase]">{i.title}</h2>
+                <ol className="mt-1.5 list-decimal space-y-1 pl-5 leading-relaxed">{i.steps?.map((s) => <li key={s} className="[word-break:auto-phrase]">{s}</li>)}</ol>
+                {i.note ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground [word-break:auto-phrase]">{i.note}</p> : null}
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {i.links?.map((l) => <button key={l.href} type="button" onClick={() => go({ kind: "open", title: l.label, href: l.href })} className="rounded-lg border border-brand px-3 py-1.5 font-bold text-brand hover:bg-accent">{l.label}</button>)}
+                </div>
+              </section>
+            ) : i.href ? (
               <button key={n} type="button" onClick={() => go(i)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-accent focus-visible:bg-accent">
                 <span className="min-w-0 flex-1"><span className={i.kind === "answer" ? "block text-base font-bold" : "block font-bold text-brand underline"}>{i.title}</span>{i.detail ? <span className="block text-xs text-muted-foreground">{i.detail}</span> : null}</span>
                 <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />

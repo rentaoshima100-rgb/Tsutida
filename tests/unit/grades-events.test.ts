@@ -70,6 +70,11 @@ describe("行事を1画面で作る", () => {
 describe("公開前の点検", () => {
   const base: CheckInput = { now: new Date("2026-12-28T00:00:00+09:00"), schoolKind: "elementary", fiscalYear: 2026, heldOn: "2026-10-17", saleStartsAt: "2027-01-05T01:00:00Z", deadlineAt: "2027-01-25T14:59:00Z", deliveryMethod: "school", scope: "all", grades: [], gradeList: ["1年", "2年", "3年", "4年", "5年", "6年"], classCount: 0, contents: "リレー", hasJacket: true, products: [{ name: "DVD", media: "dvd", price: 3000, secondPrice: 2500, targetGrades: [] }], usual: { dvd: { price: 3000, discount: 500 } } };
   const texts = (o: Partial<CheckInput>) => eventChecks({ ...base, ...o }).map((c) => `${c.level}:${c.text}`).join("\n");
+  it("次の年度にコピーして、収録内容が去年のままなら知らせる", () => {
+    expect(texts({ contents: "開会式\nリレー", lastContents: "開会式\n リレー " })).toContain("warn:収録内容が、去年とまったく同じです");
+    expect(texts({ contents: "開会式\nリレー", lastContents: "開会式\n玉入れ" })).not.toContain("去年とまったく同じ");
+    expect(texts({ contents: "開会式\nリレー" })).not.toContain("去年とまったく同じ");
+  });
   it("問題がなければ何も出ない。クラスがまだ0でも「全員」なら公開できる", () => expect(texts({})).toBe(""));
   it("止めるもの・確かめるものを見つける", () => {
     expect(texts({ products: [] })).toContain("stop:売る商品");

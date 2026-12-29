@@ -30,20 +30,45 @@ const KATA = "[ァ-ヶー]";
 /** 名前の終わり。ここで切れないとき（「りんと4年」）は、どこまでが名前か決められないので読まない */
 const END = "(?=\\s*(?:くん|君|ちゃん|さん|様|さま|氏)|[\\s、。,()/:;☎〒→※「」『』]|$|より(?=[、連電お])|から|です|って|を|の(?:お?母|お?父|祖|保護|ママ|パパ))";
 /** 名前と間違えやすい言葉（名字のあとに空白があって続く「電話」「学校」など） */
-const NOT_NAME = "(?:電話|携帯|連絡|住所|送付|送り|受取|受け|支払|払|学校|幼稚園|保育|銀行|振込|郵送|現金|注文|申込|出席|番号|担任|先生|合計|全部|職場|自宅|本人|祖母|祖父|保護者|代金|商品|別姓|分[もをのは]|同姓|旧姓|枚|希望|変更|追加|運動会|発表会|体育|文化祭|合唱|卒業|卒園|学習|生活|(?:兄|弟|姉|妹|孫|娘|息子)の|双子)";
+const NOT_NAME = "(?:電話|携帯|連絡|住所|送付|送り|受取|受け|支払|払|学校|幼稚園|保育|銀行|振込|郵送|現金|注文|申込|出席|番号|担任|先生|合計|全部|職場|自宅|本人|祖母|祖父|保護者|代金|商品|別姓|分[もをのは]|同姓|旧姓|枚|希望|変更|追加|運動会|発表会|体育|文化祭|合唱|卒業|卒園|学習|生活|(?:兄|弟|姉|妹|孫|娘|息子)の|双子|復唱|確認|繰り?返|以上|承り|了解|担当|留守|不在|配達|再配達|午前|午後)";
 /** 名前のあとの敬称などを、名前の続きとして読まない */
 const NOT_TAIL = "(?!さん|さま|くん|ちゃん|より[、連電お]|から|です|って)";
 const NAME = `(?!${NOT_NAME})(?:${HAN}{1,4}[ ]?(?!${NOT_NAME})(?:${HAN}{1,3}|${NOT_TAIL}${HIRA}{1,6}?|${KATA}{1,6})|${HAN}{2,5}|${KATA}{2,10}(?:・${KATA}{2,10})+)${END}(?!\\s*[(][^)]*[^)ぁ-んァ-ヶー\\s][^)]*[)]\\s*${HAN})`;
 /** 名前の始まり。ほかの言葉の途中（「電話は」の「話は」）や、かっこの続きから読み始めない */
 const START = "(?<![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー々]|[\\p{Script=Han}][(][^()\\n]{0,30}[)])";
 const KANA_IN = "\\s*[(]\\s*([ぁ-んァ-ヶー\\s]{2,30})\\s*[)]";
-const FAMILY = "(?:お?母さん|お?父さん|か?あさん|母親|父親|(?<!祖)母(?![校国屋])|(?<!祖)父(?![兄母])|ママ|パパ|保護者|祖母|祖父(?!母)|おばあちゃん|おじいちゃん|おばあさん|おじいさん|注文者|注文した人|頼んだ人|申込者|申し?込み者|申し?込み?|依頼主|注文(?=は|:))";
+const FAMILY = "(?:お?母(?:さん|さま|様)|お?父(?:さん|さま|様)|おばあ(?:さま|様)|おじい(?:さま|様)|か?あさん|母親|父親|(?<!祖)母(?![校国屋])|(?<!祖)父(?![兄母])|ママ|パパ|保護者|祖母|祖父(?!母)|おばあちゃん|おじいちゃん|おばあさん|おじいさん|注文者|注文した人|頼んだ人|申込者|申し?込み者|申し?込み?|依頼主|注文(?=は|:))";
 /** お子さまではない「ちゃん・くん」と、つなぎの言葉 */
 const NOT_CHILD = /^(?:お?ばあ|お?じい|お?ば|お?じ|お?かあ|お?とう|お?母|お?父|お?兄|お?姉|双子|ふたご|赤|弟|妹|孫|上の子?|下の子?|お子|子|うち|本人|みな)$/;
 /** 言い直し・前の注文の話・合計。どの数が本当の枚数か、文だけでは決められない */
 const UNSURE = /→|⇒|->|やっぱり|やはり|じゃなくて|ではなく|でなくて|じゃなく|変更|変えて|変えた|訂正|間違|まちが|去年|昨年|前回|以前|前に|この前|こないだ|先月|先週|注文済|頼んだけど|頼んであ|もう\s*\d|あと\s*\d|追加|キャンセル|取り?消|合わせて|あわせて|合計|全部で|計\s*\d/;
 /** 新しい注文ではなさそうな電話 */
 const NOT_ORDER = /届かない|届いて(?:い)?な|届きません|まだ来(?:て|な)|再生でき|再生され|映らな|返金|(?:注文|頼んだ|申し込んだ)[^。\n]{0,14}(?:キャンセル|取り?消)|(?:キャンセル|取り消し)(?:したい|希望|してほし|をお願い)/;
+
+const COUNT_WORD: Record<string, number> = { ひと: 1, ふた: 2, みっ: 3, よっ: 4, いつ: 5, むっ: 6, なな: 7, やっ: 8, ここの: 9 };
+const MEDIA_WORD = "(?:DVD|blu-?ray|ブルーレイ|ブルレイ|(?<![A-Za-z])BD(?![A-Za-z])|両方|どっちも|どちらも)";
+
+/**
+ * 電話で言うとおりに書いた数と番号を、いつもの書き方にそろえる。
+ * 「DVDを二つ」「お二つ」「ふたつ」→「2枚」、「090の1234の5678」「090、1234、5678」→「090-1234-5678」、「910の0019」→「910-0019」、「BD2 D1」→「BD2 DVD1」。
+ * 「もう一つお願いが」「二つ目」のように、枚数ではない「つ」は変えない（DVD・Blu-ray のすぐ近くだけを見る）
+ */
+function spoken(text: string): string {
+  const num = (w: string) => (/^\d+$/.test(w) ? w : String(COUNT_WORD[w] ?? KANJI_NUM[w]));
+  const TSU = "お?(\\d{1,2}|[一二三四五六七八九]|ひと|ふた|みっ|よっ|いつ|むっ|なな|やっ|ここの)\\s?つ(?!目|め|の[部組]|ぶ)";
+  let t = text
+    .replace(/(?<![\d-])(0\d{1,4})\s*[の、,・]\s*(\d{1,4})\s*[の、,・]\s*(\d{3,4})(?!\d)/g, (all, a: string, b: string, c: string) => (/^\d{10,11}$/.test(a + b + c) ? `${a}-${b}-${c}` : all))
+    .replace(/(?<![\d-])(\d{3})\s*の\s*(\d{4})(?![\d-])/g, "$1-$2")
+    .replace(new RegExp(`(${MEDIA_WORD}[^\\d。\\n]{0,8}?)${TSU}`, "gi"), (_, a: string, n: string) => `${a}${num(n)}枚`)
+    .replace(new RegExp(`${TSU}(?=\\s*の?\\s*${MEDIA_WORD})`, "gi"), (_, n: string) => `${num(n)}枚`)
+    .replace(new RegExp(`(もう\\s?)${TSU}(?=\\s*(?:を?\\s*(?:くだ|下さ|お願いしま|おねがいしま|ほし|欲し|追加|注文)))`, "g"), (_, a: string, n: string) => `${a}${num(n)}枚`);
+  if (/BD\s?\d/i.test(t)) t = t.replace(/(?<![A-Za-z])D\s?(?=\d{1,2}(?!\d))/g, "DVD");
+  // 「お間違いないですか」は言い直しではない
+  return t.replace(/お?間違い?(?:は)?(?:ない|なけれ|なく|ありません|ございません)/g, "");
+}
+
+/** 「全部で3枚」「合計3枚」。1枚ずつ足した数と同じかを確かめるのに使う */
+const TOTAL = /(?:全部で|合計で?|合わせて|あわせて|計)\s*(\d{1,2})\s*(?:枚|本)/g;
 
 const mediaOf = (word: string): "dvd" | "bluray" => (/dvd/i.test(word) ? "dvd" : "bluray");
 
@@ -151,7 +176,7 @@ function otherEvent(t: string, ctx: OrderContext): string | null {
 type Kid = OrderDraft["children"][number] & { at: number; from: number; classAt: number | null; classWord?: string };
 
 export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<OrderDraft> {
-  const t = flat(text).replace(/([一二三四五六七八九])(?=\s*[年組])/g, (_, k: string) => KANJI_NUM[k]);
+  const t = spoken(flat(text).replace(/([一二三四五六七八九])(?=\s*[年組])/g, (_, k: string) => KANJI_NUM[k]));
   const draft: OrderDraft = { children: [] };
   const sources: Sources = {};
   const asks: string[] = [];
@@ -191,7 +216,17 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   const BUILDING = "(?:\\s?[^\\s、。,\\d]{0,12}(?:ハイツ|マンション|コーポ|荘|アパート|ビル|メゾン|レジデンス|ハウス)[^\\s、。,]{0,14}(?:\\s?\\d{2,4}(?:号室?)?)?)?(?:\\s?[^\\s、,\\d]{1,8}方(?![\\p{Script=Han}\\p{Script=Hiragana}]))?";
   const full = new RegExp(`${CITY}(?:[^\\s、。,\\d]{0,24}|[^\\s、。,\\d]{0,24}\\s(?=\\d+(?:-\\d|丁目|番)))\\d[\\d-]*(?:丁目\\s?[\\d-]*)?(?:番地?の?[\\d-]*)?号?(?:の\\d+)?${BUILDING}`, "u").exec(rest)?.[0];
   const partial = full ? undefined : new RegExp(`${CITY}[^\\s、,\\d]{0,24}`, "u").exec(rest)?.[0];
-  const address = (full ?? partial)?.replace(/^(?:住所|届け?先|送り?先)?(?:は|:)?\s*/, "");
+  let address = (full ?? partial)?.replace(/^(?:住所|届け?先|送り?先)?(?:は|:)?\s*/, "");
+  const places = [full ?? partial ?? ""];
+  if (address && full) {
+    const behind = rest.slice(rest.indexOf(full) + full.length);
+    const room = /^[\s、]{1,2}([^\s、。,\d☎〒()]{0,14}(?:ハイツ|マンション|コーポ|荘|アパート|ビル|メゾン|レジデンス|ハウス)[^\s、。,\d☎〒()]{0,12}(?:\s?\d{1,4}(?:号室?)?)?|[^\s、。,\d☎〒()]{2,14}\s?\d{2,4}号室?|[ァ-ヶー]{3,}[^\s、。,\d☎〒()]{0,8}\s?\d{3,4}(?!\d|円|枚|-))/.exec(behind);
+    if (room) {
+      address = `${address.trim()} ${room[1].trim()}`;
+      places.push(room[1]);
+      rest = rest.replace(full + room[0], full);
+    }
+  }
   if (address) {
     draft.address = address.trim();
     sources["住所"] = address.trim();
@@ -235,6 +270,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   const kids: Kid[] = [];
   const known = (at: number) => kids.some((k) => at >= k.from && at < k.at + (k.name?.length ?? 1));
   const attached = new RegExp(`^\\s*[)]?\\s*[/、:]?\\s*(?:さん)?\\s*(?:の|に(?:おる|いる|通う|通っている))?\\s*(?:兄|弟|姉|妹|孫|息子|娘)?の?\\s*(${NAME})(?:${KANA_IN})?\\s*(?:くん|君|ちゃん|さん|様)?(?:${KANA_IN})?`, "u");
+  const attachedKana = new RegExp(`^\\s*(?:さん)?\\s*の?(?:[、\\s]*お?名前(?:が|は|:)[、\\s]*)?\\s*(${HIRA}{2,6}[ ]?${HIRA}{2,6}?)\\s*(?:くん|君|ちゃん|さん|様)`, "u");
   const revisedClass = mentions.length > 1 && /じゃなく|ではなく|でなく|→|訂正|間違/.test(rest.slice(mentions[0].end, mentions.at(-1)!.at));
   if (!revisedClass) {
     for (const c of mentions) {
@@ -250,7 +286,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
       }
       // クラスだけの行のときは、次の行のはじめの名前
       const alone = rest.slice(lineStart, c.at).trim() === "" && rest.slice(c.end, lineEnd).trim() === "";
-      const m = back ?? (alone ? attached.exec(rest.slice(c.end, c.end + 60)) : null);
+      const m = back ?? attachedKana.exec(rest.slice(c.end, lineEnd)) ?? (alone ? attached.exec(rest.slice(c.end, c.end + 60)) : null);
       if (!m) continue;
       const at = c.end + m[0].indexOf(m[1]);
       if (known(at)) continue;
@@ -266,6 +302,12 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     const name = `${kanaFamily ? `${kanaFamily} ` : ""}${m[0].replace(/\s*[(].*$/u, "").replace(/\s*(?:くん|君|ちゃん)$/u, "")}`.trim();
     // 「うちのもなちゃん」「双子ちゃん」「おばあちゃん」は、名前としては読まない
     if (NOT_CHILD.test(name) || new RegExp(`^${NOT_NAME}`, "u").test(name) || /^[ぁ-ん]+の[ぁ-ん]{2,}$/u.test(name)) continue;
+    const before = kids.filter((k) => k.at < m.index).sort((a, b) => b.at - a.at)[0];
+    if (before?.name && !before.kana && /^[ぁ-んー\s]+$/u.test(name) && name.replace(/\s/g, "").length >= 4 && before.name.replace(/\s/g, "").length >= 3 && /[\p{Script=Han}]/u.test(before.name)
+      && /^\s*(?:くん|君|ちゃん|さん|様)?\s*[、,(/]?\s*$/u.test(rest.slice(before.at + before.name.length, m.index))) {
+      before.kana = name;
+      continue;
+    }
     kids.push({ name, kana: (m[1] ?? m[2])?.trim(), quantities: {}, at: m.index, from: m.index, classAt: null });
   }
   if (kids.length === 0) {
@@ -288,6 +330,8 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     const loose = new RegExp(`^\\s*(?:くん|君|ちゃん|さん)?\\s*(${HIRA}{4,16})(?=[\\s、。]|$)`, "u").exec(rest.slice(k.at + k.name.length))?.[1];
     const tail = /[ぁ-んー]+$/u.exec(k.name)?.[0] ?? "";
     if (loose && tail && loose.endsWith(tail)) k.kana = loose;
+    const said = new RegExp(`^\\s*(?:くん|君|ちゃん|さん|様)\\s*[、,]\\s*(${HIRA}{5,14})(?=\\s*[、,。\\n])`, "u").exec(rest.slice(k.at + k.name.length))?.[1];
+    if (!k.kana && said && /[\p{Script=Han}]{3,}/u.test(k.name.replace(/\s/g, "")) && !/おねが|よろし|ありがと|ください|です|ます|ごちゅう|もうし|それ|こちら|いちまい|にまい/.test(said)) k.kana = said;
   }
 
   // クラス：名前の前にあるもの。なければ、名前のすぐ後ろの（　）の中。1人だけなら文全体から
@@ -328,7 +372,12 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   };
   for (const m of rest.matchAll(new RegExp(`${FAMILY}\\s*(?:は|の|:|・)?\\s*(?:お?名前は|お?名前:)?\\s*(${NAME})`, "gu"))) addBuyer(m[1], m[0]);
   for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様)?\\s*[(]\\s*(?:お?母|お?父|祖母|祖父|保護者|おばあ|おじい|ママ|パパ)[^)]{0,4}[)]`, "gu"))) addBuyer(m[1], m[0]);
-  if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様)?\\s*(?:[(]\\d{2}[)])?\\s*[/、:]?\\s*(?:携帯|電話番号|電話|TEL|連絡先)?\\s*(?:は|:)?\\s*☎`, "giu"))) addBuyer(m[1], m[0]);
+  if (buyers.length === 0) {
+    const kanaBuyer = `${HIRA}{2,6}[ ]?${HIRA}{2,6}?`;
+    for (const m of rest.matchAll(new RegExp(`(?:${FAMILY}|お?名前)\\s*(?:は|の|が|:|・)?\\s*(${kanaBuyer})\\s*(?:さん|様|さま)`, "gu"))) if (!/^(?:さん|さま|の|が|は|から|より)/.test(m[1])) addBuyer(m[1], m[0]);
+    if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`(?:注文者|注文した人|申込者|依頼主|お?名前)\\s*(?:は|:)\\s*(${kanaBuyer})(?=[\\s、。,(]|$)`, "gu"))) addBuyer(m[1], m[0]);
+  }
+  if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様|さま)?\\s*(?:[(]\\d{2}[)])?\\s*[/、:]?\\s*(?:お?(?:携帯|電話番号|電話|TEL|連絡先))?\\s*(?:は|が|:)?\\s*☎`, "giu"))) addBuyer(m[1], m[0]);
   if (buyers.length === 0) {
     // お子さまと同じ名字の、もう1つの名前
     const family = childNames[0]?.slice(0, 2) ?? "";
@@ -342,10 +391,13 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   // 枚数：お子さまごとの範囲の中だけを見る。だれの・どの数か決められないときは、全員分を空けておく
   const many = kids.length > 1;
   const whos = kids.map((_, i) => (many ? `（${i + 1}人目）` : ""));
-  const parts = kids.map((k, i) => rest.slice(many ? k.from : 0, many && i + 1 < kids.length ? kids[i + 1].from : undefined));
-  const all = readQuantities(rest);
-  const unsureLine = rest.split(/[\n。]/).find((l) => UNSURE.test(l) && /DVD|BD|blu-?ray|ブルーレイ|枚/i.test(l));
-  const each = /ずつ|各|それぞれ/.test(rest);
+  // 「全部で3枚」「合計2枚」は、最後の確かめに使う（枚数そのものとしては読まない）
+  const totals = [...new Set([...rest.matchAll(TOTAL)].map((m) => Number(m[1])))];
+  const body = rest.replace(TOTAL, (m) => " ".repeat(m.length));
+  const parts = kids.map((k, i) => body.slice(many ? k.from : 0, many && i + 1 < kids.length ? kids[i + 1].from : undefined));
+  const all = readQuantities(body);
+  const unsureLine = body.split(/[\n。]/).find((l) => UNSURE.test(l) && /DVD|BD|blu-?ray|ブルーレイ|枚/i.test(l));
+  const each = /ずつ|各|それぞれ/.test(body);
   const own = parts.map((p) => readQuantities(p));
   let quantities: Quantity[][] | null = own.map((o) => o.list);
   let why = "";
@@ -360,12 +412,24 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     quantities = null;
     why = `枚数がいくつか書いてあるので、入れていません：「${unsureOf(rest)}」`;
   } else if (many) {
-    const stray = readQuantities(rest.slice(0, kids[0].from));
+    const stray = readQuantities(body.slice(0, kids[0].from));
     const shared = new Set(all.list.map((q) => `${q.media}${q.n}`)).size === all.list.length ? all.list : [];
+    // 「運動会のDVDで、年長の蓮くんが1枚と、年少の結衣ちゃんが1枚」：種類を先に1つだけ言い、あとは人ごとに枚数だけ
+    const only = stray.list.length === 1 && stray.list[0].n === null && stray.extra.length === 0 && own.every((o) => o.list.length === 0 && o.extra.length === 1) ? stray.list[0] : null;
     if (each && all.extra.length === 0 && own.filter((o) => o.list.length > 0).length <= 1) quantities = kids.map(() => shared);
+    else if (only) quantities = own.map((o) => [{ media: only.media, n: Number(/\d+/.exec(o.extra[0])![0]), word: `${only.word}${o.extra[0]}` }]);
     else if (own.some((o) => o.list.length === 0 || o.extra.length > 0) || stray.list.length > 0) {
       quantities = null;
       why = "だれが何枚か、文からは決められないので、入れていません";
+    }
+  }
+  if (quantities && totals.length > 0) {
+    // 「DVDを全部で2枚」：種類が1つだけで枚数が書いてなければ、全部の数がその枚数
+    if (totals.length === 1 && quantities.length === 1 && quantities[0].length === 1 && quantities[0][0].n === null) quantities[0][0] = { ...quantities[0][0], n: totals[0], word: `${quantities[0][0].word} 全部で${totals[0]}枚` };
+    const sum = quantities.flat().reduce((n, x) => n + (x.n ?? 1), 0);
+    if (totals.length > 1 || sum !== totals[0]) {
+      quantities = null;
+      why = `「全部で${totals.join("枚」「")}枚」と、読み取れた枚数（${sum}枚）が合わないので、入れていません`;
     }
   }
   if (!quantities) asks.push(`商品（DVDかBlu-rayか）と枚数（${why}）`);
@@ -400,7 +464,28 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   draft.children = kids.slice(0, 6).map(({ grade, className, name, kana, quantities: q }) => ({ ...(grade ? { grade } : {}), ...(className ? { className } : {}), ...(name ? { name } : {}), ...(kana ? { kana } : {}), quantities: q }));
   if (kids.length > 6) warnings.push("お子さまが6人より多いので、7人目からは入れていません。注文を分けてください");
   // 同じことを2回聞かない
-  return { draft, sources, asks: [...new Set(asks)], warnings: [...new Set(warnings)], by: "rules" };
+  const unused = unusedWords(text, [...Object.values(sources), ...kids.flatMap((k) => [k.name, k.kana, k.className]), ctx.event?.schoolName, ctx.event?.name, ...(ctx.schools ?? []).map((x) => x.name), ...phones, ...places].filter((w): w is string => Boolean(w)));
+  return { draft, sources, asks: [...new Set(asks)], warnings: [...new Set(warnings)], ...(unused.length ? { unused } : {}), by: "rules" };
+}
+
+/** どの欄にも使わなかった言葉（「1/15まで留守」「サンライズ福井」）。黙って捨てず、画面に出して人が決める */
+export function unusedWords(text: string, used: string[]): string[] {
+  const key = (v: string) => spoken(flat(v)).replace(/[\s()・「」:]/g, "");
+  const known = [...new Set(used.flatMap((w) => [w, ...w.split(/[、（(）)\s]/)]).map(key).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const out: string[] = [];
+  for (const line of spoken(flat(text)).split(/[\s。、!?！？]/)) {
+    let left = key(line);
+    for (const w of [...known, ...EVENT_WORDS]) left = left.split(w).join(" ");
+    left = left
+      .replace(/DVD|BD|blu-?ray|ブルーレイ|ブルレイ|メールアドレス|メール|アドレス|TEL|FAX|コンビニ|クラス|フルネーム|ディスク/gi, " ")
+      .replace(/(?:全部で|合計|合わせて|計)?(?:\d{1,2}|[一二三四五六七八九十]+)(?:枚|本|つ|セット|人|名)(?:ずつ|目)?|[1-6]年(?:生|\d{1,2}組)?|年[少中長](?:さん|児)?|\d{1,2}組|〒?\d{3}-\d{4}|0\d{1,4}-\d{1,4}-\d{3,4}|\d{1,3}(?:,\d{3})*円/g, " ")
+      .replace(/注文者?|申し?込み?(?:書|者)?|依頼|電話(?:番号)?|携帯|連絡先?|番号|住所|郵便|郵送|振込|振り込み|銀行|現金|集金|支払い?|払込票|受け?取り?|受け?渡し?|渡し|希望|確認|復唱|名前|氏名|保護者|母親?|父親?|祖母|祖父|兄弟?|姉妹?|弟|妹|孫|息子|娘|子供|双子|枚数|商品|届け?先?|送り?先?|送料|自宅|家|方法|学校|小学校|中学校|幼稚園|保育園|園|組|年度|今回|以上|承り?|了解|願い?|頂け?|致し|申し?|思い?|場合|分|用|様|君|氏|受付|担当|本日|先ほど|先程/g, " ")
+      .replace(/[ぁ-んー\-/~〜.,☎〒→%*×x&+=<>\[\]…]/g, " ")
+      .trim();
+    // 漢字・カタカナ・数字のまとまりが2文字以上残ったら、読んでいない言葉があるとみなす
+    if (/[\p{Script=Han}\p{Script=Katakana}\d]{2,}/u.test(left)) out.push(line.trim().slice(0, 40));
+  }
+  return [...new Set(out)].slice(0, 5);
 }
 
 /** 枚数の書いてある行を短く */

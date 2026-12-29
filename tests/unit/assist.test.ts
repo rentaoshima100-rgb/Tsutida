@@ -171,6 +171,13 @@ describe("AI に渡す前の伏せ字", () => {
     expect(texts[0]).toContain("3,675円");
     expect(unmask(texts[0], map)).toBe(src);
   });
+  it.each(["０９０－５５５５－６６６６", "090ー5555ー6666", "090の5555の6666", "090、5555、6666", "０７７６（１１）２２２２", "09055556666", "〒９１０－０００６", "910の0006", "910−0006"])("全角や声の書き方でも伏せる：%s", (v) => {
+    const src = `連絡先は${v}です`;
+    const { texts, map } = maskPersonal([src]);
+    expect(texts[0].replace(/\[\[[PZ]\d+\]\]/, "")).not.toMatch(/[\d０-９]/);
+    expect(unmask(texts[0], map)).toBe(src);
+  });
+  it.each(["2026-12-29", "12/1〜12/15", "3,000円×2枚", "T0000012", "2027年1月5日 9:00"])("番号ではない数字は、そのまま：%s", (v) => expect(maskPersonal([v]).texts[0]).toBe(v));
 });
 
 describe("問い合わせ：言い方で取り違えない（知らない文 40通で見つけたもの）", () => {

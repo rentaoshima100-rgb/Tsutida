@@ -1,0 +1,14 @@
+このフォルダーの部品
+
+models/yamnet.tflite
+  YAMNet（音の種類を見分けるモデル）  Apache License 2.0  The TensorFlow Authors / Google
+models/blaze_face_full_range.tflite
+  BlazeFace full range（顔の位置を見つけるモデル。だれかは見分けない）  Apache License 2.0  Google
+wasm/
+  MediaPipe Tasks  Apache License 2.0  The MediaPipe Authors
+  https://www.apache.org/licenses/LICENSE-2.0
+
+practice.mp4
+  練習用の動画。絵・曲・歓声は、このサイトのために作ったもの（実在の園・人ではない）。
+  拍手の音は Freesound の CC0 の音を短く使った：
+  snakebarney "Small Crowd Clapping 2" (138114) / issalcake "Clapping, Medium Audience, slow to fast" (115920)

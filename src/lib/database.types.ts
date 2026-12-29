@@ -1,4 +1,3 @@
-
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -203,6 +202,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"event_samples": {
+                  Row: {
+                    "bytes": number,"created_at": string,"event_id": string,"has_sound": boolean,"id": string,"length_sec": number,"live": boolean,"permitted_at": string,"permitted_by": string,"poster_path": string,"scene": string,"start_sec": number,"stopped_at": string | null,"target_grades": (string)[],"title": string,"updated_at": string,"video_id": string | null,"video_path": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bytes": number,"created_at"?: string,"event_id": string,"has_sound"?: boolean,"id"?: string,"length_sec": number,"live"?: boolean,"permitted_at"?: string,"permitted_by": string,"poster_path": string,"scene": string,"start_sec": number,"stopped_at"?: string | null,"target_grades"?: (string)[],"title": string,"updated_at"?: string,"video_id"?: string | null,"video_path": string
+                  }
+                  Update: {
+                    "bytes"?: number,"created_at"?: string,"event_id"?: string,"has_sound"?: boolean,"id"?: string,"length_sec"?: number,"live"?: boolean,"permitted_at"?: string,"permitted_by"?: string,"poster_path"?: string,"scene"?: string,"start_sec"?: number,"stopped_at"?: string | null,"target_grades"?: (string)[],"title"?: string,"updated_at"?: string,"video_id"?: string | null,"video_path"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_samples_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_samples_video_id_fkey"
+      columns: ["video_id"]
+isOneToOne: false
+      referencedRelation: "event_videos"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"event_targets": {
                   Row: {
                     "class_id": string,"event_id": string
@@ -223,6 +248,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "event_targets_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"event_videos": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"event_id": string,"file_name": string,"id": string,"levels": NonNullable<Json>,"parts": NonNullable<Json>,"seconds": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"event_id": string,"file_name": string,"id"?: string,"levels"?: NonNullable<Json>,"parts"?: NonNullable<Json>,"seconds": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"event_id"?: string,"file_name"?: string,"id"?: string,"levels"?: NonNullable<Json>,"parts"?: NonNullable<Json>,"seconds"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_videos_event_id_fkey"
       columns: ["event_id"]
 isOneToOne: false
       referencedRelation: "events"
@@ -523,6 +568,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"sample_views": {
+                  Row: {
+                    "event_id": string,"finished_at": string | null,"id": string,"member_id": string,"played_at": string | null,"sample_id": string | null,"seconds": number,"shown_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "event_id": string,"finished_at"?: string | null,"id"?: string,"member_id": string,"played_at"?: string | null,"sample_id"?: string | null,"seconds"?: number,"shown_at"?: string
+                  }
+                  Update: {
+                    "event_id"?: string,"finished_at"?: string | null,"id"?: string,"member_id"?: string,"played_at"?: string | null,"sample_id"?: string | null,"seconds"?: number,"shown_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sample_views_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sample_views_member_id_fkey"
+      columns: ["member_id"]
+isOneToOne: false
+      referencedRelation: "members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sample_views_sample_id_fkey"
+      columns: ["sample_id"]
+isOneToOne: false
+      referencedRelation: "event_samples"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"school_codes": {
                   Row: {
                     "code": string,"created_at": string,"created_by": string | null,"fiscal_year": number,"id": string,"issued_at": string,"revoked_at": string | null,"school_id": string,"status": string,"updated_at": string
@@ -712,6 +789,11 @@ isOneToOne: false
               "child_names": (string)[],"email": string,"full_name": string,"member_id": string,"unordered_child_names": (string)[]
             }[]
                            },
+"event_grade_sales":
+{ Args: { "p_event_ids"?: (string)[],"p_fiscal_year": number }; Returns: {
+              "bluray": number,"buyers": number,"children": number,"dvd": number,"event_id": string,"grade_label": string,"revenue": number
+            }[]
+                           },
 "find_or_create_class":
 { Args: { "p_fiscal_year": number,"p_grade_label": string,"p_grade_order": number,"p_max_per_grade"?: number,"p_name": string,"p_school_id": string }; Returns: {
               "class_id": string,"created": boolean
@@ -783,6 +865,11 @@ isOneToOne: false
                            },
 "resolve_proxy_child":
 { Args: { "p_class_id": string,"p_full_name": string,"p_full_name_kana": string }; Returns: string
+                           },
+"sample_results":
+{ Args: { "p_fiscal_year": number }; Returns: {
+              "event_id": string,"finished": number,"ordered": number,"played": number,"played_ordered": number,"sample_id": string,"shown": number
+            }[]
                            },
 "school_name_key":
 { Args: { "p_name": string }; Returns: string

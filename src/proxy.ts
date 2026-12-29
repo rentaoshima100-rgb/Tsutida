@@ -67,6 +67,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // 静的ファイル・画像・Webhook・定期処理には通さない
-    "/((?!_next/static|_next/image|favicon.ico|api/webhooks|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|video-tools/|api/webhooks|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
   ],
 };

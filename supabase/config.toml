@@ -124,6 +124,12 @@ public = false
 file_size_limit = "5MiB"
 allowed_mime_types = ["image/png", "image/jpeg", "image/webp"]
 
+# 見本の動画（短く切り出したもの）。会員ページでだけ署名付きURLで出す（公開しない）
+[storage.buckets.samples]
+public = false
+file_size_limit = "4MiB"
+allowed_mime_types = ["video/mp4", "image/jpeg"]
+
 # Uncomment to configure local storage buckets
 # [storage.buckets.images]
 # public = false

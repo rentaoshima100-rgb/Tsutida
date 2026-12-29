@@ -187,7 +187,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     const mine = info.classes.find((c) => c.grade === grade && classNameKey(c.name) === classNameKey(className!));
     const others = info.classes.map((c) => c.id).filter((id) => id !== mine?.id);
     const { data: same } = others.length
-      ? await admin.from("child_enrollments").select("id, child:children!inner(name_key, member_children!inner(member_id))").in("class_id", others).eq("child.name_key", nameKey(kana)).eq("child.member_children.fiscal_year", info.fiscalYear!).is("child.member_children.revoked_at", null).limit(20)
+      ? await admin.from("child_enrollments").select("id, child:children!inner(name_key, member_children!inner(member_id))").in("class_id", others).eq("child.name_key", nameKey(tidyKana(kana))).eq("child.member_children.fiscal_year", info.fiscalYear!).is("child.member_children.revoked_at", null).limit(20)
       : { data: [] };
     // 自分が登録済みのお子さまは、このあとの登録の処理が「○組で登録済み」と知らせる
     if ((same ?? []).some((e) => !e.child.member_children.some((l) => l.member_id === member.id))) return stay({ confirmClass: true, message: "同じふりがなのお子さまが、ほかのクラスで登録されています。クラスが合っているか、もう一度確かめてください。" });

@@ -27,14 +27,14 @@ export function nameKey(input: string): string {
   return katakanaToHiragana(input.normalize("NFKC")).replace(/\s+/gu, "");
 }
 
-/** ふりがなとして受け付ける文字（ひらがな・カタカナ・長音・空白） */
+/** ふりがなとして受け付ける文字（ひらがな・カタカナ・長音・空白）。「カルロス・ソウザ」の「・」は、空白と同じに扱う */
 export function isKana(input: string): boolean {
-  const normalized = input.normalize("NFKC").trim();
+  const normalized = tidyKana(input);
   if (normalized.length === 0) return false;
   return /^[ぁ-ゖゝゞァ-ヺー-ヾ\s]+$/u.test(normalized);
 }
 
-/** 入力されたふりがなを、表示・保存用に整える（前後と連続の空白をそろえる） */
+/** 入力されたふりがなを、表示・保存用に整える（「・」を空白にし、前後と連続の空白をそろえる） */
 export function tidyKana(input: string): string {
-  return input.normalize("NFKC").replace(/\s+/gu, " ").trim();
+  return input.normalize("NFKC").replace(/[\s・]+/gu, " ").trim();
 }

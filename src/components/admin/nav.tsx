@@ -4,8 +4,8 @@ import Link from "next/link";
 import { MessageCircleQuestion } from "lucide-react";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3, Building2, CalendarRange, ClipboardList, Factory, FileText, Gauge, KeyRound, Mail, PackageOpen,
-  PhoneCall, ScrollText, Settings, Truck, Users, RefreshCw,
+  BarChart3, Building2, CalendarRange, Clapperboard, ClipboardList, Factory, FileText, Gauge, KeyRound, Mail, PackageOpen,
+  PhoneCall, ScrollText, Settings, TrendingUp, Truck, Users, RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +26,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: React
     items: [
       { href: "/admin/events", label: "行事・商品", icon: CalendarRange },
       { href: "/admin/flyers", label: "チラシ・告知文", icon: FileText },
+      { href: "/admin/samples", label: "見本の動画", icon: Clapperboard },
     ],
   },
   {
@@ -48,6 +49,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: React
     label: "",
     items: [
       { href: "/admin/sales", label: "売上", icon: BarChart3 },
+      { href: "/admin/insights", label: "売れ筋", icon: TrendingUp },
       { href: "/admin/settings", label: "設定", icon: Settings },
       { href: "/admin/audit", label: "操作の記録", icon: ScrollText },
     ],
@@ -57,9 +59,9 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: React
 export function AdminNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="管理メニュー" className="space-y-4 text-sm">
+    <nav aria-label="管理メニュー" className="space-y-4 text-sm md:space-y-2.5">
       {GROUPS.map((g, gi) => (
-        <div key={gi} className="space-y-1">
+        <div key={gi} className="space-y-1 md:space-y-0.5">
           {g.label ? <p className="px-3 pt-1 text-[0.7rem] font-bold tracking-wider text-[#a89c90]">{g.label}</p> : null}
           {g.items.map((item) => {
             const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -70,7 +72,7 @@ export function AdminNav() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium",
+                  "flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium md:py-1.5",
                   active ? "bg-brand font-bold text-white" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-white",
                 )}
               >

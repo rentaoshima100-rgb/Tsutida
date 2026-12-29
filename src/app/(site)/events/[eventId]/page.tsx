@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { EventView } from "@/components/events/event-view";
+import { SamplePlayer } from "@/components/events/sample-player";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { requireMember } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { eventViewData } from "@/lib/server/events";
 import { loadOrderContext } from "@/lib/server/orders/context";
+import { sampleFor } from "@/lib/server/samples";
 import { getSettings } from "@/lib/server/settings";
 import { formatJstDateTime } from "@/lib/domain/time";
 
@@ -35,9 +37,9 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
       </div>
     );
   }
-  const [data, settings] = await Promise.all([eventViewData(ctx), getSettings()]);
+  const [data, settings, sample] = await Promise.all([eventViewData(ctx), getSettings(), sampleFor(member.id, ctx)]);
   return (
-    <EventView data={data} playbackNote={settings.playback_note}>
+    <EventView data={data} playbackNote={settings.playback_note} sample={sample ? <SamplePlayer key={sample.id} sample={sample} orderHref={`/events/${eventId}/order`} /> : null}>
       {ctx.canOrder ? (
         <div className="space-y-3 rounded-2xl bg-surface p-5">
           {ctx.isLate ? (

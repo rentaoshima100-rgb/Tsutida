@@ -43,7 +43,7 @@ describe("ふりがなの入力のゆれ", () => {
     expect(nameKey(input)).toBe(key);
     expect(nameKey(tidyKana(input))).toBe(key);
   });
-  it.each(["佐藤 ゆい", "Sato Yui", "さとう1", "", "　", "さとう・ゆい", "さとう(ゆい)", "さとう😀"])("ふりがなとして受け付けない：「%s」", (v) => {
+  it.each(["佐藤 ゆい", "Sato Yui", "さとう1", "", "　", "さとう(ゆい)", "さとう😀"])("ふりがなとして受け付けない：「%s」", (v) => {
     expect(isKana(v)).toBe(false);
   });
   it("何度そろえても、結果は変わらない", () => {

@@ -57,3 +57,54 @@ describe("電話メモの連絡先・受け取り・支払い", () => {
     expect(r.asks.join()).toMatch(/支払い方法（「コンビニ」「振込」/);
   });
 });
+
+// 電話の最後にする「復唱」は、言い方がメモと違う（2026-12-29 に、別の人が作った8文と、そこで見つかった穴）
+describe("声で言うとおりに書いた文", () => {
+  const kids = [{ grade: "年長", name: "きりん組" }, { grade: "年長", name: "ぞう組" }, { grade: "年少", name: "もも組" }, { grade: "年中", name: "りす組" }];
+  const schools = [{ id: "s1", name: "さくら幼稚園", kind: "preschool" as const }, { id: "s2", name: "ひかり小学校", kind: "elementary" as const }];
+  const pre: OrderContext = { ...ctx, schoolKind: "preschool", grades: ["年少", "年中", "年長"], classes: kids, event: { schoolId: "s1", schoolName: "さくら幼稚園", name: "運動会" }, schools };
+  const el: OrderContext = { ...ctx, classes: [{ grade: "1年", name: "2組" }, { grade: "5年", name: "2組" }], event: { schoolId: "s2", schoolName: "ひかり小学校", name: "学習発表会" }, schools, fixedDelivery: "mail" };
+
+  it("名前のあとに、もう一度ひらがなで言ったものは、ふりがなにする（きょうだいを増やさない）", () => {
+    const { draft } = readOrderMemo("では復唱いたします。さくら幼稚園の運動会、年長きりん組の山田陽菜ちゃん、やまだひなちゃんですね。ブルーレイを1枚、園でお受け取り、お支払いは銀行振込で、お電話番号は090-3765-4821、お母様の山田由美子様でよろしいでしょうか。", pre);
+    expect(draft.children).toEqual([{ grade: "年長", className: "きりん組", name: "山田陽菜", kana: "やまだひな", quantities: { b: 1 } }]);
+    expect(draft.buyerName).toBe("山田由美子");
+  });
+  it("きょうだいの名前（3文字までのひらがな）は、ふりがなにしない", () => {
+    expect(readOrderMemo("年長きりん組の山田陽菜ちゃん、さくらちゃん、DVD1枚ずつ 090-3765-4821", pre).draft.children).toHaveLength(2);
+  });
+  it("「DVDで、蓮くんが1枚と、結衣ちゃんが1枚、合わせて2枚」", () => {
+    const { draft, asks } = readOrderMemo("確認しますね。運動会のDVDで、年長ぞう組の斉藤蓮くんが1枚と、年少もも組の妹さん、斉藤結衣ちゃんが1枚、合わせて2枚。受け取りは園で、お支払いはお振込。ご連絡先が080-2291-0374、斉藤真紀様ですね。", pre);
+    expect(draft.children.map((c) => [c.name, c.quantities])).toEqual([["斉藤蓮", { d: 1 }], ["斉藤結衣", { d: 1 }]]);
+    expect(asks.join()).not.toContain("枚数");
+  });
+  it.each<[string, Record<string, number>]>([
+    ["DVDを二つですね", { d: 2 }], ["DVDふたつ", { d: 2 }], ["ブルーレイお一つとDVDお二つ、全部で3枚", { d: 2, b: 1 }], ["DVDを全部で2枚", { d: 2 }], ["BD2 D1", { d: 1, b: 2 }], ["DVD1枚でお間違いないですか", { d: 1 }], ["DVD2枚、BD1枚、合計3枚", { d: 2, b: 1 }],
+  ])("%s → %o", (t, want) => {
+    const r = readOrderMemo(`5年2組 高橋莉子（たかはしりこ） ${t} 振込 母 高橋恵子 090-1234-5678 910-0017 福井市文京3-4-5`, el);
+    expect(r.draft.children[0].quantities).toEqual(want);
+    expect(r.asks).toEqual([]);
+  });
+  it.each(["DVD2枚、BD1枚、合計4枚", "DVD1枚。もう一つください"])("%s：数が合わない・足すのか分からないときは、入れない", (t) => {
+    const r = readOrderMemo(`5年2組 高橋莉子 ${t} 振込 090-1234-5678`, el);
+    expect(r.draft.children[0].quantities).toEqual({});
+    expect(r.asks.join()).toMatch(/枚数（.*入れていません/);
+  });
+  it("「二つ目」「もう一つお願いが」は、枚数にしない", () => {
+    expect(readOrderMemo("5年2組 高橋莉子 DVD1枚。二つ目の質問は送料のこと 090-1234-5678", el).draft.children[0].quantities).toEqual({ d: 1 });
+  });
+  it("番号の言い方と、番地のあとの建物名", () => {
+    const { draft } = readOrderMemo("ひかり小学校の学習発表会、1年2組のこばやしゆうと君、DVDを2枚、ご自宅へ郵送ですね。ご住所が、910の0853、福井市城東3丁目4番12号、ハイツ城東の203号室。小林健一様、お電話は080、5527、9016、お振込でお願いいたします。", el);
+    expect(draft).toMatchObject({ postalCode: "910-0853", address: "福井市城東3丁目4番12号 ハイツ城東の203号室", buyerPhone: "080-5527-9016", buyerName: "小林健一" });
+    expect(draft.children[0]).toMatchObject({ name: "こばやしゆうと", kana: "こばやしゆうと" });
+  });
+  it("ひらがなだけの注文者", () => {
+    expect(readOrderMemo("さくら幼稚園のもも組さん、たなかさくらちゃん、DVD1枚、園で受け取り。お母さまがたなかめぐみ様、お電話が090-8812-5530、銀行振込", pre).draft.buyerName).toBe("たなかめぐみ");
+    expect(readOrderMemo("もも組 たなかさくらちゃん DVD1枚 お母さんがくるとのこと、090-8812-5530", pre).draft.buyerName).toBeUndefined();
+  });
+  it("どの欄にも入れなかった言葉は、黙って捨てずに出す", () => {
+    const r = readOrderMemo("復唱します。5年2組の高橋莉子様、DVDを二つ。福井市文京3-4-5、910-0017、1/15まで留守、17時以降に電話ほしい、高橋恵子 090-1234-5678 振込", el);
+    expect(r.unused).toEqual(["1/15まで留守", "17時以降に電話ほしい"]);
+    expect(readOrderMemo("5年2組 高橋莉子（たかはしりこ） DVD1枚 母 高橋恵子 090-1234-5678 910-0017 福井市文京3-4-5 銀行振込", el).unused).toBeUndefined();
+  });
+});

@@ -105,6 +105,8 @@ export type CheckInput = {
   gradeList: string[];
   classCount: number;
   contents: string | null;
+  /** 去年の同じ行事の収録内容（なければ null） */
+  lastContents?: string | null;
   hasJacket: boolean;
   products: { name: string; media: string; price: number; secondPrice: number | null; targetGrades: string[] }[];
   /** ほかの行事でいちばん多い価格（種類ごと）。比べる行事がなければ空 */
@@ -118,6 +120,8 @@ export function gradesWithoutProduct(scope: "all" | "grades" | "classes", grades
   if (scope === "classes" || products.length === 0) return [];
   return (scope === "all" ? gradeList : grades).filter((g) => !products.some((p) => p.targetGrades.length === 0 || p.targetGrades.includes(g)));
 }
+
+const sameText = (a: string, b: string) => a.normalize("NFKC").replace(/\s/g, "") === b.normalize("NFKC").replace(/\s/g, "");
 
 /** 公開の前に、間違いやすい所を決まった条件で確かめる。stop は公開できない、warn は見てほしい、info は知らせるだけ */
 export function eventChecks(v: CheckInput): EventCheck[] {
@@ -163,6 +167,7 @@ export function eventChecks(v: CheckInput): EventCheck[] {
     add("warn", `${last}だけの行事ですが、受け取り方法が「郵送のみ」ではありません。卒業のあとは学校・園で渡せません`);
   }
   if (!v.contents) add("info", "収録内容（演目など）が空です。入れておくと、問い合わせが減ります");
+  else if (v.lastContents && sameText(v.contents, v.lastContents)) add("warn", "収録内容が、去年とまったく同じです。今年の種目・演目に直してください（保護者の画面とチラシに出ます）");
   if (!v.hasJacket) add("info", "ジャケット画像がありません（なくても販売できます）");
   return out;
 }

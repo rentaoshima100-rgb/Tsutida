@@ -24,6 +24,8 @@ export const TOPICS = {
   new_event: "行事を作る",
   event: "行事の画面を開く",
   audit: "操作の記録を開く",
+  insights: "売れ筋を見る（どの行事・学年・種目がよく買われるか）",
+  samples: "見本の動画を開く",
 } as const;
 export type Topic = keyof typeof TOPICS;
 /** 「昨日」「12月」「去年度」など。from〜to は支払い日（その日を含む） */
@@ -51,6 +53,8 @@ export type Command = {
 };
 
 const RULES: [Topic, RegExp][] = [
+  ["samples", /(?:見本|サンプル|試し見|お試し).{0,6}(?:動画|映像|ムービー)|(?:動画|映像).{0,8}(?:見本|サンプル)|^(?:見本|サンプル)/],
+  ["insights", /売れ筋|売れ方|買われ方|人気|(?:よく|いちばん|一番|最も)(?:売れ|買)|どの(?:行事|学年|種目|演目|学校|園).{0,10}(?:売れ|買)|売れ(?:る|てる|ている|とる)(?:行事|学年|種目|演目)/],
   ["inquiries", /問い?合わ?せ|返信|下書き/],
   ["proxy", /代理注文|電話(で|の)?(注文|受け)|注文を?(入れ|作|受け)|申込書/],
   ["new_event", /行事を?(作|追加|登録|新し)|新しい行事|新規の?行事/],
@@ -139,6 +143,9 @@ export function parseCommand(text: string, schools: SchoolRef[], today = new Dat
   let topics = RULES.filter(([, re]) => re.test(t)).map(([k]) => k);
   // 「未入金じゃない注文」に、支払い待ちの画面を出さない
   if (/じゃな|ではな|でない|以外|除[いく]/.test(t)) topics = topics.map((k) => (["pending", "attention", "undelivered"].includes(k) ? "orders" : k));
+  // 「どの学年がよく買ってる？」は、売上の合計ではなく、割合の画面へ
+  const insights = topics.includes("insights");
+  if (insights) topics = topics.filter((k) => !["sales", "orders", "production", "event", "schools"].includes(k));
   const { period, vague } = readPeriod(t, today);
   // 名前らしい言葉：敬称つき、または、学校名・行事名・決まった言葉を除いた残りの漢字・かな
   const staff = /スタッフ|管理者|担当者?の|先生/.test(t);
@@ -156,7 +163,7 @@ export function parseCommand(text: string, schools: SchoolRef[], today = new Dat
     orderNo: /T\d{7}/i.exec(t)?.[0].toUpperCase() ?? null,
     period,
     vaguePeriod: vague,
-    asksSales: /売上|売り上げ|売れ(た|て|行)|いくら(売|に)|儲|収入/.test(t) || (/いくら|合計/.test(t) && period !== null && !/DVD|BD|ブルーレイ|値段|価格/i.test(t)),
+    asksSales: !insights && /売上|売り上げ|売れ(た|て|行)|いくら(売|に)|儲|収入/.test(t) || (!insights && /いくら|合計/.test(t) && period !== null && !/DVD|BD|ブルーレイ|値段|価格/i.test(t)),
     wantsPublish: /公開(し|す|に)/.test(t) && !/非公開/.test(t),
     leftover: leftoverOf(t, school?.word ?? null, eventWord),
     asksNumber: /いくら|なんにん|なんけん|なんまい|件数|注文数|何(枚|本|件|人|円)|合計|どれくらい|どのくらい|いくつ/.test(t),

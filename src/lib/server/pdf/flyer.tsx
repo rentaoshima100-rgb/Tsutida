@@ -25,7 +25,8 @@ const s = StyleSheet.create({
   codeValue: { fontSize: 26, fontWeight: "bold", letterSpacing: 2.5, lineHeight: 1.3, marginBottom: 3 },
   h: { fontSize: 12, fontWeight: "bold", marginTop: 7, marginBottom: 3, paddingBottom: 2, borderBottomWidth: 1, borderColor: INK },
   row: { flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#a89c90", paddingVertical: 4 },
-  deadline: { marginTop: 8, backgroundColor: CAP, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 12 },
+  deadline: { marginTop: 8, backgroundColor: CAP, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  deadlineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   deadlineLabel: { fontSize: 11, fontWeight: "bold" },
   deadlineValue: { fontSize: 17, fontWeight: "bold" },
   step: { flexDirection: "row", gap: 8, marginBottom: 3 },
@@ -96,9 +97,13 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
           {d.systemFeePercent > 0 ? <Text style={[base.small, { marginTop: 3 }]}>{systemFeeText(d)}（1円未満は切り捨て）。</Text> : null}
 
           <View style={packed ? [s.deadline, { marginTop: 5, paddingVertical: 5 }] : s.deadline}>
-            <Text style={s.deadlineLabel}>ご注文の締切</Text>
-            <Text style={s.deadlineValue}>{formatJstDateTime(d.deadlineAt)}</Text>
-            <Text style={[base.small, { marginTop: 3 }]}>販売開始 {formatJstDateTime(d.saleStartsAt)}{d.target === "全員" ? "" : `　対象：${d.target}`}</Text>
+            <View style={s.deadlineRow}>
+              <Text style={s.deadlineLabel}>ご注文の締切</Text>
+              <Text style={s.deadlineValue}>{formatJstDateTime(d.deadlineAt)}</Text>
+              <Text style={[base.small, { flex: 1, marginTop: 3 }]}>販売開始 {formatJstDateTime(d.saleStartsAt)}</Text>
+            </View>
+            {/* 対象は、クラスをいくつも並べると長くなる。日時と重ならないよう、下の行に分けて折り返す */}
+            {d.target === "全員" ? null : <Text style={{ marginTop: 2 }}>対象：{d.target}</Text>}
           </View>
           {d.lateUntil ? (
             <Text style={[base.small, { marginTop: 3 }]}>締切のあとも {formatJstDateTime(d.lateUntil)} まで受け付けます（郵送のみ・締切後の価格）。</Text>

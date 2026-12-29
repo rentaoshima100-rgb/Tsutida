@@ -35,7 +35,7 @@ export type EventViewData = {
   systemFeePercent: number;
 };
 
-export function EventView({ data, playbackNote, children }: { data: EventViewData; playbackNote: string; children?: React.ReactNode }) {
+export function EventView({ data, playbackNote, sample, children }: { data: EventViewData; playbackNote: string; /** 見本の動画（出すときだけ） */ sample?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <article className="space-y-6">
       <header className="space-y-2">
@@ -46,8 +46,11 @@ export function EventView({ data, playbackNote, children }: { data: EventViewDat
         ) : null}
       </header>
 
-      <div className="grid gap-6 sm:grid-cols-[minmax(0,15rem)_1fr]">
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+      {sample}
+
+      <div className={data.jacketUrl || !sample ? "grid gap-6 sm:grid-cols-[minmax(0,15rem)_1fr]" : ""}>
+        {/* 見本の動画があるときは、「ジャケットの画像はありません」の大きな枠を出さない */}
+        {data.jacketUrl || !sample ? <div className="overflow-hidden rounded-xl border border-border bg-surface">
           {data.jacketUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={data.jacketUrl} alt={`${data.name}のジャケット`} className="aspect-[3/4] w-full object-cover" />
@@ -57,7 +60,7 @@ export function EventView({ data, playbackNote, children }: { data: EventViewDat
               <span className="text-sm">ジャケットの画像はありません</span>
             </div>
           )}
-        </div>
+        </div> : null}
         <div className="space-y-4">
           <dl className="space-y-3 text-[0.95rem]">
             {data.heldOn ? (

@@ -16,7 +16,7 @@ import { rowVersion, targetVersion, withTargets } from "@/lib/server/stale";
 import { usualPrices } from "@/lib/server/event-setup";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
-import { eventChecks } from "@/lib/domain/event-input";
+import { eventChecks, sameEventName } from "@/lib/domain/event-input";
 import { gradesFor, graduatingGrade, targetLabel, type TargetScope } from "@/lib/domain/grades";
 import { formatYen } from "@/lib/domain/pricing";
 import { EVENT_STATUS_LABEL, MEDIA_LABEL, productLabel, type SchoolKind } from "@/lib/domain/status";
@@ -36,7 +36,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   const admin = createAdminClient();
   const { data: event } = await admin.from("events").select("*, school:schools!inner(id, name, kind)").eq("id", eventId).maybeSingle();
   if (!event) notFound();
-  const [{ data: schools }, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings, usual] = await Promise.all([
+  const [{ data: schools }, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings, usual, { data: lastYear }] = await Promise.all([
     admin.from("schools").select("id, name").order("name"),
     admin.from("classes").select("id, grade_label, name, grade_order").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year).order("grade_order").order("name"),
     admin.from("event_targets").select("class_id").eq("event_id", eventId),
@@ -45,6 +45,8 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
     admin.from("orders").select("id", { count: "exact", head: true }).eq("event_id", eventId).neq("payment_status", "draft"),
     getSettings(),
     usualPrices(eventId),
+    // 「次の年度にコピー」で去年の収録内容が残ったままになっていないかを、公開の前に確かめる
+    admin.from("events").select("name, contents").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year - 1).neq("status", "canceled"),
   ]);
   const targetSet = new Set((targets ?? []).map((t) => t.class_id));
   const kind = event.school.kind as SchoolKind;
@@ -64,7 +66,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   const checks = event.status === "draft"
     ? eventChecks({
         name: event.name, now: new Date(), schoolKind: kind, fiscalYear: event.fiscal_year, heldOn: event.held_on, saleStartsAt: event.sale_starts_at, deadlineAt: event.deadline_at,
-        deliveryMethod: event.delivery_method, scope, grades: event.target_grades, gradeList: gradeRows.map((g) => g.label), classCount: targetSet.size, contents: event.contents, hasJacket: Boolean(event.jacket_image_path),
+        deliveryMethod: event.delivery_method, scope, grades: event.target_grades, gradeList: gradeRows.map((g) => g.label), classCount: targetSet.size, contents: event.contents, lastContents: (lastYear ?? []).find((e) => sameEventName(e.name, event.name))?.contents, hasJacket: Boolean(event.jacket_image_path),
         products: onSale.map((p) => ({ name: productLabel(p.name, p.media), media: p.media, price: p.price, secondPrice: p.second_price, targetGrades: p.target_grades })),
         usual,
       })
@@ -96,6 +98,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
           <>
             <Link href={`/admin/orders?event=${event.id}`} className="self-center text-sm text-brand underline">注文を見る</Link>
             <Link href={`/admin/production?event=${event.id}`} className="self-center text-sm text-brand underline">集計</Link>
+            <Link href={`/admin/samples?event=${event.id}`} className="self-center text-sm text-brand underline">見本の動画</Link>
             <ActionForm action={copyEvent.bind(null, event.id)} confirm="この行事を次の年度にコピーします（非公開で作ります）"><SubmitButton variant="outline" size="sm">次の年度にコピー</SubmitButton></ActionForm>
             {!canceled ? (
               <ActionForm requireSaved action={setPublished.bind(null, event.id, !published)} confirm={published ? "非公開にします" : publishText}>

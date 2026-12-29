@@ -1,6 +1,10 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
+import { gradeSales } from "@/lib/server/insights";
 import { productionFixAt } from "@/lib/domain/deadlines";
+import { gradesFor } from "@/lib/domain/grades";
+import { missingGrades } from "@/lib/domain/insights";
+import type { SchoolKind } from "@/lib/domain/status";
 import { addDays, fiscalYearOf, formatJstCompact, jstAt, jstDate } from "@/lib/domain/time";
 
 // 今日やること。決まった条件で数えるだけ（AI は使わない。見落としがなく、毎回同じ答えになる）
@@ -21,7 +25,7 @@ export async function todoList(now = new Date()): Promise<Todo[]> {
   const tomorrowEnd = jstAt(addDays(jstDate(now), 2), 0).toISOString();
   const weekLater = jstAt(addDays(jstDate(now), 8), 0).toISOString();
   const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 3600 * 1000).toISOString();
-  const [inquiries, attention, attentionCount, refunds, queue, drafts, dueSoon, failedMails, stuck, duplicates, schools, codes] = await Promise.all([
+  const [inquiries, attention, attentionCount, refunds, queue, drafts, dueSoon, failedMails, stuck, duplicates, schools, codes, closing] = await Promise.all([
     admin.from("inquiries").select("id", { count: "exact", head: true }).eq("status", "open"),
     admin.from("orders").select("order_no, needs_attention").not("needs_attention", "is", null).order("updated_at", { ascending: false }).limit(5),
     admin.from("orders").select("id", { count: "exact", head: true }).not("needs_attention", "is", null),
@@ -34,6 +38,8 @@ export async function todoList(now = new Date()): Promise<Todo[]> {
     admin.rpc("admin_duplicate_orders"),
     admin.from("schools").select("id", { count: "exact", head: true }),
     admin.from("school_codes").select("school_id", { count: "exact", head: true }).eq("fiscal_year", fiscalYearOf(now)).eq("status", "active"),
+    // 締切まで7日以内の、受付中の行事（チラシの配り忘れを、間に合ううちに見つける）
+    admin.from("events").select("id, name, deadline_at, target_scope, target_grades, school:schools!inner(name, kind), event_targets(class:classes!inner(grade_label))").eq("status", "published").lte("sale_starts_at", now.toISOString()).gte("deadline_at", now.toISOString()).lte("deadline_at", new Date(now.getTime() + 7 * 24 * 3600 * 1000).toISOString()).order("deadline_at").limit(60),
   ]);
   const out: Todo[] = [];
   if (inquiries.count) out.push({ key: "inquiries", level: "now", title: `問い合わせ ${inquiries.count} 件に返信する`, detail: "調べた内容と返信の下書きを用意してあります", href: "/admin/inquiries", action: "見る" });
@@ -41,6 +47,15 @@ export async function todoList(now = new Date()): Promise<Todo[]> {
   for (const o of attention.data ?? []) out.push({ key: `attention:${o.order_no}`, level: "now", title: `要対応の注文 ${o.order_no}`, detail: o.needs_attention ?? "", href: `/admin/orders/${o.order_no}`, action: "開く" });
   if ((attentionCount.count ?? 0) > 5) out.push({ key: "attention:more", level: "now", title: `ほかにも要対応の注文が ${attentionCount.count! - 5} 件あります`, href: "/admin/orders?attention=1", action: "一覧" });
   for (const o of dueSoon.data ?? []) out.push({ key: `due:${o.order_no}`, level: "now", title: `${o.buyer_name}さんに電話で支払いの確認`, detail: `${o.order_no}　期限 ${formatJstCompact(o.payment_due_at!)}。メールアドレスがないので、お知らせが届きません`, href: `/admin/orders/${o.order_no}`, action: "開く" });
+
+  // 1つの学年だけ、登録したお子さまが0人：その学年にだけ、チラシが届いていないかもしれない
+  const registered = await gradeSales({ eventIds: (closing.data ?? []).map((e) => e.id) });
+  for (const e of closing.data ?? []) {
+    const kind = e.school.kind as SchoolKind;
+    const targets = e.target_scope === "all" ? gradesFor(kind).map((g) => g.label) : e.target_scope === "grades" ? e.target_grades : [...new Set(e.event_targets.map((t) => t.class.grade_label))];
+    const { missing, average } = missingGrades(targets, Object.fromEntries(registered.filter((r) => r.eventId === e.id).map((r) => [r.grade, r.children])), kind);
+    if (missing.length > 0) out.push({ key: `flyer:${e.id}`, level: "now", title: `${e.school.name}「${e.name}」：${missing.join("・")}だけ、登録したお子さまが0人です`, detail: `ほかの学年は平均${Math.round(average)}人。締切は ${formatJstCompact(e.deadline_at)}。${missing.join("・")}にチラシが配られているか、先生に聞いてみてください`, href: `/admin/flyers?event=${e.id}`, action: "チラシ" });
+  }
 
   for (const e of stuck.data ?? []) {
     if (productionFixAt(e.deadline_at) > now) continue;

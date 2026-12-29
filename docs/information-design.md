@@ -90,7 +90,7 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 
 ## 5. 画面一覧
 
-画面は公開13・会員9・管理18の計40画面です。見本（G04）と行事のページ（M02）は同じ部品で作り、見本だけ架空のデータを流します。
+画面は公開13・会員9・管理20の計42画面です。見本（G04）と行事のページ（M02）は同じ部品で作り、見本だけ架空のデータを流します。
 
 **公開（ログイン不要）**
 
@@ -115,7 +115,7 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 | ID | 画面 | URL | 主な要素と操作 |
 | --- | --- | --- | --- |
 | M01 | 販売中の行事 | /events | つながっているお子さまが対象の行事（締切・受け取り方法・お子さまの名前）。お子さまがいなければ M08 へ案内 |
-| M02 | 行事のページ | /events/\[eventId\] | ジャケット画像、収録内容、DVD・Blu-rayの価格、締切、受け取り方法、お届け予定、再生機器の注意、「注文する」。受付が終わったら「受付終了」 |
+| M02 | 行事のページ | /events/\[eventId\] | 見本の動画（出しているときだけ。9.10）、ジャケット画像、収録内容、DVD・Blu-rayの価格、締切、受け取り方法、お届け予定、再生機器の注意、「注文する」。受付が終わったら「受付終了」 |
 | M03 | 注文手続き | /events/\[eventId\]/order | 商品×お子さまごとの枚数、受け取り方法（選択制のとき）、お届け先（郵送のとき。会員の住所を初期値）、支払い方法（settings で有効なもの） |
 | M04 | 最終確認 | /events/\[eventId\]/order/confirm | 明細ごとのお子さまの名前と学年・クラス、数量・金額、送料、合計、支払いの時期と方法、お届けの時期、申込みの期限、キャンセルと返品の条件（特商法12条の6）。「注文を確定して支払う」で Stripe へ |
 | M05 | 注文完了 | /orders/\[orderNo\]/complete | 注文番号と内容。コンビニ払い・銀行振込は払い方と期限 |
@@ -145,6 +145,8 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 | A14 | メール | /admin/mail | テンプレートの編集、送信予定と送信履歴、届かなかったメールと配信停止の状況、個別のお知らせ |
 | A15 | 売上 | /admin/sales | 行事別・学校・園別・月別の売上と本数、注文の割合、会計ソフト用CSV |
 | A16 | 設定 | /admin/settings | 管理者アカウント、送料の初期値、支払い方法のオン・オフ、つなげるアカウント数、事業者情報と規約類の文面、問い合わせの受信アドレス、新年度メールの日付 |
+| A18 | 売れ筋 | /admin/insights | 登録したお子さまのうち買った割合を、行事の種類・学年・種目・映っている長さで比べる。偶然とは考えにくい差だけを「分かったこと」に文で出す。「見本の数字で見る」は作り物の数字 |
+| A19 | 見本の動画 | /admin/samples | 動画のファイルを選ぶと、ブラウザーの中だけで歓声・顔が見える人数・動き・曲・種目の区切りを調べ、見本の候補を出す。切り出し、保護者のページに出す・止める・消す、場面ごとの買われ方、出し方の設定（はじめはオフ） |
 | A17 | 操作の記録 | /admin/audit | 誰がいつ何をしたか（注文の状態・返金・コードの再発行・つながりの解除・設定） |
 
 ## 6. 主要フロー
@@ -220,6 +222,9 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 | audit\_logs | id, actor\_id, action, target\_type, target\_id, detail（jsonb）, created\_at | 追記のみ |
 | settings | key, value（jsonb）, is\_public, updated\_by, updated\_at | 送料の初期値、支払い方法のオン・オフ、つなげるアカウント数、事業者情報、規約類の文面など |
 | stripe\_events | id（StripeのイベントID）, type, received\_at, processed\_at, error | Webhookの二重処理を防ぐ（10章） |
+| event\_videos | id, event\_id, file\_name, seconds, parts（jsonb）, levels（jsonb）, created\_by, created\_at, updated\_at | unique(event\_id, file\_name)。動画を調べた結果。残すのは時刻・種目の名前・数字だけで、映像・画像・声は入れない |
+| event\_samples | id, event\_id, video\_id（null可）, title, scene, start\_sec, length\_sec, has\_sound, target\_grades, video\_path, poster\_path, bytes, live, permitted\_by, permitted\_at, stopped\_at, created\_at, updated\_at | scene：cheer／many／close／motion／pick。length\_sec は3〜45。permitted\_by は、学校・園の許可を確かめた管理者（空にできない） |
+| sample\_views | id, event\_id, member\_id, sample\_id（null可）, shown\_at, played\_at, seconds, finished\_at | unique(event\_id, member\_id, sample\_id)。sample\_id が空の行は、比べるために見本を出さなかった家庭。2年で消す（J11） |
 | code\_attempts | id, member\_id, ip\_hash, succeeded, created\_at | 登録コードの総当たり対策（14章） |
 
 - 型の決めごと：id は uuid（gen\_random\_uuid()）、\*\_at は timestamptz、金額と枚数は integer、列挙の値は text ＋ check 制約。\_id で終わる列は外部キー
@@ -354,6 +359,18 @@ URLは公開・会員・管理・APIの4つに分け、ログインの確認は�
 - つながったら、同じお子さま・年度に先につながっていた会員へ account\_linked を送る
 - 管理者は A03・A13 でつながりを解除できる（revoked\_at・revoked\_by を入れ、監査ログに残す）
 
+### 9.10 見本の動画と、買われ方の数え方
+
+見本の動画は初期値がオフで、学校・園の許可（DVDを売る許可とは別）、音を出すときの曲の許可、プライバシーポリシーへの書き足しがそろってから、A19 の「出し方」でオンにします。
+
+- 動画は管理者のブラウザーの中だけで読む（mediabunny・MediaPipe。部品は public/video-tools から配り、外部のサーバーは使わない）。サーバーに送るのは、人が選んで「保護者のページに出す」を押した、854×480 以内・45秒以内の見本と表紙の絵だけ
+- 顔は「画面の幅の3.3%より大きい顔がいくつあるか」を数えるだけで、だれかは調べない
+- 見本の置き場は非公開の Storage（samples）。行事の対象の会員にだけ、1時間で切れるアドレスで出す
+- 同じ行事に2つ以上あれば、家庭ごとに分けて出す。どれを出すかは会員IDと見本IDから決まり、同じ家庭にはいつも同じ見本を出す。「半分の家庭には出さない」を入れると、出さない家庭も記録して比べる
+- 買われ方に数えるのは、見本を出したあとに入った注文だけ。出す前に注文していた家庭は、分母にも入れない
+- 場面どうしを比べるのは、同じ行事・同じ学年の家庭を分けて見せた分だけ（行事や学年が違うと、もともと買う割合が違うため）。どちらかが30家庭より少ないうちは判定しない
+- 売れ筋（A18）の「買った割合」は、登録したお子さま（電話・紙で注文したお子さまを含む）のうち、支払い済みで取り消していない明細があるお子さまの割合。締切の済んだ行事だけを数える
+
 ## 10. 決済連携（Stripe）
 
 会員の注文は Stripe Checkout（Stripe の決済画面）、代理注文は PaymentIntent を直接作り、支払いの確定・入金・失効・返金はすべて Webhook で反映します。カード情報はサイトを通らず、Stripe に渡す個人情報は注文者の氏名とメールまでで、お子さまの名前は渡しません。
@@ -463,6 +480,7 @@ Vercel Cron で1時間ごとに /api/cron/hourly を呼んでジョブを順に�
 | J6 | 途中でやめた注文の掃除 | draft で作成から2時間以上 | 削除する（Stripe 側のセッションは期限切れ） | 条件付き DELETE |
 | J7 | 新年度のお願い | settings の日付の日（毎年） | new\_year\_code を全会員のキューに入れる | dedupe\_key = new\_year:{年}:{会員} |
 | J8 | 監視 | stripe\_events の error、失敗が続く送信 | 保守担当へ知らせる | 同じ知らせは1日1回 |
+| J11 | 見本を見た記録の片付け | sample\_views で shown\_at から2年 | 削除する | 条件付き DELETE |
 | S1 | メールの送信（5分ごと） | email\_messages の queued | SES の送信速度の上限内で、1回の実行時間に収まるだけ送る | 行ロック（FOR UPDATE SKIP LOCKED） |
 
 - 各ジョブは pg\_try\_advisory\_lock で同時実行を防ぐ。日時の判定はすべて日本時間

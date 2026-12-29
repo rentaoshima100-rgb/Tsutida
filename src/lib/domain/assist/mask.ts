@@ -1,5 +1,10 @@
 // AI に渡す前に、電話・メール・郵便番号・分かっている名前を記号に置き換える。返ってきた文では元に戻す
 
+const D = "[\\d０-９]";
+/** 番号の間に入るもの：いろいろな長さの横棒、かっこ、空白、「の」、読点 */
+const BARS = "\\-－‐‑‒–—―−ーｰ";
+const SEP = `[${BARS}()（）\\s.．・の、,]{0,2}`;
+
 export type MaskMap = Record<string, string>;
 
 export function maskPersonal(texts: string[], names: string[] = []): { texts: string[]; map: MaskMap } {
@@ -18,8 +23,9 @@ export function maskPersonal(texts: string[], names: string[] = []): { texts: st
   const out = texts.map((text) => {
     let t = text;
     t = t.replace(/[^\s@<>（）()「」、。]+@[^\s@<>（）()「」、。]+\.[a-zA-Z0-9.\-]+/g, (v) => token("M", v));
-    t = t.replace(/(?<![\d-])[0０][\d０-９]{1,4}[-ー−(（\s]?[\d０-９]{1,4}[-ー−)）\s]?[\d０-９]{3,4}(?![\d-])/g, (v) => (v.normalize("NFKC").replace(/\D/g, "").length >= 10 ? token("P", v) : v));
-    t = t.replace(/〒?\s?(?<!\d)[\d０-９]{3}[-ー−][\d０-９]{4}(?!\d)/g, (v) => token("Z", v));
+    // 全角の数字と「－」、「090の1234の5678」「090、1234、5678」のような書き方も伏せる
+    t = t.replace(new RegExp(`(?<![\\d０-９])[0０]${D}{1,4}${SEP}${D}{1,4}${SEP}${D}{3,4}(?![\\d０-９])`, "g"), (v) => (/^\d{10,11}$/.test(v.normalize("NFKC").replace(/\D/g, "")) ? token("P", v) : v));
+    t = t.replace(new RegExp(`〒?\\s?(?<![\\d０-９])${D}{3}\\s?[${BARS}の]\\s?${D}{4}(?![\\d０-９])`, "g"), (v) => token("Z", v));
     for (const n of list) {
       const re = new RegExp([...n.replace(/\s/g, "")].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s　]?"), "g");
       t = t.replace(re, (v) => token("N", v));

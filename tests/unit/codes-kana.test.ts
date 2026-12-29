@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CODE_ALPHABET, formatCode, generateSchoolCode, isSchoolCode, normalizeCode, registrationUrl } from "@/lib/domain/codes";
-import { isKana, nameKey } from "@/lib/domain/kana";
+import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
 import { memberItemStatus } from "@/lib/domain/status";
 
 describe("登録コード（9.8）", () => {
@@ -54,6 +54,12 @@ describe("ふりがなの照合キー（9.9）", () => {
     expect(nameKey(" やまだ たろう ")).toBe("やまだたろう");
     expect(nameKey("ヴィヴィ")).toBe("ゔぃゔぃ");
     expect(nameKey("サクラ")).toBe(nameKey("さくら"));
+  });
+  it("外国の名前の「・」は、空白と同じに扱う", () => {
+    expect(isKana("カルロス・ソウザ・シルバ")).toBe(true);
+    expect(tidyKana("カルロス・ソウザ ・シルバ")).toBe("カルロス ソウザ シルバ");
+    expect(nameKey(tidyKana("カルロス・ソウザ・シルバ"))).toBe(nameKey("かるろす そうざ しるば"));
+    expect(isKana("・")).toBe(false);
   });
   it("ふりがなとして受け付ける文字", () => {
     expect(isKana("やまだ たろう")).toBe(true);

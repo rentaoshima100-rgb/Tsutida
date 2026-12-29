@@ -150,7 +150,7 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
       .from("child_enrollments")
       .select("child:children!inner(id, full_name, name_key)")
       .eq("class_id", kid.classId)
-      .eq("child.name_key", nameKey(kid.input.kana));
+      .eq("child.name_key", nameKey(tidyKana(kid.input.kana)));
     if (kanaError) return { ok: false, error: "お子さまを確かめられませんでした。もう一度お試しください" };
     const exact = (same ?? []).find((e) => plain(e.child.full_name) === plain(kid.input.name))?.child;
     childIds.push(exact?.id ?? null);

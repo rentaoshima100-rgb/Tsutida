@@ -50,6 +50,8 @@ export const settingsSchema = z.object({
   late_delivery_note_default: z.string().default(""),
   /** 手伝いの機能。ai_enabled：AI を使うか（鍵が入っているときだけ効く） / monthly_limit：1か月の上限の回数 */
   assist: z.object({ ai_enabled: z.boolean().default(false), monthly_limit: z.number().int().min(0).max(100_000).default(1000) }).default({ ai_enabled: false, monthly_limit: 1000 }),
+  /** 見本の動画。enabled：保護者のページに出すか / compare：半分の家庭には出さず、効き目を確かめる */
+  samples: z.object({ enabled: z.boolean().default(false), compare: z.boolean().default(false) }).default({ enabled: false, compare: false }),
   /** 朝のまとめメール */
   staff_digest: z.object({ enabled: z.boolean().default(false), hour: z.number().int().min(5).max(20).default(7) }).default({ enabled: false, hour: 7 }),
   consent_wording: z

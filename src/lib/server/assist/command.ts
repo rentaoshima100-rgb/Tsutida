@@ -7,6 +7,7 @@ import { byEvent, salesDataset, totalOf } from "@/lib/server/sales";
 import { productionSummary } from "@/lib/server/fulfillment";
 import { looksLike, parseCommand, TOPICS, type Command, type Period, type Topic } from "@/lib/domain/assist/command";
 import { findEventWord, findSchool, type SchoolRef } from "@/lib/domain/assist/read-common";
+import { findHowTo } from "@/lib/domain/assist/howto";
 import { maskPersonal } from "@/lib/domain/assist/mask";
 import { orderWindow } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
@@ -14,7 +15,7 @@ import type { SchoolKind } from "@/lib/domain/status";
 import { fiscalYearOf, jstDate, addDays } from "@/lib/domain/time";
 import { askAi } from "./ai";
 
-export type CommandItem = { kind: "answer" | "open" | "paste"; title: string; detail?: string; href?: string; /** 貼った文を、開いた先の画面に渡す */ carry?: "order" | "event" };
+export type CommandItem = { kind: "answer" | "open" | "paste" | "howto"; title: string; /** kind が howto のとき：手順・注意・開く画面 */ steps?: string[]; note?: string; links?: { label: string; href: string }[]; detail?: string; href?: string; /** 貼った文を、開いた先の画面に渡す */ carry?: "order" | "event" };
 
 type EventRow = { id: string; name: string; school_id: string; fiscal_year: number; status: string; sale_starts_at: string; deadline_at: string; late_enabled: boolean; late_until: string | null; school: { name: string } };
 
@@ -50,9 +51,18 @@ export async function runCommand(text: string, staffId: string): Promise<{ items
     return { items, by: "rules" };
   }
 
+  // やり方をたずねているときは、手順を先に出す
+  const guides: CommandItem[] = findHowTo(text).map((h) => ({ kind: "howto", title: h.title, steps: h.steps, note: h.note, links: h.links }));
   let c = parseCommand(text, schools);
   let by: "rules" | "ai" = "rules";
   let items = await plan(c, schools, events, now);
+  if (guides.length > 0) {
+    // 人の名前や注文番号が分かっているときは、その注文を先に。行き先が手順のボタンと同じものは、2回出さない
+    const known = new Set(guides.flatMap((g) => g.links ?? []).map((l) => l.href));
+    const rest = items.filter((i) => !(i.kind === "open" && i.href && known.has(i.href)));
+    const first = c.orderNo || c.names.length > 0 ? rest.filter((i) => /^\/admin\/orders\//.test(i.href ?? "")) : [];
+    return { items: [...first, ...guides, ...rest.filter((i) => !first.includes(i))].slice(0, 9), by };
+  }
   if (items.length === 0) {
     const guess = await askTopic(text, schools, staffId);
     if (guess) {
@@ -159,6 +169,8 @@ async function plan(c: Command, schools: SchoolRef[], events: EventRow[], now: D
       case "flyers": perEvent("/admin/flyers", "チラシ・告知文", picked.filter((e) => e.status === "published")); break;
       case "proxy": perEvent("/admin/orders/new", "代理注文を作る", picked.filter((e) => e.status === "published" && ["open", "late"].includes(orderWindow(e, now)))); break;
       case "sales": items.push({ kind: "open", title: `売上を見る${school ? "（学校ごと）" : c.period || c.vaguePeriod ? "（月別）" : ""}`, detail: c.vaguePeriod ? "この期間の数字は、ここでは出せません。売上の画面の「月別」で見てください" : undefined, href: `/admin/sales${enc({ fy: String(fy), view: school ? "school" : c.period || c.vaguePeriod ? "month" : c.eventWord ? "event" : null })}` }); break;
+      case "samples": perEvent("/admin/samples", "見本の動画", picked); break;
+      case "insights": items.push({ kind: "open", title: "売れ筋を見る", detail: "行事の種類・学年・種目ごとに、買った家庭の割合を比べます", href: `/admin/insights${enc({ fy: c.period?.fiscalYear ? String(c.period.fiscalYear) : null })}` }); break;
       case "codes": items.push({ kind: "open", title: `${school ? `${school.name}の` : ""}登録コードと、登録したお子さま`, href: `/admin/codes${enc({ school: school?.id, year: school ? String(fy) : null })}` }); break;
       case "schools": items.push({ kind: "open", title: school ? `${school.name}の画面を開く` : "学校・園の一覧を開く", href: school ? `/admin/schools/${school.id}` : "/admin/schools" }); break;
       case "members": items.push({ kind: "open", title: q ? `会員を「${q}」で探す` : "会員の一覧を開く", href: `/admin/members${enc({ q })}` }); break;

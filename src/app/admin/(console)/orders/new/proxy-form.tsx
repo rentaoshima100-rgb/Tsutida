@@ -9,6 +9,7 @@ import { Notice } from "@/components/site/notice";
 import { Textarea } from "@/components/ui/textarea";
 import type { OrderDraft, ReadResult } from "@/lib/domain/assist/types";
 import { classNameKey } from "@/lib/domain/grades";
+import { nameKey } from "@/lib/domain/kana";
 import { calcOrder, formatYen, type PricingProduct } from "@/lib/domain/pricing";
 import type { ProxyState } from "./actions";
 
@@ -93,7 +94,11 @@ export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippi
   // 電話メモは1通ごとに別の家のもの。前に読み取った値は残さず入れ替える（手で打ち直した欄は残す）
   const read = useRef<OrderDraft | null>(null);
   const applyDraft = ({ draft: d }: ReadResult<OrderDraft>) => {
-    const last = read.current;
+    const digits = (v?: string) => v?.normalize("NFKC").replace(/\D/g, "") ?? "";
+    const before = read.current;
+    // 電話のメモのあとに復唱を貼るなど、同じ家の話の続きなら、1回目に入った欄を残して足す（電話番号かお子さまの名前が同じとき）
+    const same = before !== null && ((digits(d.buyerPhone) !== "" && digits(d.buyerPhone) === digits(before.buyerPhone)) || d.children.some((c) => c.name && before.children.some((k) => k.name && nameKey(k.name) === nameKey(c.name!))));
+    const last = same ? null : before;
     read.current = d;
     setConfirmed(false);
     if (d.children.length > 0) {

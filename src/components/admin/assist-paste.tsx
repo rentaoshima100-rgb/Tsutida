@@ -87,6 +87,7 @@ export function AssistPaste<T>({ kind, title, placeholder, extra, onRead }: {
             <div className="rounded-lg border-2 border-ink bg-white p-3">
               <p className="font-bold">{result.asks.length ? `？ 聞くこと・決めること　${result.asks.length} つ` : "書いてないことは、ありません"}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">{result.asks.map((a) => <li key={a}>{a}</li>)}</ul>
+              {result.unused?.length ? <><p className="mt-2 font-bold">− どの欄にも入れていない言葉（要るものは、下の「メモ」に書いてください）</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{result.unused.map((a) => <li key={a}>{a}</li>)}</ul></> : null}
               {result.warnings.length ? <><p className="mt-2 font-bold text-warn">！ 確かめてほしいこと</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{result.warnings.map((a) => <li key={a}>{a}</li>)}</ul></> : null}
             </div>
           </div>
