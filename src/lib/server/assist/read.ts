@@ -20,7 +20,11 @@ export async function readEvent(text: string, opts: { schoolId?: string }, staff
   const { data } = await createAdminClient().from("schools").select("id, name, kind").order("name");
   const schools = (data ?? []) as SchoolRef[];
   const today = jstDate(new Date());
-  const base = readEventNote(text, { schools, schoolId: opts.schoolId, today });
+  return fillEvent(readEventNote(text, { schools, schoolId: opts.schoolId, today }), text, schools, today, staffId);
+}
+
+/** 決まった形で読めなかった欄を、AI（使えるとき）で埋める */
+export async function fillEvent(base: ReadResult<EventDraft>, text: string, schools: SchoolRef[], today: string, staffId: string | null): Promise<ReadResult<EventDraft>> {
   if (base.asks.length === 0 || (await aiState()) !== "ready") return base;
   const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
   const { texts } = maskPersonal([text]);
@@ -32,6 +36,7 @@ export async function readEvent(text: string, opts: { schoolId?: string }, staff
     schema: z.object({ school: z.string().max(60).nullable(), eventName: z.string().max(40).nullable(), heldOn: iso, saleDate: iso, deadlineDate: iso, delivery: z.enum(["school", "mail", "either"]).nullable(), contents: z.string().max(1000).nullable() }),
   });
   if (!ai) return base;
+  base = { ...base, asks: [...base.asks] };
   const draft = { ...base.draft };
   const sources = { ...base.sources };
   const fill = <K extends keyof EventDraft>(key: K, value: EventDraft[K] | null | undefined, label: string, ask: RegExp) => {
@@ -76,7 +81,12 @@ export async function readOrder(text: string, eventId: string, staffId: string):
     schools: (schoolRows ?? []) as SchoolRef[],
     fixedDelivery: isLate ? "mail" : event.delivery_method === "either" ? null : (event.delivery_method as "school" | "mail"),
   };
-  const base = readOrderMemo(text, ctx);
+  return fillOrder(readOrderMemo(text, ctx), text, { grades, rows, products }, staffId);
+}
+
+/** 決まった形で読めなかった欄を、AI（使えるとき）で埋める */
+export async function fillOrder(base: ReadResult<OrderDraft>, text: string, site: { grades: string[]; rows: { grade_label: string; name: string }[]; products: { id: string; media: string; target_grades: string[]; product_targets: { class_id: string }[] }[] }, staffId: string | null): Promise<ReadResult<OrderDraft>> {
+  const { grades, rows, products } = site;
   // 違う行事のメモ（お子さまの欄が空）には、AI も使わない
   if (base.asks.length === 0 || base.draft.children.length === 0 || (await aiState()) !== "ready") return base;
   // 電話・メール・郵便番号・住所は、もう読めているので渡さない

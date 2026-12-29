@@ -18,7 +18,11 @@ const TIMEOUT_MS = 15_000;
 
 export type AiState = "ready" | "off" | "no_key" | "demo";
 
+/** AI を試すための置き場（ai-test ブランチの Preview）。ここだけは、デモの設定でも AI を使う。本番と、いつものデモでは false */
+export const isAiTest = () => process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "ai-test";
+
 export async function aiState(): Promise<AiState> {
+  if (isAiTest()) return process.env.AI_API_KEY ? "ready" : "no_key";
   if (process.env.DEMO_MODE === "1") return "demo";
   if (!process.env.AI_API_KEY) return "no_key";
   return (await getSettings()).assist.ai_enabled ? "ready" : "off";
