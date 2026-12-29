@@ -1,5 +1,6 @@
 import { DELIVERY_METHOD_LABEL, EVENT_STATUS_LABEL, MEDIA_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, SCHOOL_KIND_LABEL } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
+import { SCENES } from "@/lib/domain/video/timeline";
 
 // 操作の記録の「くわしく」を、項目名と値を日本語にして出す（データの形のままでは読めないため）
 
@@ -136,7 +137,48 @@ const KEY_LABEL: Record<string, string> = {
   bank_transfer: "銀行振込",
   full_name: "お名前",
   full_name_kana: "ふりがな",
+  url: "ホームページ",
+  hours: "受付時間",
+  invoice_number: "インボイスの登録番号",
+  // 対象・商品・まとめての操作
+  target_scope: "対象の選び方",
+  target_grades: "対象の学年",
+  products: "商品",
+  deleted_product: "消した商品",
+  bulk: "まとめて登録",
+  children: "移したお子さま（人）",
+  // 取り消し・返金・中止
+  amount_received: "受け取っていた金額",
+  canceled: "取り消した注文（件）",
+  refunded: "返金した注文（件）",
+  alreadyDelivered: "納品・発送済みで残した注文（件）",
+  remaining: "まだ終わっていない注文（件）",
+  failed: "うまくいかなかった注文",
+  step: "元に戻した操作",
+  changed: "直した欄",
+  // 発送・メール・問い合わせ
+  orders: "記録した注文",
+  corrected: "番号を直した件数",
+  noMail: "メールのない注文",
+  reset: "最初の文に戻した",
+  reopened: "もう一度開いた",
+  // 見本の動画
+  file: "動画のファイル",
+  seconds: "動画の長さ（秒）",
+  parts: "種目の区切り（個）",
+  title: "題",
+  scene: "場面",
+  start: "始まり（秒）",
+  length: "長さ（秒）",
+  sound: "音",
+  grades: "見せる学年",
+  permitted: "学校・園の許可を確かめた",
+  enabled: "保護者のページに出す",
+  compare: "見本を出さない家庭をつくる",
 };
+
+/** 項目名。決めていない項目は、もとの名前のまま出す（unit テストで、抜けがないかを確かめる） */
+export const keyLabel = (key: string): string => KEY_LABEL[key] ?? key;
 
 /** 値の言い換え（項目ごと） */
 const VALUE_LABEL: Record<string, Record<string, string>> = {
@@ -150,10 +192,17 @@ const VALUE_LABEL: Record<string, Record<string, string>> = {
   window: { open: "締切までの注文", late: "締切後の注文" },
   role: { admin: "管理者", maintainer: "保守" },
   email_status: { ok: "届く", bounced: "届かない", complained: "迷惑メールの申告あり" },
+  target_scope: { all: "学校・園の全員", grades: "学年で選ぶ", classes: "クラスで選ぶ" },
+  step: { cash: "入金の記録", shipped: "発送済み", delivered: "納品済み" },
+  scene: SCENES,
+  changed: {
+    buyer_name: "注文者のお名前", buyer_kana: "注文者のふりがな", buyer_phone: "注文者の電話", buyer_email: "注文者のメール",
+    ship_name: "お届け先のお名前", ship_address: "お届け先の住所", ship_postal_code: "お届け先の郵便番号", ship_phone: "お届け先の電話",
+  },
 };
 
-const MONEY_KEYS = new Set(["price", "second_price", "late_price", "late_price_add", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee"]);
-const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by"]);
+const MONEY_KEYS = new Set(["price", "second_price", "late_price", "late_price_add", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee", "amount_received"]);
+const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by", "sample", "default_subject", "default_body"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -176,6 +225,7 @@ function scalar(key: string, value: string | number | boolean, names: NameMap): 
     if (key === "active") return value ? "使用中" : "停止";
     if (key === "notify") return value ? "送る" : "送らない";
     if (key === "late") return value ? "はい（追加制作）" : "いいえ（通常の注文）";
+    if (key === "sound") return value ? "あり" : "なし";
     return value ? "はい" : "いいえ";
   }
   if (typeof value === "number") return MONEY_KEYS.has(key) ? `${value.toLocaleString("ja-JP")}円` : String(value);
@@ -197,12 +247,12 @@ function Value({ k, value, names }: { k: string; value: unknown; names: NameMap 
     return (
       <ol className="list-decimal space-y-1 pl-4">
         {value.map((v, i) => (
-          <li key={i}><Fields detail={v as Record<string, unknown>} names={names} /></li>
+          <li key={i}><Inside detail={v as Record<string, unknown>} names={names} /></li>
         ))}
       </ol>
     );
   }
-  if (typeof value === "object") return <Fields detail={value as Record<string, unknown>} names={names} />;
+  if (typeof value === "object") return <Inside detail={value as Record<string, unknown>} names={names} />;
   const text = scalar(k, value as string | number | boolean, names);
   return <span className="whitespace-pre-wrap break-words">{text.length > 300 ? `${text.slice(0, 300)}…（長いため省略）` : text}</span>;
 }
@@ -214,8 +264,23 @@ function Fields({ detail, names }: { detail: Record<string, unknown>; names: Nam
     <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[minmax(5rem,11rem)_minmax(0,1fr)]">
       {entries.map(([k, v]) => (
         <div key={k} className="contents">
-          <dt className="mt-1 text-muted-foreground sm:mt-0">{KEY_LABEL[k] ?? k}</dt>
-          <dd className="min-w-0"><Value k={k} value={v} names={names} /></dd>
+          <dt className="mt-1 text-muted-foreground sm:mt-0">{keyLabel(k)}</dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]"><Value k={k} value={v} names={names} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** 項目の中の項目（明細など）。「金額 3,000円　明細の番号 1」のように、横に続けて出す（2列に分けると、値の列がつぶれる） */
+function Inside({ detail, names }: { detail: Record<string, unknown>; names: NameMap }) {
+  const entries = Object.entries(detail).filter(([k]) => !HIDDEN_KEYS.has(k));
+  return (
+    <dl className="flex flex-wrap gap-x-4 gap-y-0.5">
+      {entries.map(([k, v]) => (
+        <div key={k} className="min-w-0 max-w-full">
+          <dt className="mr-1.5 inline text-muted-foreground">{keyLabel(k)}</dt>
+          <dd className="inline"><Value k={k} value={v} names={names} /></dd>
         </div>
       ))}
     </dl>

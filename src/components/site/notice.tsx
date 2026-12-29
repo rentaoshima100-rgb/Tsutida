@@ -31,7 +31,7 @@ export function Notice({
     >
       <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
       <div className="min-w-0 space-y-1">
-        {title ? <p className="font-bold">{title}</p> : <span className="sr-only">{s.label}</span>}
+        {title ? <p className="font-bold"><KeepEnd>{title}</KeepEnd></p> : <span className="sr-only">{s.label}</span>}
         {children ? <div><KeepEnd>{children}</KeepEnd></div> : null}
       </div>
     </div>

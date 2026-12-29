@@ -27,13 +27,15 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
     admin.from("marketing_consents").select("*").eq("member_id", memberId).order("created_at"),
     admin.from("email_messages").select("id, subject, status, queued_at, error").eq("member_id", memberId).order("queued_at", { ascending: false }).limit(30),
   ]);
+  // 長いアドレスは「@」のあとで折る（最後の1文字だけが次の行に残らないように）
+  const [mailName, mailHost] = m.email.split("@");
   return (
     <div className="space-y-5">
       <PageHeader title={m.full_name} description={`${m.full_name_kana}　登録 ${formatJstCompact(m.created_at)}${m.withdrawn_at ? `　退会 ${formatJstCompact(m.withdrawn_at)}` : ""}`} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="登録内容">
           <dl className="grid grid-cols-[6rem_1fr] gap-y-1.5 text-sm">
-            <dt className="text-muted-foreground">メール</dt><dd>{m.email}{m.email_status !== "ok" ? <span className="ml-2 font-bold text-danger">{m.email_status === "bounced" ? "届かない" : "迷惑メール報告"}（{m.email_status_at ? formatJstCompact(m.email_status_at) : ""}）</span> : null}</dd>
+            <dt className="text-muted-foreground">メール</dt><dd>{mailName}{mailHost ? <>@<wbr />{mailHost}</> : null}{m.email_status !== "ok" ? <span className="ml-2 font-bold text-danger">{m.email_status === "bounced" ? "届かない" : "迷惑メール報告"}（{m.email_status_at ? formatJstCompact(m.email_status_at) : ""}）</span> : null}</dd>
             <dt className="text-muted-foreground">電話</dt><dd>{m.phone}</dd>
             <dt className="text-muted-foreground">住所</dt><dd>{m.postal_code ? `〒${m.postal_code} ` : ""}{m.address}</dd>
             <dt className="text-muted-foreground">お知らせ</dt><dd>{m.marketing_opt_in ? "受け取る" : "止めている"}</dd>
@@ -53,7 +55,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
               <li key={l.id} className="flex items-center justify-between gap-2">
                 <span className={l.revoked_at ? "text-muted-foreground line-through" : ""}>{l.fiscal_year}年度　{l.child.full_name}（{l.child.full_name_kana}）</span>
                 {!l.revoked_at ? (
-                  <ActionForm action={revokeMemberLink.bind(null, m.id, l.id)} confirm={`${l.child.full_name} さんとのつながりを解除します。よろしいですか？`}><button className="text-xs text-danger underline">解除</button></ActionForm>
+                  <ActionForm action={revokeMemberLink.bind(null, m.id, l.id)} confirm={`${l.child.full_name} さんとのつながりを解除します。よろしいですか？`}><button className="text-xs text-danger underline"><span className="whitespace-nowrap">解除</span></button></ActionForm>
                 ) : <span className="text-xs text-muted-foreground">解除済み</span>}
               </li>
             ))}

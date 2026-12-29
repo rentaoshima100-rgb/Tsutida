@@ -142,7 +142,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                 <td className="py-2">{o.event.school.name}<br />{o.event.name}</td>
                 <td className="py-2">{o.member?.full_name ?? o.buyer_name}</td>
                 <td className="py-2">{[...new Set(o.items.map((i) => i.child?.full_name))].join("、")}<br /><span className="whitespace-nowrap text-xs text-muted-foreground">{discCount(o.items)}</span></td>
-                <td className="py-2">{PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}<br /><span className="text-xs text-muted-foreground">{o.delivery_method === "mail" ? "郵送" : "学校・園"}</span></td>
+                <td className="py-2">{PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}<br /><span className="whitespace-nowrap text-xs text-muted-foreground">{o.delivery_method === "mail" ? "郵送" : "学校・園"}</span></td>
                 <td className={`py-2 text-right ${o.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(o.total)}</td>
                 <td className="px-3 py-2"><PaymentBadge status={o.payment_status} />{o.payment_status === "pending" && o.payment_due_at ? <span className="mt-0.5 block whitespace-nowrap text-xs text-muted-foreground">期限 {formatJstCompact(o.payment_due_at)}</span> : null}</td>
               </tr>

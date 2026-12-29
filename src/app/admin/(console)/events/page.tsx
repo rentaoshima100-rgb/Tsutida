@@ -1,3 +1,4 @@
+import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, inputClass, selectClass } from "@/components/admin/ui";
@@ -40,7 +41,7 @@ export default async function EventsAdminPage(props: PageProps<"/admin/events">)
           <tbody>
             {(events ?? []).map((e) => (
               <tr key={e.id} className="border-t">
-                <td className="px-3 py-2">{e.school.name}</td>
+                <td className="px-3 py-2"><KeepEnd>{e.school.name}</KeepEnd></td>
                 <td><Link href={`/admin/events/${e.id}`} className="font-bold text-brand underline">{e.name}</Link></td>
                 <td>{formatJstCompact(e.sale_starts_at)}</td>
                 <td>{formatJstCompact(e.deadline_at)}{e.production_fixed_at ? <span className="ml-1 rounded bg-surface px-1 text-xs">本数確定</span> : null}</td>

@@ -23,8 +23,8 @@ export function Panel({ title, children, actions, className }: { title?: string;
           {actions}
         </div>
       ) : null}
-      {/* スマホ幅では、幅の広い表を枠の中で横に動かす */}
-      <div className="overflow-x-auto p-4 md:overflow-x-visible">{children}</div>
+      {/* スマホとタブレットの幅では、幅の広い表を枠の中で横に動かす（タブレットは左のメニューの分だけ中が狭い） */}
+      <div className="overflow-x-auto p-4 lg:overflow-x-visible">{children}</div>
     </section>
   );
 }

@@ -10,6 +10,7 @@ const components: Components = {
       <KeepEnd>{children}</KeepEnd>
     </td>
   ),
+  th: ({ node: _node, children, ...props }) => <th {...props}><KeepEnd>{children}</KeepEnd></th>,
   p: ({ node: _node, children, ...props }) => <p {...props}><KeepEnd>{children}</KeepEnd></p>,
   li: ({ node: _node, children, ...props }) => <li {...props}><KeepEnd>{children}</KeepEnd></li>,
 };

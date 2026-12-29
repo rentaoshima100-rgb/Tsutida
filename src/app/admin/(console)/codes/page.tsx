@@ -110,7 +110,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
                           <div key={l.id} className="flex items-center gap-2">
                             <Link href={`/admin/members/${l.memberId}`} className="text-brand underline">{l.memberName}</Link>
                             <ActionForm action={revokeLink.bind(null, l.id)} confirm={`${l.memberName} さんと ${c.name} さんのつながりを解除します。この会員は、${c.name} さんの行事を見られなくなります。よろしいですか？`}>
-                              <button className="text-xs text-danger underline">解除</button>
+                              <button className="text-xs text-danger underline"><span className="whitespace-nowrap">解除</span></button>
                             </ActionForm>
                           </div>
                         ))}
@@ -118,7 +118,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
                       <td className="py-2">
                         <details>
                           <summary className="cursor-pointer text-xs text-brand underline">名前・クラスを直す</summary>
-                          <ActionForm action={correctChild.bind(null, c.childId, year)} className="mt-2 grid gap-2 rounded-lg bg-surface p-3 text-xs">
+                          <ActionForm action={correctChild.bind(null, c.childId, year)} className="mt-2 grid w-60 gap-2 whitespace-normal rounded-lg bg-surface p-3 text-xs">
                             <label className="space-y-1"><span className="block text-muted-foreground">お名前</span><input name="name" defaultValue={c.name} className={`${inputClass} w-full`} /></label>
                             <label className="space-y-1"><span className="block text-muted-foreground">ふりがな</span><input name="kana" defaultValue={c.kana} className={`${inputClass} w-full`} /></label>
                             <label className="space-y-1"><span className="block text-muted-foreground">クラス</span>

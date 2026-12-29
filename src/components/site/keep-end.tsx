@@ -8,9 +8,12 @@ const HAN = "\\p{Script=Han}";
  * 「くだ／さい。」のように、言葉の途中で行が変わって、最後の行に2文字だけ残るのを防ぐ
  */
 const END = new RegExp(
-  `(?:[おご]?${HAN}{1,2}${OKURI}{0,2}${HAN}{1,2}${OKURI}{0,3}|[おご]?${HAN}{1,2}${OKURI}{0,3}|[ァ-ヶー]{1,5}|[ぁ-ん]{1,4})?(?:ください|ませんでした|ません|ました|ます|でした|です)[。）」]*\\s*$`,
+  `(?:[おご]?${HAN}{1,2}${OKURI}{0,2}${HAN}{1,2}${OKURI}{0,4}|[おご]?${HAN}{1,2}${OKURI}{0,4}|[ァ-ヶー]{1,5}|[ぁ-ん]{1,4})?(?:ください|ませんでした|ません|ました|ます|でした|です)[。）」]*\\s*$`,
   "u",
 );
+
+/** 名詞で終わるとき（「リレー、閉会式」「締切後のご注文」「たんぽぽこども園」）。5文字より長くつづく漢字は、そのまま */
+const NOUN = new RegExp(`(?:(?<!${HAN})[おご]?${HAN}{2,4}|(?<![ァ-ヶー])[ァ-ヶー]{2,6}|こども園)[。）」]*\\s*$`, "u");
 
 /** いちばん長いときの文字数。せまい枠からはみ出さないように止める */
 const MOST = 11;
@@ -20,7 +23,10 @@ export function splitEnd(text: string): [string, string] {
   const note = /（[^（）]{1,9}）[）。]*\s*$/.exec(text);
   if (note) return [text.slice(0, note.index), note[0]];
   const m = END.exec(text);
-  if (!m) return [text, ""];
+  if (!m) {
+    const noun = NOUN.exec(text);
+    return noun ? [text.slice(0, noun.index), noun[0]] : [text, ""];
+  }
   const tail = m[0].trimEnd().replace(/^[をはがへのとにも]+|^で(?!き)/, "");
   const end = m.index + m[0].trimEnd().length;
   const start = end - Math.min(tail.length, MOST);

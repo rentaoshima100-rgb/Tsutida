@@ -5,6 +5,7 @@ import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
 import { WorkSteps } from "@/components/admin/work-steps";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { KeepEnd } from "@/components/site/keep-end";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
 import { lateWaitingEvents, productionSummary, type ProductionRow } from "@/lib/server/fulfillment";
@@ -59,7 +60,7 @@ export default async function ProductionPage(props: PageProps<"/admin/production
               <Notice tone="success" title={`本数が確定しました（${formatJstCompact(event.production_fixed_at)}）`} className="mb-3" />
             ) : productionFixAt(event.deadline_at) < new Date() ? (
               <Notice tone="warning" title={`本数の確定の日時（${formatJstCompact(productionFixAt(event.deadline_at))}）を過ぎましたが、まだ確定していません`} className="mb-3">
-                自動の処理（1時間ごと）が遅れているようです。下のボタンで、いま確定できます。確定すると「制作中」にできます。
+                <KeepEnd>自動の処理（1時間ごと）が遅れているようです。下のボタンで、いま確定できます。確定すると「制作中」にできます。</KeepEnd>
                 <ActionForm action={fixNow.bind(null, event.id)} className="mt-2"><SubmitButton>いま本数を確定する</SubmitButton></ActionForm>
               </Notice>
             ) : (

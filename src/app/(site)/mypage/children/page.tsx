@@ -34,7 +34,7 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
       <section className="space-y-4">
         <h1 className="text-xl font-bold">登録しているお子さま</h1>
         {children.length === 0 ? (
-          <p className="rounded-xl bg-surface p-4">まだ登録がありません。学校・園から配られた登録コードを、下の欄に入力してください。</p>
+          <p className="rounded-xl bg-surface p-4"><KeepEnd>まだ登録がありません。学校・園から配られた登録コードを、下の欄に入力してください。</KeepEnd></p>
         ) : (
           <ul className="space-y-3">
             {children.map((c) => (
