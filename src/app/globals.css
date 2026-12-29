@@ -229,6 +229,9 @@
 /* チェックボックス・ラジオボタンは、横の文が折り返しても横につぶさない */
 input[type="checkbox"], input[type="radio"] { flex-shrink: 0; }
 
+/* 管理画面の表は、となりの列の文字とくっつかないように、いつもすき間をあける */
+.admin-console main table :is(th, td):not(:last-child) { padding-right: 0.75rem; }
+
 /* 管理画面のスマホ幅（〜767px）。パソコンの表示は変えない */
 @media (max-width: 767px) {
   /* 中身の幅に引っぱられて枠が画面の外に出ないようにする */
@@ -246,7 +249,6 @@ input[type="checkbox"], input[type="radio"] { flex-shrink: 0; }
   .admin-console :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
   /* 表は列をつぶさず、枠の中で横に動かす */
   .admin-console main table:not(.wrap-cells) :is(th, td) { white-space: nowrap; }
-  .admin-console main table :is(th, td):not(:last-child) { padding-right: 0.75rem; }
   /* 指で押せる高さ。ボタンの文字は途中で折り返さない */
   .admin-console main :is(button, summary, a[class*="rounded"]) { min-height: 2.25rem; }
   .admin-console main button { white-space: nowrap; }
