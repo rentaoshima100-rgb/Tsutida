@@ -8,4 +8,7 @@ if (process.env.TEST_SERVER_SUPABASE_URL) process.env.NEXT_PUBLIC_SUPABASE_URL =
 if (process.env.TEST_SERVER_SECRET_KEY) process.env.SUPABASE_SECRET_KEY = process.env.TEST_SERVER_SECRET_KEY;
 process.env.PAYMENT_GATEWAY = "fake";
 process.env.MAIL_TRANSPORT = "log";
+// サーバーのテストは、お試しモードではなく本番と同じ道筋を確かめる。
+// 開発者の .env.local に DEMO_MODE=1 が入っていても、テストの結果が変わらないようにする（決済・メールと同じあつかい）
+process.env.DEMO_MODE = "";
 if (!/127\.0\.0\.1|localhost/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")) throw new Error("ローカルの Supabase 以外では動かさない");

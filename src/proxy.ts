@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isDemo } from "@/lib/demo";
+import { hardenAuthCookie } from "@/lib/supabase/cookies";
 
 // ログインの確認（4章）とセッションの更新。権限の最終確認は各画面・各処理のサーバー側でも行う。
 
@@ -32,7 +33,7 @@ export async function proxy(request: NextRequest) {
         setAll(cookiesToSet) {
           for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
           response = NextResponse.next({ request });
-          for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+          for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, hardenAuthCookie(options));
         },
       },
     },

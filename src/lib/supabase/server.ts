@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
+import { hardenAuthCookie } from "@/lib/supabase/cookies";
 import type { Database } from "@/lib/database.types";
 
 /** 読み取りの通信が一瞬切れただけなら、少し待ってやり直す（書き込みは二重になるおそれがあるので、やり直さない） */
@@ -58,7 +59,7 @@ export async function createUserClient() {
         },
         setAll(cookiesToSet) {
           try {
-            for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
+            for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, hardenAuthCookie(options));
           } catch {
             // Server Component から呼ばれたときは書けない。セッションの更新は proxy が行う
           }
@@ -89,7 +90,7 @@ export async function createAuthClient() {
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll(cookiesToSet) {
-        for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
+        for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, hardenAuthCookie(options));
       },
     },
   });
