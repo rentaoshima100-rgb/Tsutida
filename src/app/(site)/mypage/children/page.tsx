@@ -1,4 +1,3 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -34,7 +33,7 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
       <section className="space-y-4">
         <h1 className="text-xl font-bold">登録しているお子さま</h1>
         {children.length === 0 ? (
-          <p className="rounded-xl bg-surface p-4"><KeepEnd>まだ登録がありません。学校・園から配られた登録コードを、下の欄に入力してください。</KeepEnd></p>
+          <p className="rounded-xl bg-surface p-4">まだ登録がありません。学校・園から配られた登録コードを、下の欄に入力してください。</p>
         ) : (
           <ul className="space-y-3">
             {children.map((c) => (
@@ -62,12 +61,12 @@ export default async function ChildrenPage(props: PageProps<"/mypage/children">)
         )}
         {children.length > 0 ? (
           <p className="text-sm leading-6 text-muted-foreground">
-            <KeepEnd>クラスやお名前を間違えたときは、「登録を取り消す」を押してから、もう一度登録してください。ご注文のあとで気づいたときは、<Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link>ください。</KeepEnd>
+            クラスやお名前を間違えたときは、「登録を取り消す」を押してから、もう一度登録してください。ご注文のあとで気づいたときは、<Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link>ください。
           </p>
         ) : null}
         {children.length > 0 ? (
           <p>
-            <Link href="/events" className="font-bold text-brand underline underline-offset-4">
+            <Link href="/events" className="tap font-bold text-brand underline underline-offset-4">
               販売中の行事を見る
             </Link>
           </p>

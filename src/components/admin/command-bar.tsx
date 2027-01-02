@@ -84,7 +84,7 @@ export function CommandBar() {
   return (
     <div ref={box} className="relative min-w-0 flex-1 md:max-w-xl" onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
       <form role="search" onSubmit={(e) => { e.preventDefault(); void run(text); }} className="flex items-start gap-1 rounded-lg border border-input bg-[#f7f4ef] pl-2.5 focus-within:border-brand focus-within:bg-white">
-        <Search className="mt-2.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <Search className="mt-2.5 size-4 shrink-0 text-muted-foreground max-lg:mt-[1.125rem] max-[359px]:hidden" aria-hidden />
         <label htmlFor={id} className="sr-only">したいことを言葉で書く</label>
         <textarea
           ref={input}
@@ -102,7 +102,7 @@ export function CommandBar() {
               void run(text);
             }
           }}
-          className="max-h-28 min-h-9 w-full min-w-0 resize-none bg-transparent py-2 text-sm outline-none [field-sizing:content]"
+          className="max-h-28 min-h-9 w-full min-w-0 resize-none bg-transparent py-2 text-sm outline-none [field-sizing:content] max-lg:min-h-[3.25rem] max-lg:py-3.5"
         />
         <button type="submit" disabled={busy || !text.trim()} className="m-1 shrink-0 whitespace-nowrap rounded-md bg-ink px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">{busy ? "…" : "探す"}</button>
       </form>
@@ -120,9 +120,9 @@ export function CommandBar() {
           {items?.map((i, n) =>
             i.kind === "howto" ? (
               <section key={n} aria-label={i.title} className="mb-1 rounded-lg border-2 border-ink p-3">
-                <h2 className="font-bold [word-break:auto-phrase]">{i.title}</h2>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-5 leading-relaxed">{i.steps?.map((s) => <li key={s} className="[word-break:auto-phrase]">{s}</li>)}</ol>
-                {i.note ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground [word-break:auto-phrase]">{i.note}</p> : null}
+                <h2 className="font-bold">{i.title}</h2>
+                <ol className="mt-1.5 list-decimal space-y-1 pl-5 leading-relaxed">{i.steps?.map((s) => <li key={s}>{s}</li>)}</ol>
+                {i.note ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{i.note}</p> : null}
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {i.links?.map((l) => <button key={l.href} type="button" onClick={() => go({ kind: "open", title: l.label, href: l.href })} className="rounded-lg border border-brand px-3 py-1.5 font-bold text-brand hover:bg-accent">{l.label}</button>)}
                 </div>

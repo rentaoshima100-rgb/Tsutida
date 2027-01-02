@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireMember } from "@/lib/server/auth";
 import { createUserClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
-import { memberItemStatus, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
+import { memberItemStatus, refundState, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
 import { formatJstDate } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "注文履歴" };
@@ -15,7 +15,7 @@ export default async function MypagePage() {
   const supabase = await createUserClient();
   const { data: orders } = await supabase
     .from("orders")
-    .select("order_no, created_at, total, payment_status, payment_due_at, event:events(name, school:schools(name)), items:order_items(fulfillment_status, canceled_at)")
+    .select("order_no, created_at, total, payment_status, payment_due_at, event:events(name, school:schools(name)), items:order_items(fulfillment_status, canceled_at), refunds(status)")
     .order("created_at", { ascending: false })
     .limit(100);
 
@@ -23,7 +23,7 @@ export default async function MypagePage() {
     return (
       <div className="space-y-3 rounded-xl bg-surface p-5">
         <p>まだご注文はありません。</p>
-        <Link href="/events" className="font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
+        <Link href="/events" className="tap font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
       </div>
     );
   }
@@ -41,6 +41,7 @@ export default async function MypagePage() {
                     fulfillmentStatus: i.fulfillment_status as FulfillmentStatus | null,
                     canceledAt: i.canceled_at,
                     paymentDueAt: o.payment_due_at,
+                    refund: refundState(o.refunds),
                   }).label,
               ),
             ),
@@ -51,7 +52,13 @@ export default async function MypagePage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-muted-foreground">{formatJstDate(o.created_at)}　注文番号 {o.order_no}</p>
                   <p className="font-bold">{o.event?.school?.name}　{o.event?.name}</p>
-                  <p className="text-[0.95rem]">{o.payment_status === "canceled" ? "" : `${formatYen(o.total)}　`}{statuses.join("・")}</p>
+                  <p className="flex flex-wrap gap-x-3 text-[0.95rem]">
+                    {/* 全部取り消したご注文は、金額（0円）を出さない */}
+                    {o.items.every((i) => i.canceled_at) || o.payment_status === "canceled" ? null : (
+                      <span className="whitespace-nowrap">{formatYen(o.total)}{o.payment_status === "paid" || o.payment_status === "partially_refunded" ? "（お支払い済み）" : ""}</span>
+                    )}
+                    {statuses.map((s) => <span key={s} className="inline-block">{s}</span>)}
+                  </p>
                 </div>
                 <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
               </Link>

@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { ActionForm } from "@/components/admin/action-form";
+import { RefundBreakdown } from "@/components/orders/refund-breakdown";
 import { formatYen } from "@/lib/domain/pricing";
-import { recalcRemaining, type RecalcItem, type RecalcOrder } from "@/lib/domain/recalc";
+import { refundPreview, type RecalcItem, type RecalcOrder } from "@/lib/domain/recalc";
 import type { FormState } from "@/lib/form";
 
 /** 明細を選んで取り消すフォーム。選んだ時点で返金額を出し（電話で聞かれたときに、押す前に答えられるように）、確認の窓にも入れる */
@@ -20,16 +21,13 @@ export function StaffCancelForm({
   cash: boolean;
   /** 支払い待ち（注文ごと取り消す） */
   pending: boolean;
-  recalc: { order: RecalcOrder; items: RecalcItem[] };
+  recalc: { order: RecalcOrder; items: (RecalcItem & { amount: number })[] };
   children: React.ReactNode;
 }) {
   const [checked, setSelected] = useState<string[]>([]);
   // 取り消したあとは、消えた商品の返金額を出し続けない
   const selected = useMemo(() => checked.filter((id) => recalc.items.some((i) => i.id === id)), [checked, recalc]);
-  const refund = useMemo(
-    () => (selected.length === 0 ? null : total - recalcRemaining(recalc.order, recalc.items.filter((i) => !selected.includes(i.id))).total),
-    [recalc, selected, total],
-  );
+  const preview = useMemo(() => (selected.length === 0 ? null : refundPreview(recalc.order, recalc.items, selected, total)), [recalc, selected, total]);
   const how = cash ? "現金の注文なので、お客様に直接お返しください。" : "";
   return (
     <div onChange={(e) => {
@@ -38,11 +36,11 @@ export function StaffCancelForm({
     }}>
       <ActionForm
         action={action}
-        confirm={pending ? "この注文を、注文ごと取り消します。よろしいですか？" : refund === null ? undefined : `選んだ商品を取り消して、${formatYen(refund)}を返金します。${how}よろしいですか？`}
+        confirm={pending ? "この注文を、注文ごと取り消します。よろしいですか？" : !preview ? undefined : `選んだ商品を取り消して、${formatYen(preview.refund)}を返金します。${preview.raised > 0 ? `残る商品が「2枚目から」の価格ではなくなるため、その差の${formatYen(preview.raised)}を引いた額です。` : ""}${how}よろしいですか？`}
         className="space-y-3"
       >
         {children}
-        {refund !== null ? <p className="text-right text-sm" aria-live="polite">選んだ商品を取り消したときの返金額：<span className="text-base font-bold">{formatYen(refund)}</span></p> : null}
+        <div aria-live="polite">{preview ? <div className="ml-auto max-w-md"><RefundBreakdown preview={preview} /></div> : null}</div>
       </ActionForm>
     </div>
   );

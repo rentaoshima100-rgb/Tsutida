@@ -41,7 +41,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "inquiry.reply": "問い合わせへの返信",
   "inquiry.close": "問い合わせを対応済みに",
   "inquiry.create": "問い合わせの取り込み",
-  "event.fix_production": "本数の確定（手で確定）",
+  "event.fix_production": "本数の確定",
   "order.attention_clear": "要対応の解除",
   "items.in_production": "制作中に変更",
   "items.delivered": "納品済みに変更",

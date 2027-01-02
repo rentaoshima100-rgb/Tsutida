@@ -9,13 +9,14 @@ import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/u
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { jacketUrl } from "@/lib/server/events";
 import { countCancelRemaining } from "@/lib/server/orders/cancel";
 import { getSettings } from "@/lib/server/settings";
 import { rowVersion, targetVersion, withTargets } from "@/lib/server/stale";
 import { usualPrices } from "@/lib/server/event-setup";
 import { createAdminClient } from "@/lib/supabase/server";
-import { orderWindow } from "@/lib/domain/deadlines";
+import { orderWindow, saleWindow } from "@/lib/domain/deadlines";
 import { eventChecks, sameEventName } from "@/lib/domain/event-input";
 import { gradesFor, graduatingGrade, targetLabel, type TargetScope } from "@/lib/domain/grades";
 import { formatYen } from "@/lib/domain/pricing";
@@ -36,8 +37,8 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   const admin = createAdminClient();
   const { data: event } = await admin.from("events").select("*, school:schools!inner(id, name, kind)").eq("id", eventId).maybeSingle();
   if (!event) notFound();
-  const [{ data: schools }, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings, usual, { data: lastYear }] = await Promise.all([
-    admin.from("schools").select("id, name").order("name"),
+  const [schools, { data: classes }, { data: targets }, { data: products }, { data: changes }, { count: orderCount }, settings, usual, { data: lastYear }] = await Promise.all([
+    schoolOptions(),
     admin.from("classes").select("id, grade_label, name, grade_order").eq("school_id", event.school_id).eq("fiscal_year", event.fiscal_year).order("grade_order").order("name"),
     admin.from("event_targets").select("class_id").eq("event_id", eventId),
     admin.from("products").select("*, product_targets(class_id)").eq("event_id", eventId).order("sort_order"),
@@ -72,6 +73,13 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
       })
     : [];
   const blocked = checks.some((c) => c.level === "stop");
+  // 公開した直後に何が起きるか（受付前・受付中・締切のあとで違う）
+  const afterPublish = {
+    before_sale: "公開すると、対象の会員に「受付前」と出ます。販売開始の日時になると注文できるようになり、お知らせに同意した会員にメールを送ります。",
+    open: `公開すると、対象の会員に見えて、すぐに注文できるようになります。${event.sale_start_notified_at ? "販売開始のお知らせメールは、前に送ったので、もう送りません。" : "お知らせに同意した会員には、1時間以内にメールを送ります。"}`,
+    late: "締切を過ぎているので、公開すると、締切後の受付（郵送だけ・締切後の価格）がすぐに始まります。お知らせメールは送りません。",
+    closed: "締切を過ぎているので、公開しても注文は受け付けません。お知らせメールも送りません。",
+  }[saleWindow(event, products ?? [], new Date())];
   // 押す前に、何が起きるかを数字で見せる
   const publishText = [
     "公開します。よろしいですか？",
@@ -82,7 +90,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
     `受け取り：${{ either: "学校・園か郵送を選べる", school: "学校・園で渡すだけ", mail: "郵送だけ" }[event.delivery_method as "either" | "school" | "mail"]}`,
     ...onSale.slice(0, 8).map((p) => `${productLabel(p.name, p.media)}：${formatYen(p.price)}${p.second_price !== null ? `（2枚目から ${formatYen(p.second_price)}）` : ""}`),
     "",
-    "販売開始の日時になると、対象の会員にお知らせメールが届きます。",
+    afterPublish,
   ].join("\n");
   // 中止の処理が途中で終わっていれば、残りの件数を出して続けられるようにする
   const canceledProducts = (products ?? []).filter((p) => p.status === "canceled");
@@ -101,7 +109,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
             <Link href={`/admin/samples?event=${event.id}`} className="self-center text-sm text-brand underline">見本の動画</Link>
             <ActionForm action={copyEvent.bind(null, event.id)} confirm="この行事を次の年度にコピーします（非公開で作ります）"><SubmitButton variant="outline" size="sm">次の年度にコピー</SubmitButton></ActionForm>
             {!canceled ? (
-              <ActionForm requireSaved action={setPublished.bind(null, event.id, !published)} confirm={published ? "非公開にします" : publishText}>
+              <ActionForm requireSaved action={setPublished.bind(null, event.id, !published)} confirm={published ? "非公開にします。会員の画面から、この行事が見えなくなります。よろしいですか？" : publishText}>
                 <SubmitButton size="sm" variant={published ? "outline" : "default"}>{published ? "非公開にする" : "公開する"}</SubmitButton>
               </ActionForm>
             ) : null}
@@ -118,7 +126,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
         </Notice>
       ) : null}
       {event.status === "draft" ? (
-        <Panel title={`公開前の点検${checks.filter((c) => c.level !== "info").length ? `　見てほしい所 ${checks.filter((c) => c.level !== "info").length} つ` : "　下の内容で合っていますか"}`}>
+        <Panel title={`公開前の点検${checks.filter((c) => c.level !== "info").length ? `　見てほしい所 ${checks.filter((c) => c.level !== "info").length} か所` : "　下の内容で合っていますか"}`}>
           <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[6rem_1fr]">
             <dt className="text-muted-foreground">販売開始</dt><dd className="font-bold">{formatJstDateTime(event.sale_starts_at)}</dd>
             <dt className="text-muted-foreground">締切</dt><dd className="font-bold">{formatJstDateTime(event.deadline_at)}</dd>
@@ -151,7 +159,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
 
       <Panel title="行事の項目">
         <ActionForm unsaved="行事の項目" version={rowVersion("events", event)} action={saveEvent.bind(null, event.id)} className="space-y-4">
-          <EventFields event={event} schools={schools ?? []} defaultYear={event.fiscal_year} defaultNote={settings.delivery_note_default} defaultLateNote={settings.late_delivery_note_default} lockDeadline={published} />
+          <EventFields event={event} schools={schools} defaultYear={event.fiscal_year} defaultNote={settings.delivery_note_default} defaultLateNote={settings.late_delivery_note_default} lockDeadline={published} />
           <SubmitButton variant="outline">保存する</SubmitButton>
         </ActionForm>
       </Panel>
@@ -235,10 +243,10 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
                   ) : null}
                   {published ? (
                     <details className="mt-2 text-xs">
-                      <summary className="cursor-pointer text-danger">この商品を中止する</summary>
+                      <summary className="cursor-pointer text-danger">「{productLabel(p.name, p.media)}」だけを中止する</summary>
                       <ActionForm action={cancelEvent.bind(null, event.id, p.id)} confirm={`「${p.name}」を中止し、受付済みの注文を取り消して返金します。\n支払い待ちの注文は、払込票の金額を変えられないため、ほかの商品も含めて注文ごと取り消し、もう一度ご注文いただくようお知らせします。\n元に戻せません。よろしいですか？`} className="mt-2 flex gap-2">
                         <input name="reason" placeholder="中止の理由（記録用）" className={`${inputClass} flex-1`} />
-                        <SubmitButton size="sm" variant="destructive">中止して返金する</SubmitButton>
+                        <SubmitButton size="sm" variant="destructive">この商品だけを中止して返金する</SubmitButton>
                       </ActionForm>
                     </details>
                   ) : null}
@@ -287,11 +295,11 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
                 <p className="text-muted-foreground">締切後の受付のお知らせは、締切後の受付期間中に送れます。</p>
               )}
               <details>
-                <summary className="cursor-pointer font-bold text-danger">行事を中止する</summary>
-                <ActionForm action={cancelEvent.bind(null, event.id, null)} confirm="行事を中止し、すべての注文を取り消して返金します。元に戻せません。よろしいですか？" className="mt-2 space-y-2">
+                <summary className="cursor-pointer font-bold text-danger">行事を中止する（すべての商品）</summary>
+                <ActionForm action={cancelEvent.bind(null, event.id, null)} confirm={`${event.school.name}「${event.name}」を中止し、${ordersTotal}件の注文をすべて取り消して返金します。元に戻せません。よろしいですか？`} className="mt-2 space-y-2">
                   <p className="text-muted-foreground">撮影や制作のトラブルのときに使います。支払い済みの注文は返金し、支払い待ちは取り消して、注文者にお知らせします。</p>
                   <input name="reason" placeholder="中止の理由（記録用）" className={`${inputClass} w-full`} />
-                  <SubmitButton variant="destructive">中止して返金する</SubmitButton>
+                  <SubmitButton variant="destructive">行事ごと中止して、全部返金する</SubmitButton>
                 </ActionForm>
               </details>
             </div>
@@ -305,7 +313,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
           <label className="space-y-1"><span className="block text-xs text-muted-foreground">コピー先（日付・価格・商品が同じ行事を、非公開で作ります）</span>
             <select name="toSchoolId" defaultValue="" className={`${selectClass} min-w-64`}>
               <option value="" disabled>選ぶ</option>
-              {(schools ?? []).filter((s) => s.id !== event.school_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {schools.filter((s) => s.id !== event.school_id).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </label>
           <SubmitButton variant="outline">コピーして作る</SubmitButton>

@@ -13,7 +13,7 @@ import { formatYen } from "@/lib/domain/pricing";
 import { MEDIA_LABEL, type SchoolKind } from "@/lib/domain/status";
 import { initialFormState, type FormState } from "@/lib/form";
 
-export type SchoolOption = { id: string; name: string; kind: SchoolKind; used: { grade_label: string; grade_order: number }[] };
+export type SchoolOption = { id: string; name: string; /** 選択欄に出す名前（同じ名前の学校を見分けられる形） */ label: string; kind: SchoolKind; used: { grade_label: string; grade_order: number }[] };
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 /** 日付の横に出す曜日。打ち間違いに気づけるようにする */
@@ -159,7 +159,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
           <label className="space-y-1"><span className={label}>学校・園</span>
             <select aria-label="学校・園" value={schoolId} onChange={(e) => pickSchool(e.target.value)} className={`${selectClass} w-full`}>
               <option value="" disabled>選ぶ</option>
-              {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {schools.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </label>
           <label className="space-y-1"><span className={label}>行事名</span><input aria-label="行事名" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="例：運動会" className={`${inputClass} w-full`} /></label>
@@ -235,7 +235,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
               </div>
             </details>
           ) : null}
-          {made > 0 && name ? <p className="text-xs text-muted-foreground">できる商品 {made} つ：{(groups.length ? groups.map((g) => ` ${g.label}`) : [""]).flatMap((g) => (["dvd", "bluray"] as const).filter((m) => discs[m].on).map((m) => `${shortEventName(name)}${g} ${MEDIA_LABEL[m]}`)).slice(0, 6).join("、")}{made > 6 ? " ほか" : ""}</p> : null}
+          {made > 0 && name ? <p className="text-xs text-muted-foreground">できる商品は {made} 種類：{(groups.length ? groups.map((g) => ` ${g.label}`) : [""]).flatMap((g) => (["dvd", "bluray"] as const).filter((m) => discs[m].on).map((m) => `${shortEventName(name)}${g} ${MEDIA_LABEL[m]}`)).slice(0, 6).join("、")}{made > 6 ? " ほか" : ""}</p> : null}
         </fieldset>
 
         <fieldset className="space-y-3">
@@ -250,7 +250,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
 
         <div className="flex flex-wrap items-center gap-3">
           <SubmitButton size="lg">作って、公開前の点検へ進む</SubmitButton>
-          <span className="text-xs text-muted-foreground [word-break:auto-phrase]">まだ公開されません。送料・お届け予定・締切後の受付は、設定の値が入ります（次の画面で変えられます）</span>
+          <span className="text-xs text-muted-foreground">まだ公開されません。送料・お届け予定・締切後の受付は、設定の値が入ります（次の画面で変えられます）</span>
         </div>
       </form>
     </div>

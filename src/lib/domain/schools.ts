@@ -1,4 +1,5 @@
 import type { SchoolKind } from "./status";
+import { jstParts } from "./time";
 
 /**
  * 学校・園の名前を比べるための形。全角・半角、大文字・小文字、空白の違いは同じ名前とみなす。
@@ -16,6 +17,27 @@ export function guessSchoolKind(name: string): SchoolKind | null {
   if (/(園|保育所|保育室|ナーサリー|キッズ)$/.test(n)) return "preschool";
   if (/(教室|スクール|スタジオ|クラブ|バレエ|ダンス|道場|会)$/.test(n)) return "general";
   return null;
+}
+
+/** 登録してある種別が、名前と合っていないとき、名前から分かる種別を返す（「森田小学校」が園になっている、など）。合っていれば null */
+export function kindFromName(name: string, kind: SchoolKind): SchoolKind | null {
+  const guess = guessSchoolKind(name);
+  return guess && guess !== "general" && guess !== kind ? guess : null;
+}
+
+/** 選択欄に出す名前。同じ名前の学校が2つ以上あるときは、住所か、登録した日を付けて見分けられるようにする */
+export function schoolLabels(schools: { id: string; name: string; address?: string | null; created_at: string }[]): Map<string, string> {
+  const same = new Map<string, number>();
+  for (const s of schools) same.set(schoolNameKey(s.name), (same.get(schoolNameKey(s.name)) ?? 0) + 1);
+  const used = new Map<string, number>();
+  return new Map(schools.map((s) => {
+    if (same.get(schoolNameKey(s.name)) === 1) return [s.id, s.name];
+    const p = jstParts(s.created_at);
+    const label = `${s.name}（${s.address?.trim() ? s.address.trim().slice(0, 14) : `${p.month}月${p.day}日に登録`}）`;
+    const n = (used.get(label) ?? 0) + 1;
+    used.set(label, n);
+    return [s.id, n > 1 ? `${label}${n}つ目` : label];
+  }));
 }
 
 /** 貼られた文から、学校・園の名前の一覧を取り出す（番号・箇条書きの記号を外し、同じ名前は1つにする） */

@@ -22,7 +22,7 @@ export function MypageTabs() {
             href={t.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "rounded-lg px-2 py-2.5 text-center text-[0.95rem] font-bold",
+              "flex min-h-11 items-center justify-center rounded-lg px-2 py-2 text-center text-[0.95rem] font-bold",
               active ? "bg-white text-ink shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-ink",
             )}
           >

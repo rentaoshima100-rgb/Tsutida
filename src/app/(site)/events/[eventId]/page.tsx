@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { requireMember } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { eventViewData } from "@/lib/server/events";
-import { loadOrderContext } from "@/lib/server/orders/context";
+import { loadOrderContext, orderedItems } from "@/lib/server/orders/context";
 import { sampleFor } from "@/lib/server/samples";
 import { getSettings } from "@/lib/server/settings";
 import { formatJstDateTime } from "@/lib/domain/time";
@@ -33,22 +33,33 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
         <p className="text-sm font-bold text-muted-foreground">{ctx.event.school.name}</p>
         <h1 className="text-2xl font-bold">{ctx.event.name}</h1>
         <Notice tone="info" title="受付終了">この行事のご注文の受付は終わりました。ご注文の内容は、マイページの注文履歴で確認できます。</Notice>
-        <Link href="/events" className="font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
+        <Link href="/events" className="tap font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
       </div>
     );
   }
-  const [data, settings, sample] = await Promise.all([eventViewData(ctx), getSettings(), sampleFor(member.id, ctx)]);
+  const [data, settings, sample, ordered] = await Promise.all([eventViewData(ctx), getSettings(), sampleFor(member.id, ctx), orderedItems(member.id, eventId)]);
+  const orderNos = [...new Set(ordered.map((o) => o.orderNo))];
+  const notice = (
+    <>
+      {orderNos.length ? (
+        <Notice tone="success" title="この行事は、ご注文をいただいています">
+          {orderNos.map((no) => <Link key={no} href={`/mypage/orders/${no}`} className="tap mr-3 whitespace-nowrap font-bold text-brand underline underline-offset-4">{no}の内容を見る</Link>)}
+        </Notice>
+      ) : null}
+      {ctx.canOrder && ctx.isLate ? (
+        <Notice tone="warning" title="締切後のご注文です">
+          締切後の価格になり、お届けはご自宅への郵送だけです（{ctx.event.late_delivery_note ?? "ご入金を確認したご注文を、毎月まとめて発送します"}）。
+        </Notice>
+      ) : null}
+    </>
+  );
   return (
-    <EventView data={data} playbackNote={settings.playback_note} sample={sample ? <SamplePlayer key={sample.id} sample={sample} orderHref={`/events/${eventId}/order`} /> : null}>
+    <EventView data={data} playbackNote={settings.playback_note} notice={notice} sample={sample ? <SamplePlayer key={sample.id} sample={sample} orderHref={`/events/${eventId}/order`} /> : null}>
       {ctx.canOrder ? (
-        <div className="space-y-3 rounded-2xl bg-surface p-5">
-          {ctx.isLate ? (
-            <Notice tone="warning" title="締切後のご注文です">
-              締切後の価格になり、お届けはご自宅への郵送だけです（{ctx.event.late_delivery_note ?? "ご入金を確認したご注文を、毎月まとめて発送します"}）。
-            </Notice>
-          ) : null}
+        // ページのいちばん下まで送らなくても押せるように、画面の下に出し続ける（ページの終わりで止まる）
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
           <Button asChild size="xl" className="w-full">
-            <Link href={`/events/${eventId}/order`}>注文する</Link>
+            <Link href={`/events/${eventId}/order`}>{orderNos.length ? "追加で注文する" : "注文する"}</Link>
           </Button>
         </div>
       ) : ctx.window === "before_sale" ? (

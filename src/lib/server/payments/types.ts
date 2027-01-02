@@ -59,6 +59,8 @@ export type RefundParams = {
   amount: number;
   refundId: string;
   orderId: string;
+  /** 注文の支払い方法（擬似決済で、返金の進み方を本物と合わせるのに使う） */
+  method: string;
 };
 
 export interface PaymentGateway {

@@ -42,7 +42,7 @@ export default async function SettingsAdminPage() {
   const faqText = s.page_faq.map((f) => `Q: ${f.q}\nA: ${f.a}`).join("\n\n");
   return (
     <div className="space-y-5">
-      <PageHeader title="設定" description="ここで変えた内容は、すぐにサイトとメールに反映されます。文面の {{business_name}} などは事業者情報に置き換わります" />
+      <PageHeader title="設定" description="ここで変えた内容は、すぐにサイトとメールに反映されます" />
 
       <Panel title="事業者情報とメール">
         <ActionForm version={version} unsaved="事業者情報とメール" action={saveBusiness} className="grid gap-3 text-sm sm:grid-cols-2">
@@ -55,10 +55,10 @@ export default async function SettingsAdminPage() {
           <F label="お問い合わせの受付時間" name="hours" value={b.hours} />
           <F label="ホームページ" name="url" value={b.url} />
           <F label="インボイスの登録番号（任意）" name="invoice_number" value={b.invoice_number} hint="T と13桁の数字。入れると、領収書に登録番号と消費税額が載ります" />
-          <F label="お問い合わせの受信アドレス" name="contact_inbox" value={s.contact_inbox} hint="お問い合わせフォームと、チャージバックなどの知らせが届きます" />
+          <F label="お問い合わせの受信アドレス" name="contact_inbox" value={s.contact_inbox} hint="お問い合わせと、お客様がカード会社に支払いの取り消しを申し出たときなどの知らせが届きます" />
           <F label="保守担当への知らせの宛先" name="maintainer_email" value={s.maintainer_email} />
           <F label="メールの差出人名" name="from_name" value={s.mail_sender.from_name} />
-          <F label="メールの送信元アドレス" name="from_address" value={s.mail_sender.from_address} hint="Amazon SES で認証したドメインのアドレス" />
+          <F label="メールの送信元アドレス" name="from_address" value={s.mail_sender.from_address} hint="メールを送る会社に登録してあるアドレスだけが使えます。変えるときは、保守担当に連絡してください" />
           <F label="返信先（任意）" name="reply_to" value={s.mail_sender.reply_to} />
           <F label="スナップスナップの写真ページ" name="snapsnap_url" value={s.snapsnap_url} />
           <div className="sm:col-span-2"><SubmitButton>保存する</SubmitButton></div>
@@ -72,7 +72,7 @@ export default async function SettingsAdminPage() {
           <F label="締切後の価格に足す額（円。商品を追加するときに自動で入ります）" name="late_price_add" value={s.late_price_add} />
           <F label="1人のお子さまにつなげるアカウント数" name="max_accounts_per_child" value={s.max_accounts_per_child} />
           <fieldset className="space-y-1 sm:col-span-2">
-            <legend className="text-xs text-muted-foreground">使える支払い方法（コンビニ払い・PayPay は Stripe の審査・申し込みのあとで有効にする）</legend>
+            <legend className="text-xs text-muted-foreground">使える支払い方法（コンビニ払い・PayPay は、決済会社（Stripe）の審査・申し込みが終わってから有効にします）</legend>
             <div className="flex flex-wrap gap-4">
               {(["card", "paypay", "konbini", "bank_transfer"] as const).map((m) => (
                 <label key={m} className="flex items-center gap-1.5"><input type="checkbox" name={m} defaultChecked={s.payment_methods[m]} className="size-4" />{{ card: "クレジットカード", paypay: "PayPay", konbini: "コンビニ払い", bank_transfer: "銀行振込" }[m]}</label>
@@ -109,17 +109,21 @@ export default async function SettingsAdminPage() {
       </Panel>
 
       <Panel title="公開ページと規約類の文面">
+        <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>行の初めの「## 」は見出し、「- 」は箇条書き、「**」ではさんだ所は太字になります。</li>
+          <li>{"{{ }}"} で囲んだ所は、上の「事業者情報」の内容に自動で置きかわります。消したり、つづりを変えたりしないでください（{"{{business_name}}"}＝事業者名、{"{{business_phone}}"}＝電話番号 など）。</li>
+        </ul>
         <ActionForm version={version} unsaved="公開ページの文面" action={savePages} className="grid gap-3 text-sm sm:grid-cols-2">
           <T label="トップ：説明" name="top_lead" value={s.page_top.lead} rows={2} />
           <T label="トップ：行事のページを在籍のご家庭に限る理由" name="top_why_login" value={s.page_top.why_login} rows={3} />
           <T label="トップ：お知らせ（空なら出さない）" name="top_notice" value={s.page_top.notice} rows={2} />
-          <T label="ご利用の流れ（Markdown）" name="page_guide" value={s.page_guide} />
-          <T label="商品と価格（Markdown）" name="page_products" value={s.page_products} />
+          <T label="ご利用の流れ" name="page_guide" value={s.page_guide} />
+          <T label="商品と価格" name="page_products" value={s.page_products} />
           <T label="よくある質問（「Q: 質問」「A: 答え」の行で書く）" name="page_faq" value={faqText} rows={12} />
-          <T label="特定商取引法に基づく表記（Markdown）" name="legal_tokushoho" value={s.legal_tokushoho} />
-          <T label="利用規約（Markdown）" name="legal_terms" value={s.legal_terms} />
-          <T label="プライバシーポリシー（Markdown）" name="legal_privacy" value={s.legal_privacy} />
-          <T label="キャンセル・交換について（Markdown）" name="legal_cancel" value={s.legal_cancel} />
+          <T label="特定商取引法に基づく表記" name="legal_tokushoho" value={s.legal_tokushoho} />
+          <T label="利用規約" name="legal_terms" value={s.legal_terms} />
+          <T label="プライバシーポリシー" name="legal_privacy" value={s.legal_privacy} />
+          <T label="キャンセル・交換について" name="legal_cancel" value={s.legal_cancel} />
           <div className="sm:col-span-2"><SubmitButton>保存する</SubmitButton></div>
         </ActionForm>
       </Panel>

@@ -1,4 +1,3 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
@@ -7,10 +6,10 @@ export function NotFoundBody({ title = "ページが見つかりません", chil
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">{title}</h1>
-      {children ?? <p className="leading-8"><KeepEnd>アドレスが違うか、ページがなくなっています。</KeepEnd></p>}
+      {children ?? <p className="leading-8">アドレスが違うか、ページがなくなっています。</p>}
       <div className="flex flex-col gap-3 sm:flex-row">
-        <Button asChild size="lg"><Link href="/events">販売中の行事を見る</Link></Button>
-        <Button asChild size="lg" variant="outline"><Link href="/contact">お問い合わせ</Link></Button>
+        <Button asChild size="xl"><Link href="/events">販売中の行事を見る</Link></Button>
+        <Button asChild size="xl" variant="outline"><Link href="/contact">お問い合わせ</Link></Button>
       </div>
     </div>
   );

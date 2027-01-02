@@ -13,7 +13,7 @@ export default async function MypageLayout({ children }: LayoutProps<"/mypage">)
           <p className="text-lg font-bold">{member.full_name} 様</p>
         </div>
         <form action={logout}>
-          <button type="submit" className="rounded-lg px-3 py-2 text-sm font-bold text-muted-foreground underline underline-offset-4 hover:bg-accent">
+          <button type="submit" className="min-h-11 rounded-lg px-3 text-sm font-bold text-muted-foreground underline underline-offset-4 hover:bg-accent">
             ログアウト
           </button>
         </form>
@@ -21,7 +21,7 @@ export default async function MypageLayout({ children }: LayoutProps<"/mypage">)
       <MypageTabs />
       <div>{children}</div>
       <p className="text-sm text-muted-foreground">
-        ご不明な点は<Link href="/contact" className="font-bold text-brand underline underline-offset-4">お問い合わせ</Link>から。
+        ご不明な点は、<Link href="/contact" className="tap font-bold text-brand underline underline-offset-4">お問い合わせ</Link>から。
       </p>
     </div>
   );

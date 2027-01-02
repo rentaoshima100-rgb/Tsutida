@@ -30,11 +30,8 @@ export default async function LoginPage(props: PageProps<"/login">) {
       ) : null}
       <LoginForm next={next} />
       <div className="rounded-xl bg-surface p-4 text-center">
-        <p>はじめての方は、学校・園から配られた登録コードで</p>
-        <Link href={`/signup?next=${encodeURIComponent(next)}`} className="font-bold text-brand underline underline-offset-4">
-          会員登録
-        </Link>
-        をしてください。
+        <p>はじめての方は、学校・園から配られた登録コードで、会員登録をしてください。</p>
+        <Link href={`/signup?next=${encodeURIComponent(next)}`} className="tap font-bold text-brand underline underline-offset-4">会員登録をする</Link>
       </div>
     </div>
   );

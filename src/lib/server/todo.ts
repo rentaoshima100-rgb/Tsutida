@@ -61,7 +61,7 @@ export async function todoList(now = new Date()): Promise<Todo[]> {
     if (productionFixAt(e.deadline_at) > now) continue;
     // 定期処理が1時間ごとなので、2時間たっても確定していないものだけ
     if (now.getTime() - productionFixAt(e.deadline_at).getTime() < 2 * 3600 * 1000) continue;
-    out.push({ key: `stuck:${e.id}`, level: "now", title: `${e.school.name}「${e.name}」の本数がまだ確定していません`, detail: "確定の日時を過ぎています。画面のボタンで確定できます", href: `/admin/production?event=${e.id}`, action: "確定する" });
+    out.push({ key: `stuck:${e.id}`, level: "now", title: `${e.school.name}「${e.name}」の本数がまだ確定していません`, detail: "確定の日時を過ぎています。次の画面のボタンで確定できます", href: `/admin/production?event=${e.id}`, action: "確定の画面へ" });
   }
   const WORK = {
     production: { title: "を焼く（制作中にする）", href: "production", action: "集計へ" },

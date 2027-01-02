@@ -116,3 +116,51 @@ describe("声で言うとおりに書いた文", () => {
     expect(readOrderMemo("さくら幼稚園のもも組、山田はなちゃん、DVD1枚", pre).sources["クラス"]).toBe("もも組");
   });
 });
+
+describe("英字・カタカナの入った名前", () => {
+  // よそのAIのテスト（2026-12-31）：「AIテスト 雪子」が「雪子」だけになり、✓ が付いた
+  const free = (t: string) => readOrderMemo(t, ctx);
+  it.each([
+    ["注文者 AIテスト 雪子 090-0000-0000\n2年1組 山本はると（やまもとはると） DVD1枚 学校で 現金", "AIテスト 雪子"],
+    ["保護者：田中Maria美咲 090-0000-0000\n2年1組 山本はると（やまもとはると） DVD1枚 学校で 現金", "田中Maria美咲"],
+    ["母 田中 Maria 090-0000-0000\n2年1組 山本はると（やまもとはると） DVD1枚 学校で 現金", "田中 Maria"],
+  ])("一部だけを入れず、書いてあるとおりに見せて聞く：%s", (t, whole) => {
+    const r = free(t);
+    expect(r.draft.buyerName).toBeUndefined();
+    expect(r.sources["注文者"]).toBeUndefined();
+    expect(r.asks.join()).toContain(`注文者のお名前（「${whole}」`);
+    expect(r.draft.children[0].name).toBe("山本はると");
+  });
+  it("英字で始まって読めない名前は「書いてありません」と言わず、書いてあるとおりに見せる", () => {
+    const r = free("保護者 AIテスト 雪子\n2年1組 AIテスト 三郎\nDVD 1枚 学校で受け取り 現金 090-0000-0000");
+    expect(r.draft).toMatchObject({ children: [{ grade: "2年", className: "1組", quantities: { d: 1 } }] });
+    expect(r.draft.buyerName).toBeUndefined();
+    expect(r.asks.join()).toContain("注文者のお名前（「AIテスト 雪子」");
+    expect(r.asks.join()).toContain("お子さまのお名前（「AIテスト 三郎」");
+  });
+  it("お子さまの名前も同じ", () => {
+    const r = free("お子さま AIテスト 三郎 2年1組\nDVD1枚 学校で 現金 母 山本花子 090-0000-0000");
+    expect(r.draft.children[0].name).toBeUndefined();
+    expect(r.asks.join()).toContain("お子さまのお名前（「AIテスト 三郎」");
+    expect(r.draft.buyerName).toBe("山本花子");
+  });
+  it.each([
+    ["母 スミス 花子 090-0000-0000\n2年1組 スミス ジョン DVD1枚 学校で 現金", "スミス 花子", "スミス ジョン"],
+    ["注文者：ブラウン さくら 090-0000-0000\n2年1組 ブラウン 健 DVD1枚 学校で 現金", "ブラウン さくら", "ブラウン 健"],
+    ["母 グエン・ラン 090-0000-0000\n2年1組 グエン・ミン DVD1枚 学校で 現金", "グエン・ラン", "グエン・ミン"],
+    ["母 山田 マリア 090-0000-0000\n2年1組 山田 レオ DVD1枚 学校で 現金", "山田 マリア", "山田 レオ"],
+  ])("カタカナの名字は、名字ごと読む：%s", (t, buyer, child) => {
+    const r = free(t);
+    expect(r.draft.buyerName).toBe(buyer);
+    expect(r.draft.children[0].name).toBe(child);
+  });
+  it.each([
+    "2年1組 山本はると DVD1枚 学校で 現金 LINE 山本花子 090-0000-0000",
+    "ブルーレイ 山本花子 090-0000-0000 2年1組 山本はると 1枚 学校で 現金",
+    "2年1組 山本はると BD1枚 学校で 現金 連絡先 TEL 山本花子 090-0000-0000",
+  ])("名前ではない英字・カタカナのあとの名前は、これまでどおり読む：%s", (t) => expect(free(t).draft.buyerName).toBe("山本花子"));
+  it("建物の名前を、名字として読まない", () => {
+    const r = free("2年1組 山本はると DVD1枚 郵送 910-0017 福井市文京2-9-1 メゾン・ド・フルール 201 山本花子 090-0000-0000 振込");
+    expect(r.draft.buyerName === undefined || r.draft.buyerName === "山本花子").toBe(true);
+  });
+});

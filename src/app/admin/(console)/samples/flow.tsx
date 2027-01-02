@@ -97,7 +97,7 @@ export function Flow({ levels: l, parts, clips, chosen, seconds, now, onSeek }: 
         {now !== undefined ? <line x1={x(now)} x2={x(now)} y1={HEAD - 4} y2={H - 26} stroke="#2b2724" strokeWidth={1.5} strokeDasharray="2 3" /> : null}
         {at !== null ? <line x1={x(at)} x2={x(at)} y1={HEAD - 4} y2={H - 26} stroke="#2b2724" strokeWidth={1} /> : null}
       </svg>
-      {names.some((v) => v.number) ? <p className="mt-1 text-xs text-muted-foreground [word-break:auto-phrase]">数字だけの所は、{onSeek ? "下の「種目の区切り」の番号です。" : ""}マウスを乗せると、種目の名前が出ます。</p> : null}
+      {names.some((v) => v.number) ? <p className="mt-1 text-xs text-muted-foreground">数字だけの所は、{onSeek ? "下の「種目の区切り」の番号です。" : ""}マウスを乗せると、種目の名前が出ます。</p> : null}
       {i !== null && at !== null ? (
         <div className="pointer-events-none absolute z-10 w-52 rounded-lg border bg-white p-2.5 text-xs shadow-lg" style={{ top: HEAD + BAND + 4, left: Math.min(Math.max(0, x(at) + 12), W - 212) }}>
           <p className="font-bold">{clock(at)}{part !== null ? `　${parts[part].title}` : ""}</p>

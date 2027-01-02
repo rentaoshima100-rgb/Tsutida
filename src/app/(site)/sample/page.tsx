@@ -1,4 +1,3 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EventView } from "@/components/events/event-view";
@@ -19,7 +18,7 @@ export default async function SamplePage() {
   return (
     <div className="space-y-6">
       <p className="rounded-xl bg-cap-soft px-4 py-3 text-[0.95rem] font-bold">
-        <KeepEnd>これは見本です。実際の行事のページは、登録コードで会員登録をしたご家庭だけが見られます。</KeepEnd>
+        これは見本です。実際の行事のページは、登録コードで会員登録をしたご家庭だけが見られます。
       </p>
       <EventView
         playbackNote={s.playback_note}

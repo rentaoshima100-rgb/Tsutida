@@ -24,7 +24,7 @@ export function LoginForm({ next }: { next: string }) {
       </Field>
       <SubmitButton size="xl" className="w-full">ログイン</SubmitButton>
       <p className="text-center text-sm">
-        <Link href="/password/reset" className="font-bold text-brand underline underline-offset-4">
+        <Link href="/password/reset" className="tap font-bold text-brand underline underline-offset-4">
           パスワードを忘れた方
         </Link>
       </p>

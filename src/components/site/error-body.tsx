@@ -14,12 +14,12 @@ export function ErrorBody({ error, retry, admin = false }: { error: unknown; ret
       <h1 className="text-2xl font-bold">ページを表示できませんでした</h1>
       <p className="leading-8">
         {admin
-          ? "通信が途切れたか、サイトの側で問題が起きています。もう一度お試しください。保存や返金の途中だったときは、その注文・行事の画面で結果を確かめてください。"
-          : "通信が途切れたか、サイトの側で問題が起きています。少し待ってから、もう一度お試しください。お支払いの途中だったときは、マイページの注文履歴とメールで、ご注文ができているかを確かめてください。"}
+          ? "通信が途切れたか、サイトの側で問題が起きています。もう一度お試しください。保存・取り消し・返金の途中だったときは、済んでいることがあります。もう一度押す前に、その注文・行事の画面で、いまの状態を確かめてください。"
+          : "通信が途切れたか、サイトの側で問題が起きています。少し待ってから、もう一度お試しください。お支払いや取り消しの途中だったときは、済んでいることがあります。もう一度押す前に、マイページの注文履歴で、いまの状態を確かめてください。"}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
-        {retry ? <Button size="lg" onClick={() => retry()}>もう一度表示する</Button> : null}
-        <Button asChild size="lg" variant="outline"><a href={admin ? "/admin" : "/mypage"}>{admin ? "ダッシュボードに戻る" : "注文履歴を見る"}</a></Button>
+        {retry ? <Button size="xl" onClick={() => retry()}>もう一度表示する</Button> : null}
+        <Button asChild size="xl" variant="outline"><a href={admin ? "/admin" : "/mypage"}>{admin ? "ダッシュボードに戻る" : "注文履歴を見る"}</a></Button>
       </div>
       {digest ? <p className="text-sm text-muted-foreground">お問い合わせのときは、この番号をお伝えください：{digest}</p> : null}
     </div>

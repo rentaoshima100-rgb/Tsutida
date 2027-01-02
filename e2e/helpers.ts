@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect, test as base, type Browser, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
 // テストからも .env.local の値（ローカルの Supabase の鍵）を読む
@@ -8,6 +8,30 @@ try {
 } catch {
   // CI などで環境変数を直接渡すとき
 }
+
+/**
+ * 1行に収める所では、改行の印（<wbr>）を消している（globals.css）。Playwright は、消えた印を空白と数えるので、
+ * ボタンの名前が「本数を 確定する」になって見つからない（Chrome が読み上げソフトに渡す名前には、空白は入らない）。
+ * テストで開く画面だけ、印を出したままにする
+ */
+export const test = base.extend<object, { browser: Browser }>({
+  browser: [
+    async ({ browser }, run) => {
+      const open = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await open(options);
+        await context.addInitScript(() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync("wbr { display: inline !important; }");
+          document.adoptedStyleSheets = [sheet];
+        });
+        return context;
+      };
+      await run(browser);
+    },
+    { scope: "worker" },
+  ],
+});
 
 /** テストの準備・確認に使う、ローカルの Supabase の管理用クライアント */
 export function serviceClient() {

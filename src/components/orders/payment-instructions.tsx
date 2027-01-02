@@ -43,7 +43,7 @@ export function PaymentInstructions({
             </ul>
           ) : null}
           {details.hostedVoucherUrl ? (
-            <a href={details.hostedVoucherUrl} target="_blank" rel="noopener" className="inline-block font-bold text-brand underline underline-offset-4 print:hidden">
+            <a href={details.hostedVoucherUrl} target="_blank" rel="noopener" className="tap font-bold text-brand underline underline-offset-4 print:hidden">
               払込票を開く（お店での払い方）
             </a>
           ) : null}
@@ -65,7 +65,7 @@ export function PaymentInstructions({
           ) : null}
           <p className="text-sm text-muted-foreground">この振込先は、あなた専用です。振込手数料はお客様のご負担です。</p>
           {details.hostedInstructionsUrl ? (
-            <a href={details.hostedInstructionsUrl} target="_blank" rel="noopener" className="inline-block font-bold text-brand underline underline-offset-4 print:hidden">
+            <a href={details.hostedInstructionsUrl} target="_blank" rel="noopener" className="tap font-bold text-brand underline underline-offset-4 print:hidden">
               振込先の案内を開く
             </a>
           ) : null}

@@ -22,6 +22,8 @@ src/app/(site)        保護者向けの画面（M01〜M08、規約、問い合�
 src/app/admin         管理画面（A01〜A17）
 src/app/api           Webhook（Stripe・SES）、定期処理、管理用の PDF・CSV
 src/lib/domain        金額・期限・コード・ふりがなの計算（画面とサーバーで共通。単体テストあり）
+src/lib/typography    日本語の文を、言葉のまとまりで分ける（行が変わってよい所を決める）
+src/lib/jsx           画面の全部の文に、行が変わってよい所の印を付ける（tsconfig の jsxImportSource。使わないファイルは先頭に「@jsxImportSource react」）
 src/lib/server        注文・決済・メール・定期処理・集計などサーバーだけで動く処理
 supabase/migrations   テーブル、RLS、関数、初期値、権限（0900 で権限をまとめて決める。関数を足す移行は、最後に 0900 と同じ内容を入れる）
 supabase/templates    Supabase Auth のメール（確認番号だけを送る）
@@ -77,6 +79,7 @@ npm run test:e2e    # 画面を通したテスト（開発サーバー・Supabas
 ```
 
 - 画面のテストは iPhone 13 の大きさで、会員登録 → 確認番号 → 登録コード → 注文 → 擬似決済 → メール、コンビニ払いの入金、管理者の TOTP ログイン、代理注文（コンビニ払い・銀行振込・現金）、チラシ PDF、売上 CSV、定期処理の認証までを通す
+- `tests/server/outside-report.test.ts` は、2027-01-02 の外のテストの報告で見つかったこと（届かない住所、本数の確定がほかの行事に効く、取り消しのあとのメールの失敗など）を、同じ条件でもう一度確かめる
 - `e2e/inspection.spec.ts` は、2026-12-26 の点検で見つかったつまずき（ログイン切れ、2つのタブ、家族で1台、登録のやり直しなど）を、同じ操作でもう一度確かめる
 - `tests/db`・`tests/server` は、ローカルの Supabase に自分用の学校・会員を作り、終わったら消す。ほかの作業と分けたいときは `TEST_DATABASE_URL`・`TEST_SERVER_SUPABASE_URL`・`TEST_SERVER_SECRET_KEY` で別の DB に向ける
 - 管理者の TOTP は、テストの最初に前回の登録を消してから登録し直す（`e2e/helpers.ts` の `resetAdminMfa`）。決まった秘密の値を使うときは `E2E_ADMIN_TOTP_SECRET` を渡す

@@ -6,6 +6,7 @@ import { CopyButton } from "@/components/admin/copy-button";
 import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Notice } from "@/components/site/notice";
+import { analyzeInquiry } from "@/lib/server/assist/inquiries";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { INQUIRY_CATEGORIES, type Finding, type InquiryCategory } from "@/lib/domain/assist/inquiry";
@@ -23,8 +24,12 @@ export default async function InquiryPage(props: PageProps<"/admin/inquiries/[id
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const { data: q } = await createAdminClient().from("inquiries").select("*").eq("id", id).maybeSingle();
   if (!q) notFound();
-  const findings = q.findings as Finding[];
   const isOpen = q.status === "open";
+  const saved = q.findings as Finding[];
+  // 届いたあとに返金・発送などで注文の状況が変わると、調べたことも下書きも古くなる。開くたびに、いまの状況で調べ直して比べる
+  const fresh = isOpen && q.checked_at ? await analyzeInquiry({ fromName: q.from_name, fromEmail: q.from_email, subject: q.subject, body: q.body }, { useAi: false }).catch(() => null) : null;
+  const changed = Boolean(fresh && JSON.stringify(fresh.findings) !== JSON.stringify(saved));
+  const findings = changed ? fresh!.findings : saved;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -55,12 +60,18 @@ export default async function InquiryPage(props: PageProps<"/admin/inquiries/[id
                 ))}
               </ul>
             )}
-            {q.checked_at ? <p className="mt-3 text-xs text-muted-foreground">{formatJstCompact(q.checked_at)} の時点の記録です</p> : null}
+            {q.checked_at ? <p className="mt-3 text-xs text-muted-foreground">{changed ? "いまの注文の状況です（届いたときから変わっています）" : `${formatJstCompact(q.checked_at)} に調べました${isOpen ? "。いまも同じです" : ""}`}</p> : null}
           </Panel>
         </div>
         <Panel title={isOpen ? `返信の下書き（${q.drafted_by === "ai" ? "AI が言い回しを整えました" : "決まった形の文"}）` : "返信"}>
           {isOpen ? (
             <>
+              {changed ? (
+                <Notice tone="warning" title="この下書きは、前の状況で書いたものです" className="mb-3">
+                  <p>届いたあとに、注文の状況が変わっています。</p>
+                  <ActionForm action={recheckInquiry.bind(null, q.id)} confirm="いまの注文の状況で、下書きを作り直します。下の欄で書き直した文は消えます。よろしいですか？" className="mt-2"><SubmitButton size="sm" variant="outline">いまの状況で下書きを作り直す</SubmitButton></ActionForm>
+                </Notice>
+              ) : null}
               <ActionForm key={q.checked_at ?? ""} unsaved="返信" action={sendReply.bind(null, q.id)} confirm="この内容でメールを送ります。取り消せません。宛先と本文を確かめましたか？" className="space-y-3 text-sm">
                 <label className="block space-y-1"><span className="block text-xs text-muted-foreground">宛先</span><input name="to" type="email" defaultValue={q.from_email} className={`${inputClass} w-full`} /></label>
                 <label className="block space-y-1"><span className="block text-xs text-muted-foreground">件名</span><input name="subject" defaultValue={q.draft_subject} maxLength={200} className={`${inputClass} w-full`} /></label>

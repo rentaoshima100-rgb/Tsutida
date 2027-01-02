@@ -13,7 +13,8 @@ export const NO_MAIL_EXPIRED = "支払い期限が切れて取り消しになり
 
 async function change(orderId: string, edit: (reasons: string[]) => string[]) {
   const admin = createAdminClient();
-  const { data } = await admin.from("orders").select("needs_attention").eq("id", orderId).maybeSingle();
+  const { data, error } = await admin.from("orders").select("needs_attention").eq("id", orderId).maybeSingle();
+  if (error) throw new Error(`orders.needs_attention: ${error.message}`); // 読めなかったのを「注文がない」と間違えて、黙って終わらない
   if (!data) return;
   const before = data.needs_attention ? data.needs_attention.split(SEPARATOR) : [];
   const after = edit(before);

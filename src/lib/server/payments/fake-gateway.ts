@@ -67,6 +67,8 @@ export class FakeGateway implements PaymentGateway {
   }
 
   async createRefund(p: RefundParams) {
-    return { id: `fake_re_${p.refundId}`, status: "succeeded" as const };
+    // 本物と同じように、コンビニ払い・銀行振込は、返金先の口座を入れてもらうまで「手続き中」になる
+    const needsAccount = p.method === "konbini" || p.method === "bank_transfer";
+    return { id: `fake_re_${p.refundId}`, status: needsAccount ? ("pending" as const) : ("succeeded" as const) };
   }
 }

@@ -15,7 +15,7 @@ export function EventFields({
   lockDeadline,
 }: {
   event?: EventRow | null;
-  schools: { id: string; name: string }[];
+  schools: { id: string; label: string }[];
   defaultYear: number;
   /** 設定の「お届け予定の初期値」 */
   defaultNote: string;
@@ -39,7 +39,7 @@ export function EventFields({
       {L("学校・園", (
         <select key={event?.school_id} name="schoolId" defaultValue={event?.school_id ?? ""} className={`${selectClass} w-full`} disabled={Boolean(event)}>
           <option value="" disabled>選ぶ</option>
-          {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {schools.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       ))}
       {event ? <input type="hidden" name="schoolId" value={event.school_id} /> : null}

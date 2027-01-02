@@ -28,7 +28,7 @@ export const metadata: Metadata = { title: "見本の動画" };
 function told(v: Verdict, a: string, b: string): string {
   if (v.kind === "few") return `まだ分かりません（少ないほうに、あと${v.more}家庭ほど）`;
   if (v.kind === "even") return v.more && v.more <= 300 ? `いまの数では、差があるとは言えません（あと${v.more}家庭ずつほどで分かる見込み）` : "差があるとは言えません（あっても、わずかです）";
-  return `${v.better === "a" ? a : b}のほうが、${v.points}ポイント多く買っています`;
+  return `${v.better === "a" ? a : b}のほうが、100家庭につき${v.points}家庭多く買っています`;
 }
 
 function RateCell({ r }: { r: { shown: number; ordered: number } }) {
@@ -51,10 +51,10 @@ function List({ rows, byEvent, enabled }: { rows: SampleRow[]; byEvent: boolean;
         <li key={s.id} className="grid gap-x-4 gap-y-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] lg:grid-cols-[9rem_minmax(0,1fr)_11rem_auto] lg:items-center">
           <div className="w-full max-w-56 sm:w-36"><MiniVideo src={s.url} poster={s.posterUrl} title={s.title} /></div>
           <div className="min-w-0">
-            <p className="font-bold [word-break:auto-phrase]">{s.title}</p>
+            <p className="font-bold">{s.title}</p>
             {byEvent ? <p className="text-xs text-muted-foreground"><Link href={`/admin/samples?event=${s.eventId}`} className="underline">{s.schoolName}「{s.eventName}」</Link></p> : null}
-            <p className="text-xs text-muted-foreground [word-break:auto-phrase]">{SCENES[s.scene]}　{clock(s.start)}から{Math.round(s.seconds)}秒　{s.hasSound ? "音あり" : "音なし"}　{s.grades.length ? `${s.grades.join("・")}の家庭に` : "全員に"}</p>
-            <p className="mt-0.5 text-xs tabular-nums [word-break:auto-phrase]">{s.shown > 0 ? `出した ${s.shown}家庭のうち、再生 ${s.played}・最後まで ${s.finished}` : "まだ、見本を出した家庭がありません"}</p>
+            <p className="text-xs text-muted-foreground">{SCENES[s.scene]}　{clock(s.start)}から{Math.round(s.seconds)}秒　{s.hasSound ? "音あり" : "音なし"}　{s.grades.length ? `${s.grades.join("・")}の家庭に` : "全員に"}</p>
+            <p className="mt-0.5 text-xs tabular-nums">{s.shown > 0 ? `出した ${s.shown}家庭のうち、再生 ${s.played}・最後まで ${s.finished}` : "まだ、見本を出した家庭がありません"}</p>
           </div>
           <div className="sm:col-start-2 lg:col-start-auto">{s.shown > 0 ? <><span className="block text-xs text-muted-foreground">出したあとに買った割合</span><RateCell r={s} /></> : null}</div>
           <div className="flex flex-wrap items-center gap-2 sm:col-start-2 lg:col-start-auto lg:flex-col lg:items-end">
@@ -76,25 +76,25 @@ function Scenes({ report, demo }: { report: Pick<SampleReport, "scenes" | "pairs
         <h3 className="text-sm font-bold">見本を出すと、買ってもらいやすくなるか</h3>
         {effect ? (
           <>
-            <p className="mt-1 text-base font-bold [word-break:auto-phrase]">{told(effect.verdict, "見本を出した家庭", "見本を出していない家庭")}</p>
+            <p className="mt-1 text-base font-bold">{told(effect.verdict, "見本を出した家庭", "見本を出していない家庭")}</p>
             <div className="mt-2 grid max-w-xl gap-3 text-sm sm:grid-cols-2">
               <div><span className="text-xs text-muted-foreground">見本を出した家庭</span><RateCell r={{ shown: effect.shown.n, ordered: effect.shown.k }} /></div>
               <div><span className="text-xs text-muted-foreground">見本を出していない家庭</span><RateCell r={{ shown: effect.none.n, ordered: effect.none.k }} /></div>
             </div>
           </>
-        ) : <p className="mt-1 text-sm text-muted-foreground [word-break:auto-phrase]">比べる相手がまだありません。下の「出し方」で「半分の家庭には出さない」を入れると、出した家庭と出していない家庭を比べられます。</p>}
+        ) : <p className="mt-1 text-sm text-muted-foreground">比べる相手がまだありません。下の「出し方」で「半分の家庭には出さない」を入れると、出した家庭と出していない家庭を比べられます。</p>}
       </div>
       <div className="border-t pt-4">
         <h3 className="text-sm font-bold">どの場面が効いているか</h3>
         {scenes.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">見本を出すと、場面の種類ごとにまとめて出ます。</p> : (
           <>
             {pairs.length > 0 ? (
-              <ul className="mt-1 space-y-1">{pairs.slice(0, 3).map((p) => <li key={p.a + p.b} className="[word-break:auto-phrase]"><span className="text-sm text-muted-foreground">「{SCENES[p.a]}」と「{SCENES[p.b]}」：</span><b className="block sm:inline">{told(p.verdict, `「${SCENES[p.a]}」`, `「${SCENES[p.b]}」`)}</b></li>)}</ul>
-            ) : <p className="mt-1 text-sm [word-break:auto-phrase]">同じ行事で、場面の違う見本を2つ出すと、どちらが効くかを比べられます。</p>}
+              <ul className="mt-1 space-y-1">{pairs.slice(0, 3).map((p) => <li key={p.a + p.b}><span className="text-sm text-muted-foreground">「{SCENES[p.a]}」と「{SCENES[p.b]}」：</span><b className="block sm:inline">{told(p.verdict, `「${SCENES[p.a]}」`, `「${SCENES[p.b]}」`)}</b></li>)}</ul>
+            ) : <p className="mt-1 text-sm">同じ行事で、場面の違う見本を2つ出すと、どちらが効くかを比べられます。</p>}
             <ul className="mt-3 divide-y border-t text-sm">
               {scenes.map((s) => (
                 <li key={s.scene} className="grid gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:items-center">
-                  <span><b className="block [word-break:auto-phrase]">{SCENES[s.scene]}</b><span className="text-xs text-muted-foreground tabular-nums">見本 {s.samples}本{s.shown ? `・再生した家庭 ${pct(s.played / s.shown)}` : ""}</span></span>
+                  <span><b className="block">{SCENES[s.scene]}</b><span className="text-xs text-muted-foreground tabular-nums">見本 {s.samples}本{s.shown ? `・再生した家庭 ${pct(s.played / s.shown)}` : ""}</span></span>
                   {s.shown > 0 ? <span><span className="block text-xs text-muted-foreground">出したあとに買った割合</span><RateCell r={s} /></span> : <span className="text-xs text-muted-foreground">まだ、見本を出した家庭がありません</span>}
                 </li>
               ))}
@@ -102,7 +102,7 @@ function Scenes({ report, demo }: { report: Pick<SampleReport, "scenes" | "pairs
           </>
         )}
       </div>
-      {demo ? null : <p className="text-xs text-muted-foreground [word-break:auto-phrase]">数えるのは家庭の数だけで、だれが見たかは出しません。見本を出す前に注文していたご家庭は入れません。うすい字は、{LEAST}家庭より少ない所です。場面どうしは、同じ行事の家庭を分けて見せた分だけで比べています（行事が違うと、もともと買う割合が違うため）。</p>}
+      {demo ? null : <p className="text-xs text-muted-foreground">数えるのは家庭の数だけで、だれが見たかは出しません。見本を出す前に注文していたご家庭は入れません。うすい字は、{LEAST}家庭より少ない所です。場面どうしは、同じ行事の家庭を分けて見せた分だけで比べています（行事が違うと、もともと買う割合が違うため）。</p>}
     </div>
   );
 }
@@ -146,14 +146,14 @@ export default async function SamplesPage(props: PageProps<"/admin/samples">) {
             </Panel>
             {own.length > 0 ? (
               <Panel title="この行事の見本">
-                {ownPairs.length > 0 ? <p className="mb-2 text-base font-bold [word-break:auto-phrase]">{told(ownPairs[0].verdict, `「${SCENES[ownPairs[0].a]}」を見せた家庭`, `「${SCENES[ownPairs[0].b]}」を見せた家庭`)}</p> : own.filter((r) => r.live).length === 1 ? <p className="mb-2 text-sm [word-break:auto-phrase]">もう1つ出すと、家庭を半分ずつに分けて見せて、どちらがよく買われるかを比べられます。</p> : null}
+                {ownPairs.length > 0 ? <p className="mb-2 text-base font-bold">{told(ownPairs[0].verdict, `「${SCENES[ownPairs[0].a]}」を見せた家庭`, `「${SCENES[ownPairs[0].b]}」を見せた家庭`)}</p> : own.filter((r) => r.live).length === 1 ? <p className="mb-2 text-sm">もう1つ出すと、家庭を半分ずつに分けて見せて、どちらがよく買われるかを比べられます。</p> : null}
                 <List rows={own} byEvent={false} enabled={enabled} />
               </Panel>
             ) : null}
           </>
         )
       ) : (
-        <Notice tone="info" title="上で行事を選ぶと、動画を調べられます"><span className="[word-break:auto-phrase]">動画を選ぶと、歓声の大きい所・大勢の顔が見える所などを見つけて、見本の候補を出します。動画はパソコンの中だけで調べます。</span></Notice>
+        <Notice tone="info" title="上で行事を選ぶと、動画を調べられます"><span>動画を選ぶと、歓声の大きい所・大勢の顔が見える所などを見つけて、見本の候補を出します。動画はパソコンの中だけで調べます。</span></Notice>
       )}
 
       <Panel title={`結果（${fy}年度の全部の行事）`} actions={<Link href={`?${new URLSearchParams({ ...(eventId ? { event: eventId } : {}), ...(demoNumbers ? {} : { demo: "1" }) })}`} className="text-sm text-brand underline" scroll={false}>{demoNumbers ? "自分の数字に戻る" : "見本の数字で見る"}</Link>}>
@@ -165,10 +165,10 @@ export default async function SamplesPage(props: PageProps<"/admin/samples">) {
       <Panel title="出し方">
         <ActionForm action={saveSampleSettings} unsaved="見本の出し方" className="space-y-3 text-sm">
           <label className="flex items-start gap-2 font-bold"><input type="checkbox" name="enabled" defaultChecked={enabled} className="mt-0.5 size-4" />見本の動画を、保護者のページに出す</label>
-          <label className="flex items-start gap-2"><input type="checkbox" name="compare" defaultChecked={compare} className="mt-0.5 size-4" /><span className="[word-break:auto-phrase]">効き目を確かめるため、半分の家庭には出さない<span className="block text-xs text-muted-foreground">はじめの数行事だけで十分です。効くと分かったら外してください。</span></span></label>
+          <label className="flex items-start gap-2"><input type="checkbox" name="compare" defaultChecked={compare} className="mt-0.5 size-4" /><span>効き目を確かめるため、半分の家庭には出さない<span className="block text-xs text-muted-foreground">はじめの数行事だけで十分です。効くと分かったら外してください。</span></span></label>
           <div className="space-y-2 rounded-lg bg-warn-soft p-3">
             <p className="font-bold">オンにする前に</p>
-            <ol className="list-decimal space-y-1 pl-5 [word-break:auto-phrase]">
+            <ol className="list-decimal space-y-1 pl-5">
               <li>学校・園に、会員のページで短い動画を見せてよいか聞く（DVDを売る許可とは別に）</li>
               <li>音を入れるなら、流れている曲を使ってよいか確かめる（はじめは音なしにしてあります）</li>
               <li>プライバシーポリシーに「見本の動画を見たかどうかを記録し、見本選びに使います」と足す</li>

@@ -1,9 +1,11 @@
+/** @jsxImportSource react */
 import "server-only";
 import path from "node:path";
-import { Font, renderToBuffer, StyleSheet } from "@react-pdf/renderer";
+import { Font, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import QRCode from "qrcode";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { toSjisText } from "@/lib/domain/text";
+import { phrases } from "@/lib/typography/phrases";
 
 // PDF はサーバーでその場で作り、保存しない（13章）。日本語フォントは Noto Sans JP（OFL）
 
@@ -11,6 +13,17 @@ import { toSjisText } from "@/lib/domain/text";
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 const NO_LINE_START = new Set(Array.from("、。，．・：；？！）〕］｝〉》」』】ゝゞーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々…‥,.)]}!?％%"));
 const NO_LINE_END = new Set(Array.from("（〔［｛〈《「『【([{"));
+
+/** 1文字ずつに分ける。行頭に「）」「。」などが来ない・行末に「（」などが残らないよう、その文字は前の文字とまとめる（禁則） */
+function letters(word: string): string[] {
+  const parts: string[] = [];
+  for (const c of Array.from(word)) {
+    const prev = parts[parts.length - 1];
+    if (prev !== undefined && (NO_LINE_START.has(c) || NO_LINE_END.has(prev.slice(-1)))) parts[parts.length - 1] = prev + c;
+    else parts.push(c);
+  }
+  return parts;
+}
 
 let registered = false;
 export function ensureFonts() {
@@ -23,18 +36,8 @@ export function ensureFonts() {
       { src: path.join(dir, "NotoSansJP-Bold.ttf"), fontWeight: "bold" },
     ],
   });
-  // 日本語は語の切れ目に空白がないので、1文字ずつ折り返せるようにする（ハイフンは付けない）。
-  // 行頭に「）」「。」などが来ない・行末に「（」などが残らないよう、その文字は前の文字とまとめる（禁則）
-  Font.registerHyphenationCallback((word) => {
-    if (!CJK.test(word)) return [word];
-    const parts: string[] = [];
-    for (const c of Array.from(word)) {
-      const prev = parts[parts.length - 1];
-      if (prev !== undefined && (NO_LINE_START.has(c) || NO_LINE_END.has(prev.slice(-1)))) parts[parts.length - 1] = prev + c;
-      else parts.push(c);
-    }
-    return parts.flatMap((p) => [p, ""]);
-  });
+  // 日本語は語の切れ目に空白がないので、1文字ずつ折り返せるようにする（間の "" は、折った所に「-」を付けないため）
+  Font.registerHyphenationCallback((word) => (CJK.test(word) ? letters(word).flatMap((p) => [p, ""]) : [word]));
   registered = true;
 }
 
@@ -46,6 +49,26 @@ export const base = StyleSheet.create({
   small: { fontSize: 8 },
   bold: { fontWeight: "bold" },
 });
+
+type Style = ComponentProps<typeof View>["style"];
+
+/**
+ * 文章と、長くなる題。画面と同じ決まりで、言葉の途中（「くださ｜い」）で行が変わらないように、まとまりごとに並べる。
+ * react-pdf は漢字・かな・カナの境目で文を切ってから行を決めるので、1つの Text に「折ってよい所」だけを伝えることはできない。
+ * box：外側のすき間など
+ */
+export function Para({ children, style, box }: { children: string; style?: Style; box?: Style }) {
+  return (
+    <View style={box}>
+      {children.split("\n").map((line, i) => (
+        <View key={i} style={{ flexDirection: "row", flexWrap: "wrap" }}>
+          {/* まとまりの終わりの空白は、そのままだと消える */}
+          {phrases(line || " ").map((p, j) => <Text key={j} style={[{ maxWidth: "100%" }, ...(Array.isArray(style) ? style : style ? [style] : [])]}>{p.text.replaceAll(" ", "\u00a0")}</Text>)}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export async function qrDataUrl(text: string): Promise<string> {
   return QRCode.toDataURL(text, { errorCorrectionLevel: "M", margin: 1, width: 300 });

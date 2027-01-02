@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import "server-only";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { base } from "./base";

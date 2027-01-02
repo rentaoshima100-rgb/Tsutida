@@ -5,8 +5,8 @@ import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
 import { WorkSteps } from "@/components/admin/work-steps";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
-import { KeepEnd } from "@/components/site/keep-end";
 import { Notice } from "@/components/site/notice";
+import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { lateWaitingEvents, productionSummary, type ProductionRow } from "@/lib/server/fulfillment";
 import { productionFixAt } from "@/lib/domain/deadlines";
@@ -55,13 +55,22 @@ export default async function ProductionPage(props: PageProps<"/admin/production
       <EventPicker value={eventId} />
       {event && summary ? (
         <>
+          {/* 「制作中」にしたあと、次にどこへ行くか */}
+          {summary.next.school + summary.next.mail > 0 ? (
+            <Notice tone="success" title={`「制作中」が ${summary.next.school + summary.next.mail} 枚あります。焼き終わったら、次へ進んでください`}>
+              <span className="mt-2 flex flex-wrap gap-2">
+                {summary.next.school > 0 ? <Button asChild size="lg"><Link href={`/admin/sorting?event=${event.id}`}>仕分けの画面へ（学校・園に渡す {summary.next.school} 枚）</Link></Button> : null}
+                {summary.next.mail > 0 ? <Button asChild size="lg"><Link href={`/admin/shipping?event=${event.id}`}>発送の画面へ（郵送 {summary.next.mail} 枚）</Link></Button> : null}
+              </span>
+            </Notice>
+          ) : null}
           <Panel title={`通常の注文　${event.school.name} ${event.name}`}>
             {event.production_fixed_at ? (
               <Notice tone="success" title={`本数が確定しました（${formatJstCompact(event.production_fixed_at)}）`} className="mb-3" />
             ) : productionFixAt(event.deadline_at) < new Date() ? (
               <Notice tone="warning" title={`本数の確定の日時（${formatJstCompact(productionFixAt(event.deadline_at))}）を過ぎましたが、まだ確定していません`} className="mb-3">
-                <KeepEnd>自動の処理（1時間ごと）が遅れているようです。下のボタンで、いま確定できます。確定すると「制作中」にできます。</KeepEnd>
-                <ActionForm action={fixNow.bind(null, event.id)} className="mt-2"><SubmitButton>いま本数を確定する</SubmitButton></ActionForm>
+                自動の処理（1時間ごと）が遅れているようです。下のボタンで、この行事の本数だけを、いま確定できます。確定すると「制作中」にできます。
+                <ActionForm action={fixNow.bind(null, event.id)} confirm={`${event.school.name}「${event.name}」の本数を、いま確定します。元には戻せません。よろしいですか？\n（ほかの行事は変わりません）`} className="mt-2"><SubmitButton>この行事の本数を確定する</SubmitButton></ActionForm>
               </Notice>
             ) : (
               <Notice tone="info" title={`本数の確定：${formatJstCompact(productionFixAt(event.deadline_at))}`} className="mb-3">確定までは、支払い待ちの分を見込みとして別に数えています。</Notice>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHeader, inputClass, selectClass } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { createAdminClient } from "@/lib/supabase/server";
 import { searchFilter, searchPatterns } from "@/lib/domain/text";
 import { fiscalYearOf, formatJstCompact } from "@/lib/domain/time";
@@ -24,7 +25,7 @@ export default async function MembersPage(props: PageProps<"/admin/members">) {
     const patterns = searchPatterns(q);
     query = patterns.length ? query.or(searchFilter(["full_name", "full_name_kana", "email", "phone"], patterns)) : query.is("id", null);
   }
-  const [{ data: members, count }, { data: schools }] = await Promise.all([query, admin.from("schools").select("id, name").order("name")]);
+  const [{ data: members, count }, schools] = await Promise.all([query, schoolOptions()]);
   const year = fiscalYearOf(new Date());
   return (
     <div className="space-y-4">
@@ -38,7 +39,7 @@ export default async function MembersPage(props: PageProps<"/admin/members">) {
       <form action="/api/admin/members" className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <p className="w-full font-bold">会員名簿を出力する（CSV）</p>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
-          <select name="school" defaultValue="" className={selectClass}><option value="">すべて</option>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <select name="school" defaultValue="" className={selectClass}><option value="">すべて</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
         </label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">年度</span>
           <select name="fy" defaultValue="" className={selectClass}><option value="">すべて</option>{[year + 1, year, year - 1, year - 2, year - 3].map((y) => <option key={y} value={y}>{y}年度</option>)}</select>

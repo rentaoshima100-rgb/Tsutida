@@ -51,7 +51,7 @@ export function SignupForm({ next, consentLabel, draft }: { next: string; consen
         <Input id="phone" name="phone" type="tel" autoComplete="tel" inputMode="tel" defaultValue={v.phone} className={bigInput} aria-invalid={Boolean(e.phone)} />
       </Field>
       <div className="space-y-3 rounded-xl border border-border p-4">
-        <label className="flex items-start gap-3">
+        <label className="flex items-start gap-3 py-2">
           <input type="checkbox" name="terms" className="mt-1 size-5 accent-[var(--brand)]" aria-invalid={Boolean(e.terms)} />
           <span>
             <Link href="/legal/terms" target="_blank" className="font-bold text-brand underline underline-offset-4">利用規約</Link>
@@ -61,7 +61,7 @@ export function SignupForm({ next, consentLabel, draft }: { next: string; consen
           </span>
         </label>
         {e.terms ? <p className="text-sm font-bold text-danger">{e.terms}</p> : null}
-        <label className="flex items-start gap-3">
+        <label className="flex items-start gap-3 py-2">
           <input type="checkbox" name="marketing" defaultChecked={v.marketing === "on"} className="mt-1 size-5 accent-[var(--brand)]" />
           <span>
             {consentLabel}（任意）

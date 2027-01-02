@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { OrderLines } from "@/components/orders/order-lines";
 import { PaymentInstructions } from "@/components/orders/payment-instructions";
+import { CheckingPayment } from "@/components/site/checking-payment";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { requireMember } from "@/lib/server/auth";
@@ -20,14 +21,7 @@ export default async function CompletePage(props: PageProps<"/orders/[orderNo]/c
 
   if (order.payment_status === "canceled" || order.payment_status === "refunded") redirect(`/mypage/orders/${order.order_no}`);
   if (order.payment_status === "draft") {
-    return (
-      <div className="space-y-4">
-        <meta httpEquiv="refresh" content="3" />
-        <h1 className="text-2xl font-bold">お支払いを確認しています</h1>
-        <p>このままお待ちください。数秒で画面が切り替わります。</p>
-        <p className="text-sm text-muted-foreground">注文番号：{order.order_no}</p>
-      </div>
-    );
+    return <CheckingPayment poll orderNo={order.order_no} />;
   }
   return (
     <div className="space-y-6">

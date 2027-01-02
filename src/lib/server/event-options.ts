@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
+import { schoolOptions } from "./school-options";
 
 export type EventOption = { id: string; name: string; status: string; fiscalYear: number; schoolId: string; schoolName: string };
 
@@ -7,6 +8,7 @@ export type EventOption = { id: string; name: string; status: string; fiscalYear
 export async function eventOptions(opts: { includeDraft?: boolean; publishedOnly?: boolean } = {}): Promise<EventOption[]> {
   const admin = createAdminClient();
   const out: EventOption[] = [];
+  const labels = new Map((await schoolOptions()).map((s) => [s.id, s.label]));
   for (let from = 0; ; from += 1000) {
     let q = admin
       .from("events")
@@ -19,7 +21,7 @@ export async function eventOptions(opts: { includeDraft?: boolean; publishedOnly
     else if (!opts.includeDraft) q = q.neq("status", "draft");
     const { data, error } = await q;
     if (error) throw error;
-    out.push(...(data ?? []).map((e) => ({ id: e.id, name: e.name, status: e.status, fiscalYear: e.fiscal_year, schoolId: e.school_id, schoolName: e.school.name })));
+    out.push(...(data ?? []).map((e) => ({ id: e.id, name: e.name, status: e.status, fiscalYear: e.fiscal_year, schoolId: e.school_id, schoolName: labels.get(e.school_id) ?? e.school.name })));
     if (!data || data.length < 1000) break;
   }
   return out;

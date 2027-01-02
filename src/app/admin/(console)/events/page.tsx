@@ -1,9 +1,9 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, inputClass, selectClass } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { createAdminClient } from "@/lib/supabase/server";
 import { orderWindow } from "@/lib/domain/deadlines";
 import { EVENT_STATUS_LABEL } from "@/lib/domain/status";
@@ -20,8 +20,8 @@ export default async function EventsAdminPage(props: PageProps<"/admin/events">)
   const year = Number(sp.year ?? fiscalYearOf(new Date()));
   const school = typeof sp.school === "string" ? sp.school : "";
   const admin = createAdminClient();
-  const { data: schools } = await admin.from("schools").select("id, name").order("name");
-  let q = admin.from("events").select("id, name, status, sale_starts_at, deadline_at, late_enabled, late_until, production_fixed_at, school:schools!inner(name)").eq("fiscal_year", year).order("sale_starts_at", { ascending: false });
+  const schools = await schoolOptions();
+  let q = admin.from("events").select("id, name, status, sale_starts_at, deadline_at, late_enabled, late_until, production_fixed_at, school_id, school:schools!inner(name)").eq("fiscal_year", year).order("sale_starts_at", { ascending: false });
   if (school) q = q.eq("school_id", school);
   const { data: events } = await q;
   const now = new Date();
@@ -31,7 +31,7 @@ export default async function EventsAdminPage(props: PageProps<"/admin/events">)
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">年度</span><input name="year" type="number" defaultValue={year} className={`${inputClass} w-24`} /></label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
-          <select name="school" defaultValue={school} className={selectClass}><option value="">すべて</option>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <select name="school" defaultValue={school} className={selectClass}><option value="">すべて</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
         </label>
         <Button type="submit" variant="outline">表示</Button>
       </form>
@@ -41,7 +41,7 @@ export default async function EventsAdminPage(props: PageProps<"/admin/events">)
           <tbody>
             {(events ?? []).map((e) => (
               <tr key={e.id} className="border-t">
-                <td className="px-3 py-2"><KeepEnd>{e.school.name}</KeepEnd></td>
+                <td className="px-3 py-2">{schools.find((s) => s.id === e.school_id)?.label ?? e.school.name}</td>
                 <td><Link href={`/admin/events/${e.id}`} className="font-bold text-brand underline">{e.name}</Link></td>
                 <td>{formatJstCompact(e.sale_starts_at)}</td>
                 <td>{formatJstCompact(e.deadline_at)}{e.production_fixed_at ? <span className="ml-1 rounded bg-surface px-1 text-xs">本数確定</span> : null}</td>

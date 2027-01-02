@@ -54,7 +54,7 @@ function RateList({ head, rows, mean }: { head: string; rows: Row[]; mean: numbe
 }
 
 const says = (v: Verdict) =>
-  v.kind === "few" ? "まだ人数が少ないので分かりません" : v.kind === "even" ? (v.uneven ? "行事ごとの差が大きく、まだ言えません" : "差があるとは言えません") : <>{v.better === "a" ? "入っている" : "入っていない"}行事のほうが <span className="whitespace-nowrap">{v.points}ポイント高い</span></>;
+  v.kind === "few" ? "まだ人数が少ないので分かりません" : v.kind === "even" ? (v.uneven ? "行事ごとの差が大きく、まだ言えません" : "差があるとは言えません") : <>{v.better === "a" ? "入っている" : "入っていない"}行事のほうが、<span className="whitespace-nowrap">100人につき</span><span className="whitespace-nowrap">{v.points}人多く買っている</span></>;
 
 // 売れ筋：行事の種類・学年・種目・映っている長さと、買った割合
 export default async function InsightsPage(props: PageProps<"/admin/insights">) {
@@ -98,7 +98,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
         {demo ? <input type="hidden" name="demo" value="1" /> : null}
         <Link href={link({ demo: demo ? null : "1" })} className="ml-auto rounded-lg border px-3 py-1.5 hover:bg-accent">{demo ? "自分の数字に戻る" : "見本の数字で見る"}</Link>
       </form>
-      {demo ? <Notice tone="warning" title="これは見本の数字です"><span className="[word-break:auto-phrase]">1年分がたまるとどう見えるかを出しています。学校・園の名前も数字も作り物です。</span></Notice> : null}
+      {demo ? <Notice tone="warning" title="これは見本の数字です"><span>1年分がたまるとどう見えるかを出しています。学校・園の名前も数字も作り物です。</span></Notice> : null}
       {events.length === 0 ? (
         <Notice tone="info" title={closed.length > 0 ? "締切の済んだ行事に、登録したお子さまがいません" : "まだ、締切の済んだ行事がありません"}>
           {open > 0 ? `受付中の行事が ${open} 件あります。締切が過ぎると、ここに出ます。` : "行事を売り終えると、ここに出ます。"}どう見えるかは「見本の数字で見る」で確かめられます。
@@ -113,17 +113,17 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
           </div>
 
           <Panel title="分かったこと" actions={<Link href="/admin/samples" className="text-sm text-brand underline">見本の動画で、どこを見せるか選ぶ</Link>}>
-            {found.length === 0 ? <p className="text-sm text-muted-foreground [word-break:auto-phrase]">まだ、はっきり言えることはありません。行事が増えると、偶然ではなさそうな差だけを、ここに文で出します。</p> : (
+            {found.length === 0 ? <p className="text-sm text-muted-foreground">まだ、はっきり言えることはありません。行事が増えると、偶然ではなさそうな差だけを、ここに文で出します。</p> : (
               <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
                 {[...new Set(found.map((f) => f.schoolKind))].map((k) => (
                   <div key={k}>
                     {present.length > 1 ? <h3 className="mb-1 text-sm font-bold text-muted-foreground">{SCHOOL_KIND_LABEL[k]}</h3> : null}
-                    <ul className="space-y-1 text-sm">{found.filter((f) => f.schoolKind === k).map((f) => <li key={f.text} className="pl-[1em] -indent-[1em] font-bold [word-break:auto-phrase]">・{f.text}</li>)}</ul>
+                    <ul className="space-y-1 text-sm">{found.filter((f) => f.schoolKind === k).map((f) => <li key={f.text} className="pl-[1em] -indent-[1em] font-bold">・{f.text}</li>)}</ul>
                   </div>
                 ))}
               </div>
             )}
-            {found.some((f) => f.partial) ? <p className="mt-3 text-xs text-muted-foreground [word-break:auto-phrase]">学年は、2つ以上の学年が出た行事だけで比べています。1つの学年だけの行事（卒園式など）は入れていないので、下の「学年ごと」の表とは数字が少し違います。</p> : null}
+            {found.some((f) => f.partial) ? <p className="mt-3 text-xs text-muted-foreground">学年は、2つ以上の学年が出た行事だけで比べています。1つの学年だけの行事（卒園式など）は入れていないので、下の「学年ごと」の表とは数字が少し違います。</p> : null}
           </Panel>
 
           {[...present, ...(events.some((e) => e.schoolKind === "general") ? (["general"] as const) : [])].map((k) => {
@@ -168,7 +168,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
                         ))}
                       </tbody>
                     </table>
-                    {table.some((r) => r.cells.some((c) => c && small(c.children))) ? <p className="mt-2 text-xs text-muted-foreground [word-break:auto-phrase]">うすい字は、登録した子が{SMALL}人より少ない所です（1人の違いで割合が大きく動きます）。</p> : null}
+                    {table.some((r) => r.cells.some((c) => c && small(c.children))) ? <p className="mt-2 text-xs text-muted-foreground">うすい字は、登録した子が{SMALL}人より少ない所です（1人の違いで割合が大きく動きます）。</p> : null}
                   </div>
                 ) : null}
               </Panel>
@@ -177,7 +177,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
 
           <Panel title="種目・演目のある・なし">
             {tags.length === 0 ? (
-              <p className="text-sm text-muted-foreground [word-break:auto-phrase]">同じ種類の行事で、その種目が入っているものと入っていないものが、3つずつたまると出ます。「収録内容」に種目を書いておくと、自動で数えます。</p>
+              <p className="text-sm text-muted-foreground">同じ種類の行事で、その種目が入っているものと入っていないものが、3つずつたまると出ます。「収録内容」に種目を書いておくと、自動で数えます。</p>
             ) : (
               <>
                 <ul className="divide-y text-sm">
@@ -187,25 +187,25 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
                       <b className="col-span-2 lg:col-span-1">{t.tag}<span className="ml-2 font-normal text-muted-foreground lg:hidden">{present.length > 1 ? `${SHORT[t.schoolKind]}の` : ""}{t.kind}</span></b>
                       <span className="hidden lg:block">{t.kind}{present.length > 1 ? <span className="block text-xs text-muted-foreground">{SHORT[t.schoolKind]}</span> : null}</span>
                       {[{ name: "入っている", r: t.with }, { name: "入っていない", r: t.without }].map((x) => <span key={x.name} className="tabular-nums lg:text-right"><span className="mr-1.5 text-xs text-muted-foreground lg:hidden">{x.name}</span><b>{pct(rateOf(rate(x.r)))}</b><span className="block whitespace-nowrap text-xs text-muted-foreground">{x.r.events}行事・{x.r.children.toLocaleString()}人</span></span>)}
-                      <span className="col-span-2 [word-break:auto-phrase] lg:col-span-1">{t.verdict.kind === "apart" ? <span className="mr-1.5 whitespace-nowrap rounded border border-ink px-1.5 py-0.5 text-xs font-bold">差あり</span> : null}{says(t.verdict)}</span>
+                      <span className="col-span-2 lg:col-span-1">{t.verdict.kind === "apart" ? <span className="mr-1.5 whitespace-nowrap rounded border border-ink px-1.5 py-0.5 text-xs font-bold">差あり</span> : null}{says(t.verdict)}</span>
                     </li>
                   ))}
                 </ul>
                 {everyTag.length > tags.length ? <p className="border-t py-2.5 text-sm text-muted-foreground">ほか {everyTag.length - tags.length} 件は、まだはっきりした差がありません。</p> : null}
-                <p className="mt-2 text-xs text-muted-foreground [word-break:auto-phrase]">同じ種類の学校の、同じ種類の行事だけで比べています。差があっても、その種目のおかげとは限りません（種目の多い学校は、もともとよく買う学校かもしれません）。</p>
+                <p className="mt-2 text-xs text-muted-foreground">同じ種類の学校の、同じ種類の行事だけで比べています。差があっても、その種目のおかげとは限りません（種目の多い学校は、もともとよく買う学校かもしれません）。</p>
               </>
             )}
           </Panel>
 
           <Panel title="動画に映っている長さと、売れ方" actions={<Link href="/admin/samples" className="text-sm text-brand underline">動画を調べる</Link>}>
             {points.rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground [word-break:auto-phrase]">「見本の動画」の画面で動画を調べて「種目の区切りを保存する」を押すと、学年ごとに映っている長さと、買った割合を並べて見られます。</p>
+              <p className="text-sm text-muted-foreground">「見本の動画」の画面で動画を調べて「種目の区切りを保存する」を押すと、学年ごとに映っている長さと、買った割合を並べて見られます。</p>
             ) : (
               <div className="grid gap-5 lg:grid-cols-[minmax(0,26rem)_1fr]">
                 <Scatter rows={points.rows} />
                 <div className="space-y-3 text-sm">
-                  <p className="text-base font-bold [word-break:auto-phrase]">{points.says}</p>
-                  <p className="text-xs text-muted-foreground [word-break:auto-phrase]">点1つが、1つの行事の1つの学年です（{points.rows.length}点）。長さは、その学年の種目の時間を、その行事の1学年あたりの平均で割ったものです。1.0より右は、平均より長く映っています。長く映したから売れた、とは限りません（学年によって、もともとの買われやすさが違います）。</p>
+                  <p className="text-base font-bold">{points.says}</p>
+                  <p className="text-xs text-muted-foreground">点1つが、1つの行事の1つの学年です（{points.rows.length}点）。右にあるほど、同じ行事のほかの学年より長く映っています。上にあるほど、買った割合が高い学年です。長く映したから売れた、とは限りません（学年によって、もともとの買われやすさが違います）。</p>
                   <details><summary className="cursor-pointer font-bold">表で見る</summary>
                     <div className="mt-2 max-h-80 overflow-y-auto"><table className="w-full text-xs"><thead className="text-left text-muted-foreground"><tr><th className="py-1 font-normal">行事</th><th className="font-normal">学年</th><th className="text-right font-normal">映っている長さ</th><th className="text-right font-normal">買った割合</th></tr></thead>
                       <tbody>{points.rows.map((p) => <tr key={`${p.eventId}${p.grade}`} className="border-t"><td className="py-1.5 pr-2">{p.school}「{p.name}」</td><td className="whitespace-nowrap pr-2">{p.grade}</td><td className="whitespace-nowrap text-right tabular-nums">{p.minutes < 1 ? "1分未満" : `${Math.round(p.minutes)}分`}</td><td className="whitespace-nowrap pl-2 text-right tabular-nums">{pct(p.rate)}（{p.children}人）</td></tr>)}</tbody></table></div>
@@ -222,7 +222,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
                   <ol className="divide-y text-sm">
                     {b.rows.map((r) => (
                       <li key={r.event.id} className="flex items-center gap-3 py-2.5">
-                        <span className="min-w-0 flex-1"><span className="block font-bold [word-break:auto-phrase]">{demo ? r.event.name : <Link href={`/admin/events/${r.event.id}`} className="underline decoration-[#cbbfb2] underline-offset-4 hover:text-brand">{r.event.name}</Link>}</span><span className="block text-xs text-muted-foreground [word-break:auto-phrase]">{r.event.schoolName}</span></span>
+                        <span className="min-w-0 flex-1"><span className="block font-bold">{demo ? r.event.name : <Link href={`/admin/events/${r.event.id}`} className="underline decoration-[#cbbfb2] underline-offset-4 hover:text-brand">{r.event.name}</Link>}</span><span className="block text-xs text-muted-foreground">{r.event.schoolName}</span></span>
                         <span className="hidden w-20 shrink-0 min-[375px]:block sm:w-28"><Bar value={rateOf(rate(r))} mean={mean} /></span>
                         <span className="w-20 shrink-0 text-right tabular-nums"><b className="text-base">{pct(rateOf(rate(r)))}</b><span className="block text-xs text-muted-foreground">{r.buyers}／{r.children}人</span></span>
                       </li>
@@ -232,7 +232,7 @@ export default async function InsightsPage(props: PageProps<"/admin/insights">) 
               </Panel>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground [word-break:auto-phrase]">「登録した子」は、登録コードで登録したお子さまと、電話や紙で注文したお子さまです。チラシを見ても登録していないご家庭は入りません。取り消した注文と、登録が1人もいない行事は数えません。</p>
+          <p className="text-xs text-muted-foreground">「登録した子」は、登録コードで登録したお子さまと、電話や紙で注文したお子さまです。チラシを見ても登録していないご家庭は入りません。取り消した注文と、登録が1人もいない行事は数えません。</p>
         </>
       )}
     </div>
@@ -253,7 +253,7 @@ function Scatter({ rows }: { rows: { eventId: string; grade: string; name: strin
       {Array.from({ length: Math.round(top / 0.5) + 1 }, (_, i) => i * 0.5).map((v) => <text key={v} x={x(v)} y={H - box.b + 16} textAnchor="middle" fontSize={11} fill="#6b625b">{v.toFixed(1)}</text>)}
       <line x1={x(1)} x2={x(1)} y1={box.t} y2={H - box.b} stroke="#2b2724" strokeWidth={1} strokeDasharray="3 3" />
       <text x={x(1) + 5} y={box.t + 9} fontSize={11} fill="#2b2724">平均の長さ</text>
-      <text x={(box.l + W - box.r) / 2} y={H - 6} textAnchor="middle" fontSize={12} fill="#2b2724">映っている長さ（その行事の平均を1とする）</text>
+      <text x={(box.l + W - box.r) / 2} y={H - 6} textAnchor="middle" fontSize={12} fill="#2b2724">映っている長さ（1.0＝平均と同じ、2.0＝平均の2倍）</text>
       {rows.map((p) => <circle key={`${p.eventId}${p.grade}`} cx={x(p.share)} cy={y(p.rate)} r={5} fill="#b8501c" fillOpacity={0.72} stroke="#fff" strokeWidth={1.5}><title>{`${p.school}「${p.name}」${p.grade}：${Math.round(p.minutes)}分、買った割合 ${pct(p.rate)}（${p.children}人）`}</title></circle>)}
     </svg>
   );

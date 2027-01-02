@@ -7,6 +7,7 @@ import { PageHeader, Panel, inputClass, selectClass } from "@/components/admin/u
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { activeSchoolCode, registeredChildren } from "@/lib/server/codes";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatCode } from "@/lib/domain/codes";
@@ -25,9 +26,9 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
   const current = fiscalYearOf(new Date());
   const year = Number(sp.year ?? current) || current;
   const years = [...new Set([current + 1, current, current - 1, current - 2, current - 3, year])].sort((a, b) => b - a);
-  const { data: schools } = await admin.from("schools").select("id, name").order("name");
-  const schoolId = typeof sp.school === "string" ? sp.school : (schools?.[0]?.id ?? "");
-  const school = (schools ?? []).find((s) => s.id === schoolId) ?? null;
+  const schools = await schoolOptions();
+  const schoolId = typeof sp.school === "string" ? sp.school : (schools[0]?.id ?? "");
+  const school = schools.find((s) => s.id === schoolId) ?? null;
   const { data: classData } = school
     ? await admin.from("classes").select("id, grade_label, name, grade_order, capacity").eq("school_id", school.id).eq("fiscal_year", year).order("grade_order").order("name")
     : { data: [] };
@@ -47,7 +48,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
       <PageHeader title="登録コード" description="学校・園ごと、年度ごとに1つで、全員共通のコードです。保護者は最初に1回だけ、このコードとお子さまの学年・クラス・お名前を入力します。" />
       <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 text-sm">
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">学校・園</span>
-          <AutoSubmitSelect name="school" defaultValue={schoolId} className={selectClass}>{(schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect>
+          <AutoSubmitSelect name="school" defaultValue={schoolId} className={selectClass}>{schools.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</AutoSubmitSelect>
         </label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">年度</span>
           <AutoSubmitSelect name="year" defaultValue={year} className={selectClass}>{years.map((y) => <option key={y} value={y}>{y}年度</option>)}</AutoSubmitSelect>
@@ -61,7 +62,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
             {code ? (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-4">
-                  <p className="rounded-xl bg-surface px-6 py-3 font-mono text-4xl font-bold tracking-[0.12em]">{formatCode(code.code)}</p>
+                  <p className="whitespace-nowrap rounded-xl bg-surface px-4 py-3 font-mono text-3xl font-bold tracking-[0.12em] sm:px-6 sm:text-4xl">{formatCode(code.code)}</p>
                   <CopyButton text={formatCode(code.code)} label="コードをコピー" />
                   <Button asChild size="lg"><a href={`/api/admin/codes/cards?school=${school.id}&year=${year}`} target="_blank" rel="noopener">カードを印刷する（A4に10枚）</a></Button>
                 </div>

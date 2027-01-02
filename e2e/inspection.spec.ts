@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { adminLogin, otpFor, registerChild, SAKURA_CODE, serviceClient, signupMember, uniqueEmail, uniqueKana } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { adminLogin, otpFor, registerChild, SAKURA_CODE, serviceClient, signupMember, test, uniqueEmail, uniqueKana } from "./helpers";
 
 // 2026-12-26 の点検で、保護者・土田さん・事務の役の操作で見つかったつまずき。同じ操作をもう一度して、起きないことを確かめる
 
@@ -126,10 +126,11 @@ test("2つのタブで、金額が同じでも支払い方法が違えば止ま�
   await expect(page.getByText("選び直されています")).toBeVisible();
   const orders = async () => (await db.from("orders").select("order_no, payment_method, payment_status, member:members!inner(email)").eq("member.email", email)).data!;
   expect(await orders()).toHaveLength(0);
-  await tab2.getByRole("button", { name: "注文を確定して支払う" }).click();
+  await tab2.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).click();
   await expect(tab2.getByText("お支払いのご案内")).toBeVisible();
   await page.waitForTimeout(700); // 案内を読んでから押す。0.6秒以内の2回目は、2度押しとして受け付けない（SubmitButton）
-  await page.getByRole("button", { name: "注文を確定して支払う" }).click();
+  // 古いタブは、いまの内容（コンビニ払い）に直っていて、ボタンの言葉もそれに合っている
+  await page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).click();
   const list = await orders();
   expect(list.map((o) => [o.payment_method, o.payment_status])).toEqual([["konbini", "pending"]]);
   await expect(page.getByText(`先ほど受け付けました（注文番号 ${list[0].order_no}）`)).toBeVisible();
@@ -141,10 +142,10 @@ test("コンビニ払い：払込票が出たあと「戻る」で確定をも�
   await addDvd(page);
   await page.getByText("コンビニ払い").first().click();
   await page.getByRole("button", { name: "確認へ進む" }).click();
-  await page.getByRole("button", { name: "注文を確定して支払う" }).dblclick();
+  await page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).dblclick();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
   await page.goBack();
-  const again = page.getByRole("button", { name: "注文を確定して支払う" });
+  const again = page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" });
   if (await again.count()) await again.click();
   await page.waitForTimeout(1500);
   const { data } = await db.from("orders").select("order_no, payment_status, member:members!inner(email)").eq("member.email", email);

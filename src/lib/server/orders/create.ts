@@ -3,9 +3,10 @@ import { z } from "@/lib/zod";
 import { appUrl } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { calcOrder, formatYen, KONBINI_MAX, KONBINI_MIN, type PricingResult } from "@/lib/domain/pricing";
-import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { addressProblem, normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { hasEmoji } from "@/lib/domain/text";
 import { orderDeadline, paymentDue } from "@/lib/domain/deadlines";
-import { productLabel } from "@/lib/domain/status";
+import { placeLabel, productLabel } from "@/lib/domain/status";
 import type { Json } from "@/lib/database.types";
 import { getGateway } from "@/lib/server/payments";
 import { processPaymentEvent, settleDraft } from "@/lib/server/payments/process";
@@ -62,7 +63,10 @@ export type PreparedOrder = {
   quoteKey: string;
 };
 
-export type PrepareResult = { ok: true; order: PreparedOrder } | { ok: false; error: string; /** 欄ごとのエラー */ errors?: Record<string, string> };
+export type PrepareResult = { ok: true; order: PreparedOrder } | { ok: false; error: string; /** 欄ごとのエラー */ errors?: Record<string, string>; /** 画面を開いている間に、締切を過ぎた */ passedDeadline?: boolean };
+
+/** 選んでいる間に締切を過ぎて、学校・園での受け取りができなくなったときの案内 */
+const PASSED_DEADLINE = "締切を過ぎたため、ここからは締切後のご注文になります（価格は締切後の価格、お届けはご自宅への郵送だけです）。ご注文は、まだ確定していません。続けるときは、内容を選び直してください";
 
 /** 注文の内容を確かめて金額を計算する（M03→M04、M04の確定） */
 export async function prepareWebOrder(member: MemberRow, input: Cart, now = new Date()): Promise<PrepareResult> {
@@ -90,6 +94,7 @@ export async function prepareWebOrder(member: MemberRow, input: Cart, now = new 
   }
   if (lines.length === 0) return { ok: false, error: "商品と枚数を選んでください", errors: { "lines": "商品と枚数を選んでください" } };
 
+  if (ctx.isLate && cart.deliveryMethod === "school") return { ok: false, passedDeadline: true, error: PASSED_DEADLINE, errors: { deliveryMethod: "郵送だけになりました" } };
   if (!ctx.deliveryOptions.includes(cart.deliveryMethod)) {
     return { ok: false, error: "受け取り方法を選び直してください", errors: { "deliveryMethod": "受け取り方法を選び直してください" } };
   }
@@ -99,13 +104,15 @@ export async function prepareWebOrder(member: MemberRow, input: Cart, now = new 
     const postalCode = normalizePostalCode(s.postalCode);
     const phone = normalizePhone(s.phone);
     const errors: Record<string, string> = {};
+    const address = addressProblem(s.address);
     if (!s.name) errors["shipping.name"] = "お届け先のお名前を入力してください";
+    else if (hasEmoji(s.name)) errors["shipping.name"] = "お届け先のお名前に絵文字は使えません";
     if (!postalCode) errors["shipping.postalCode"] = "郵便番号を7桁で入力してください（例：910-0000）";
-    if (!s.address) errors["shipping.address"] = "お届け先の住所を入力してください";
+    if (address) errors["shipping.address"] = address.kind === "empty" ? "お届け先の住所を入力してください" : address.message;
     if (!phone) errors["shipping.phone"] = "電話番号を、市外局番から入力してください（例：090-1234-5678）";
     if (!postalCode || !phone || Object.keys(errors).length > 0) {
       const messages = Object.values(errors);
-      return { ok: false, error: messages.length === 1 ? messages[0] : "お届け先に、まだ入力が必要な所があります", errors };
+      return { ok: false, error: messages.length === 1 ? messages[0] : "お届け先に、直していただきたい所があります", errors };
     }
     // 確認画面・送り状・宛名CSVで同じ形になるようにそろえる
     cart.shipping = { ...s, postalCode, phone };
@@ -209,14 +216,15 @@ export async function placeWebOrder(
   again = false,
 ): Promise<{ ok: true; url: string; orderNo: string } | { ok: false; error: string; changed?: boolean }> {
   const prepared = await prepareWebOrder(member, cart);
-  if (!prepared.ok) return prepared;
+  // 確認の画面も、いまの内容（締切後の案内）に出し直す
+  if (!prepared.ok) return { ok: false, error: prepared.error, changed: prepared.passedDeadline };
   const p = prepared.order;
   if (quoteKey !== undefined && quoteKey !== p.quoteKey) {
     const late = p.ctx.isLate && !quoteKey.endsWith(":late");
     return {
       ok: false,
       changed: true,
-      error: `${late ? "確認の途中で締切を過ぎたため、締切後の価格になりました" : "確認の途中で価格が変わりました"}。いまの合計金額は${formatYen(p.pricing.total)}です。内容を確かめて、よろしければもう一度「注文を確定して支払う」を押してください`,
+      error: `${late ? "確認の途中で締切を過ぎたため、締切後の価格になりました" : "確認の途中で価格が変わりました"}。いまの合計金額は${formatYen(p.pricing.total)}です。内容を確かめて、よろしければもう一度「${placeLabel(p.cart.paymentMethod)}」を押してください`,
     };
   }
   const admin = createAdminClient();
@@ -282,7 +290,7 @@ export async function placeWebOrder(
       lineItems: checkoutLineItems({ lines: p.lines, shippingFee: p.pricing.shippingFee, systemFee: p.pricing.systemFee }),
       customerEmail: member.email,
       successUrl: appUrl("/payment/return?session_id={CHECKOUT_SESSION_ID}"),
-      cancelUrl: appUrl(`/events/${p.ctx.event.id}/order/confirm`),
+      cancelUrl: appUrl(`/events/${p.ctx.event.id}/order/confirm?pay=back`),
     });
     const { data: kept } = await admin.from("orders").update({ stripe_checkout_session_id: session.sessionId }).eq("id", orderId).select("id");
     if (!kept?.length) {

@@ -48,3 +48,27 @@ export function recalcRemaining(order: RecalcOrder, remaining: RecalcItem[]) {
     total: pricing.total,
   };
 }
+
+export type RefundPreview = {
+  /** 選んだ商品の金額 */
+  picked: number;
+  /** 残る商品の価格が上がる分（「2枚目からの価格」ではなくなるため）。返金から引かれる */
+  raised: number;
+  shipping: number;
+  fee: number;
+  refund: number;
+  /** 取り消したあとの合計 */
+  after: number;
+};
+
+/** 取り消したときの返金額と、その内訳。「3,500円の商品を取り消したのに、返金が3,150円」の理由を、画面で説明するのに使う */
+export function refundPreview(order: RecalcOrder, items: (RecalcItem & { amount: number })[], cancelIds: string[], total: number): RefundPreview {
+  const sum = (list: { amount: number }[]) => list.reduce((n, i) => n + i.amount, 0);
+  const remaining = items.filter((i) => !cancelIds.includes(i.id));
+  const after = recalcRemaining(order, remaining);
+  const picked = sum(items) - sum(remaining);
+  const raised = sum(after.lines) - sum(remaining);
+  const shipping = order.shippingFee - after.shippingFee;
+  const refund = total - after.total;
+  return { picked, raised, shipping, fee: refund - picked + raised - shipping, refund, after: after.total };
+}

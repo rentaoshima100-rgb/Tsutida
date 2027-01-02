@@ -11,7 +11,7 @@ export function TodoList({ items }: { items: Todo[] }) {
       {items.map((t) => (
         <li key={t.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
           <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-bold ${t.level === "now" ? "bg-ink text-white" : t.level === "next" ? "border border-ink" : "border text-muted-foreground"}`}>{LEVEL[t.level]}</span>
-          <span className="min-w-0 flex-1 basis-60 [word-break:auto-phrase]">
+          <span className="min-w-0 flex-1 basis-60">
             <span className="font-bold">{t.title}</span>
             {t.detail ? <span className="block text-xs text-muted-foreground">{t.detail}</span> : null}
           </span>

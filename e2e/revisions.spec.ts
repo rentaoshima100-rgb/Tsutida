@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { adminLogin, fillProxyForm, serviceClient, submitProxy } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { adminLogin, fillProxyForm, serviceClient, submitProxy, test } from "./helpers";
 
 // 2026年12月の修正依頼（④⑤⑥⑦⑩と、①の同じ名前の商品）を、管理画面で通して確かめる
 test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });

@@ -3,11 +3,11 @@ import Link from "next/link";
 import { PageHeader } from "@/components/admin/ui";
 import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { usualDiscs } from "@/lib/server/event-setup";
 import { getSettings } from "@/lib/server/settings";
 import { readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import type { SchoolKind } from "@/lib/domain/status";
 import { fiscalYearOf } from "@/lib/domain/time";
 import { createEvent } from "../actions";
 import { EventBuilder } from "./event-builder";
@@ -20,13 +20,13 @@ export default async function NewEventPage(props: PageProps<"/admin/events/new">
   const sp = await props.searchParams;
   const admin = createAdminClient();
   const year = fiscalYearOf(new Date());
-  const [{ data: schools }, used, settings, usual] = await Promise.all([
-    admin.from("schools").select("id, name, kind").order("name"),
+  const [schools, used, settings, usual] = await Promise.all([
+    schoolOptions(),
     readAll((a, b) => admin.from("classes").select("id, school_id, grade_label, grade_order").gte("fiscal_year", year - 1).order("id").range(a, b)),
     getSettings(),
     usualDiscs(),
   ]);
-  const options = (schools ?? []).map((s) => ({ id: s.id, name: s.name, kind: s.kind as SchoolKind, used: used.filter((c) => c.school_id === s.id).map((c) => ({ grade_label: c.grade_label, grade_order: c.grade_order })) }));
+  const options = schools.map((s) => ({ ...s, used: used.filter((c) => c.school_id === s.id).map((c) => ({ grade_label: c.grade_label, grade_order: c.grade_order })) }));
   const initial = typeof sp.school === "string" && options.some((s) => s.id === sp.school) ? sp.school : "";
   return (
     <div className="space-y-4">

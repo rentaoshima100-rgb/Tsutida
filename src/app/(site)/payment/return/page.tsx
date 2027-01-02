@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { CheckingPayment } from "@/components/site/checking-payment";
 import { Notice } from "@/components/site/notice";
 import { getMember } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -20,7 +20,8 @@ export default async function PaymentReturnPage(props: PageProps<"/payment/retur
     : { data: null };
 
   const member = await getMember();
-  if (order && member && order.member_id === member.id) redirect(`/orders/${order.order_no}/complete`);
+  // サーバーの転送（redirect）だと、切り替わるまで真ん中が白くなる。文を出したまま、次の画面を開く
+  if (order && member && order.member_id === member.id) return <CheckingPayment to={`/orders/${order.order_no}/complete`} orderNo={order.order_no} />;
 
   return (
     <div className="mx-auto max-w-xl space-y-6">

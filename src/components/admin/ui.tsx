@@ -1,5 +1,6 @@
 import { Ban, CircleCheck, CircleDashed, Clock, Factory, PackageCheck, Truck, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatYen } from "@/lib/domain/pricing";
 import { FULFILLMENT_STATUS_LABEL, PAYMENT_STATUS_LABEL, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
 
 export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
@@ -23,7 +24,7 @@ export function Panel({ title, children, actions, className }: { title?: string;
           {actions}
         </div>
       ) : null}
-      {/* スマホとタブレットの幅では、幅の広い表を枠の中で横に動かす（タブレットは左のメニューの分だけ中が狭い） */}
+      {/* スマホとタブレットの幅では、幅の広い表を枠の中で横に動かす */}
       <div className="overflow-x-auto p-4 lg:overflow-x-visible">{children}</div>
     </section>
   );
@@ -55,6 +56,21 @@ export function PaymentBadge({ status }: { status: string }) {
       <Icon className="size-3.5" aria-hidden />
       {PAYMENT_STATUS_LABEL[s] ?? status}
     </span>
+  );
+}
+
+/**
+ * 一覧に出す注文の金額。大きい字は、いつも「いまの金額」。取り消した注文は、支払いの前でも後でも0円になり、
+ * もとの金額（取り消す前・返金した額）を下に小さく添える
+ */
+export function OrderMoney({ status, total, paid }: { status: string; total: number; paid: number | null }) {
+  const voided = status === "canceled";
+  const back = voided ? 0 : (paid ?? total) - total;
+  return (
+    <>
+      <span className="block whitespace-nowrap font-bold tabular-nums">{formatYen(voided ? 0 : total)}</span>
+      {voided || back > 0 ? <span className="block whitespace-nowrap text-xs text-muted-foreground tabular-nums">{voided ? `取り消す前 ${formatYen(total)}` : `返金 ${formatYen(back)}`}</span> : null}
+    </>
   );
 }
 
@@ -91,9 +107,9 @@ export function FulfillmentBadge({ status }: { status: string | null }) {
 export function Stat({ label, value, note, href }: { label: string; value: React.ReactNode; note?: string; href?: string }) {
   const body = (
     <>
-      <p className="text-sm text-muted-foreground [word-break:auto-phrase]">{label}</p>
+      <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-tight sm:text-[1.75rem]">{value}</p>
-      {note ? <p className="mt-1 text-xs text-muted-foreground [word-break:auto-phrase]">{note}</p> : null}
+      {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
     </>
   );
   return href ? (

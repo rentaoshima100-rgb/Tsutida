@@ -1,4 +1,3 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import { ActionForm } from "@/components/admin/action-form";
 import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
@@ -65,7 +64,7 @@ export default async function ShippingPage(props: PageProps<"/admin/shipping">) 
                 <div className="flex flex-wrap items-end gap-3 text-sm">
                   <label className="space-y-1"><span className="block text-xs text-muted-foreground">配送会社</span><input name="carrier" defaultValue="日本郵便" className={`${inputClass} w-40`} /></label>
                   <SubmitButton>番号を入れた分を「発送済み」にする</SubmitButton>
-                  <span className="text-xs text-muted-foreground"><KeepEnd>空の行は、まだ送っていないものとして残します</KeepEnd></span>
+                  <span className="text-xs text-muted-foreground">空の行は、まだ送っていないものとして残します</span>
                 </div>
               </ActionForm>
             ) : <p className="text-sm text-muted-foreground">いま送る注文はありません（「制作中」の郵送の注文が、ここに出ます）。「集計・制作」で注文を「制作中」にすると、宛名ラベルと宛名CSVのボタンが出ます。</p>}

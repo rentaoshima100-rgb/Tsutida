@@ -6,13 +6,33 @@ import { PaymentInstructions } from "@/components/orders/payment-instructions";
 import { Notice } from "@/components/site/notice";
 import { requireMember } from "@/lib/server/auth";
 import { recalcInput } from "@/lib/server/orders/cancel";
-import { loadMemberOrder } from "@/lib/server/orders/load";
+import { loadMemberOrder, type FullOrder } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { canMemberCancel, orderDeadline } from "@/lib/domain/deadlines";
+import { deliveryPlan, type DeliveryPlan } from "@/lib/domain/delivery";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel, refundNote } from "@/lib/domain/status";
 import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
 import { CancelForm } from "./cancel-form";
+
+/** もう送った・お渡しした明細か */
+const isSent = (i: FullOrder["items"][number]) => ["delivered", "shipped", "provided"].includes(i.fulfillment_status ?? "");
+
+/** 支払い済みの注文の、いまの状態と、次に起きること */
+function nextStep(order: FullOrder, plan: DeliveryPlan): { title: string; text: string } {
+  const active = order.items.filter((i) => !i.canceled_at);
+  const mail = order.delivery_method === "mail";
+  if (active.every(isSent)) {
+    if (!mail) return { title: "学校・園にお届けしました", text: "学校・園から、お子さまに渡されます。" };
+    const tracked = order.shipments.some((s) => s.kind === "original" && s.tracking_no);
+    return { title: "発送しました", text: tracked ? "追跡番号は、下の「発送」に出ています。" : "追跡番号のない郵便でお送りしています。" };
+  }
+  const making = active.some((i) => i.fulfillment_status === "in_production");
+  return {
+    title: making ? "お支払い済みです。いま制作しています" : "お支払い済みです",
+    text: `${making ? "" : order.is_late ? "これから制作します。" : "締切のあとに制作します。"}${plan.about ? `${plan.about}、${mail ? "ご自宅へ発送する" : "学校・園にお届けする"}予定です。` : `${plan.text.replace(/。$/, "")}。`}`,
+  };
+}
 
 /** 取り消しの理由の、お客様向けの言い方。管理者が書いた理由は社内の記録なので、そのままは出さない */
 function cancelExplanation(reason: string | null): string {
@@ -36,6 +56,12 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
   const cancelUntil = order.is_late ? "制作に入るまで取り消せます。" : `${formatJstDateTime(orderDeadline(order.event, false))}まで取り消せます。`;
   const cancelItems = order.items.filter((i) => !i.canceled_at && i.fulfillment_status === "accepted");
   const paidLike = order.payment_status === "paid" || order.payment_status === "partially_refunded";
+  // お届けするものが残っているか（全部取り消したご注文に、お届けの時期を出さない）
+  const active = order.payment_status !== "canceled" && order.items.some((i) => !i.canceled_at);
+  const plan = deliveryPlan({ note: order.is_late ? order.event.late_delivery_note : order.event.delivery_note, method: order.delivery_method as "school" | "mail", deadline: order.event.deadline_at });
+  const step = paidLike && active ? nextStep(order, plan) : null;
+  // これからお届けするものがあるか（全部お届けしたあとに、「1月28日ごろ、お届けします」を残さない）
+  const coming = active && order.items.some((i) => !i.canceled_at && !isSent(i));
 
   return (
     <div className="space-y-6">
@@ -55,9 +81,10 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
       {order.payment_status === "canceled" ? (
         <Notice tone="warning" title="このご注文は取り消されています">{cancelExplanation(order.cancel_reason)}</Notice>
       ) : null}
-      {order.payment_status !== "canceled" && order.items.every((i) => i.canceled_at) ? (
-        <Notice tone="warning" title="このご注文は、すべて取り消されています">お届けはありません。返金の額と方法は、下の「返金」とメールでお知らせしています。</Notice>
+      {order.payment_status !== "canceled" && !active ? (
+        <Notice tone="warning" title="このご注文は、すべて取り消しました">お届けはありません。返金の額と方法は、下の「返金」をご覧ください。</Notice>
       ) : null}
+      {step ? <Notice tone="success" title={step.title}>{step.text}</Notice> : null}
 
       <section className="space-y-2">
         <h2 className="text-lg font-bold">ご注文の内容</h2>
@@ -66,25 +93,36 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
 
       <dl className="grid gap-y-2 rounded-xl bg-surface p-4 sm:grid-cols-[8rem_1fr]">
         <dt className="font-bold">お支払い方法</dt>
-        <dd>{PAYMENT_METHOD_LABEL[order.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}</dd>
+        <dd>
+          {PAYMENT_METHOD_LABEL[order.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}
+          {order.paid_at ? <span className="block text-muted-foreground">{`${formatJstDate(order.paid_at)}に、お支払い済み`}</span> : null}
+        </dd>
         <dt className="font-bold">受け取り方法</dt>
         <dd>
           {DELIVERY_METHOD_LABEL[order.delivery_method as "school" | "mail"]}
           {order.delivery_method === "mail" ? (
             <span className="block text-muted-foreground">
-              {order.ship_name} 様　〒{order.ship_postal_code} {order.ship_address}
+              <span className="block">{order.ship_name} 様</span>
+              <span className="block">〒{order.ship_postal_code} {order.ship_address}</span>
             </span>
           ) : null}
         </dd>
-        <dt className="font-bold">お届けの時期</dt>
-        <dd>{(order.is_late ? order.event.late_delivery_note : order.event.delivery_note) || "行事のページのお届け予定のとおり"}</dd>
+        {coming ? (
+          <>
+            <dt className="font-bold">お届けの時期</dt>
+            <dd>
+              {plan.text}
+              {plan.about ? <span className="block text-muted-foreground">{plan.note}</span> : null}
+            </dd>
+          </>
+        ) : null}
         {order.shipments.length > 0 ? (
           <>
             <dt className="font-bold">発送</dt>
             <dd>
               {order.shipments.map((s) => (
                 <span key={s.id} className="block">
-                  {formatJstDate(s.shipped_at)}　{s.carrier ?? ""}　追跡番号 {s.tracking_no ?? "—"}
+                  {[formatJstDate(s.shipped_at), s.carrier, s.tracking_no ? `追跡番号 ${s.tracking_no}` : "追跡番号のない郵便"].filter(Boolean).join("　")}
                   {s.kind === "exchange" ? "（交換品）" : ""}
                 </span>
               ))}
@@ -98,12 +136,16 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
           <h2 className="text-lg font-bold">返金</h2>
           <ul className="divide-y divide-border rounded-xl border border-border">
             {order.refunds.map((r) => (
-              <li key={r.id} className="flex flex-wrap justify-between gap-2 px-4 py-3">
-                <span>{formatJstDateTime(r.created_at)}　{REFUND_STATUS[r.status as keyof typeof REFUND_STATUS]}</span>
-                <span className="font-bold">{formatYen(r.amount)}</span>
+              <li key={r.id} className="flex items-baseline justify-between gap-4 px-4 py-3">
+                <span>
+                  <span className="block font-bold">{REFUND_STATUS[r.status as keyof typeof REFUND_STATUS]}</span>
+                  <span className="text-sm text-muted-foreground">{formatJstDateTime(r.created_at)}に取り消した分</span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap font-bold">{formatYen(r.amount)}</span>
               </li>
             ))}
           </ul>
+          <p className="text-[0.95rem]">{refundNote(order.payment_method)}</p>
         </section>
       ) : null}
 
@@ -121,6 +163,7 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
             id: i.id,
             childName: `${i.child.full_name}さん`,
             product: `${productLabel(i.product_name_snapshot, i.media_snapshot)} × ${i.quantity}枚`,
+            quantity: i.quantity,
             amount: i.amount,
           }))}
         />
@@ -137,7 +180,7 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
           <h2 className="text-lg font-bold">領収書</h2>
           <form action={`/mypage/orders/${order.order_no}/receipt`} method="get" target="_blank" className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <label className="flex-1 space-y-1.5">
-              <span className="font-bold">宛名</span>
+              <span className="font-bold">宛名<span className="ml-2 text-sm font-normal text-muted-foreground">40文字まで</span></span>
               <input name="name" defaultValue={member.full_name} maxLength={40} className="h-12 w-full rounded-xl border border-input px-3.5 text-base" />
             </label>
             <button type="submit" className="h-12 rounded-xl bg-brand px-5 font-bold text-white hover:bg-brand-strong">領収書（PDF）を開く</button>
@@ -146,7 +189,7 @@ export default async function OrderDetailPage(props: PageProps<"/mypage/orders/[
       ) : null}
 
       <p>
-        <Link href="/mypage" className="font-bold text-brand underline underline-offset-4">注文履歴に戻る</Link>
+        <Link href="/mypage" className="tap font-bold text-brand underline underline-offset-4">注文履歴に戻る</Link>
       </p>
     </div>
   );

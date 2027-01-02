@@ -5,6 +5,7 @@ import { PageHeader, Panel, inputClass } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
+import { schoolOptions } from "@/lib/server/school-options";
 import { getSettings } from "@/lib/server/settings";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatCode } from "@/lib/domain/codes";
@@ -24,15 +25,15 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
   const year = Number(sp.year ?? current + 1);
   const admin = createAdminClient();
   const settings = await getSettings();
-  const [{ data: schools }, { data: before }, { data: now }, { data: marker }, { data: codes }] = await Promise.all([
-    admin.from("schools").select("id, name").order("name"),
+  const [schools, { data: before }, { data: now }, { data: marker }, { data: codes }] = await Promise.all([
+    schoolOptions(),
     admin.rpc("school_year_counts", { p_fiscal_year: year - 1 }),
     admin.rpc("school_year_counts", { p_fiscal_year: year }),
     admin.from("settings").select("value").eq("key", "new_year_mail_sent_year").maybeSingle(),
     admin.from("school_codes").select("school_id, code").eq("fiscal_year", year).eq("status", "active"),
   ]);
   const codeOf = new Map((codes ?? []).map((c) => [c.school_id, c.code]));
-  const missing = (schools ?? []).filter((s) => !codeOf.has(s.id)).length;
+  const missing = schools.filter((s) => !codeOf.has(s.id)).length;
   const children = (rows: { school_id: string; children: number }[] | null, id: string) => rows?.find((r) => r.school_id === id)?.children ?? 0;
 
   return (
@@ -50,7 +51,7 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
               <SubmitButton size="lg">全部の学校・園のコードを出す（{missing} 件）</SubmitButton>
             </ActionForm>
           ) : (
-            <p className="text-sm font-bold">✓ すべての学校・園にあります（{(schools ?? []).length} 件）</p>
+            <p className="text-sm font-bold">✓ すべての学校・園にあります（{schools.length} 件）</p>
           )}
         </Panel>
         <Panel title="2. 印刷して、学校・園で配る">
@@ -64,7 +65,7 @@ export default async function YearsPage(props: PageProps<"/admin/years">) {
         <table className="w-full text-sm">
           <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">学校・園</th><th className="pl-6">{year}年度の登録コード</th><th className="text-right">{year - 1}年度に登録したお子さま</th><th className="px-3 text-right">{year}年度に登録したお子さま</th><th className="px-3" /></tr></thead>
           <tbody>
-            {(schools ?? []).map((s) => {
+            {schools.map((s) => {
               const code = codeOf.get(s.id) ?? null;
               return (
                 <tr key={s.id} className="border-t">

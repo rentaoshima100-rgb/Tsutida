@@ -391,7 +391,7 @@ export async function deleteProduct(eventId: string, productId: string): Promise
   const left = await gradesLeftOut(eventId, (list) => list.filter((p) => p.id !== productId));
   if (left.length) return { message: LEFT_OUT(left) };
   const { data, error } = await createAdminClient().from("products").delete().eq("id", productId).eq("event_id", eventId).select("name");
-  if (error) return { message: "この商品には注文があるため、消せません。販売をやめるときは「この商品を中止する」を使ってください" };
+  if (error) return { message: "この商品には注文があるため、消せません。販売をやめるときは、下の「◯◯だけを中止する」を使ってください" };
   if (!data?.length) return { message: "商品が見つかりません。画面を読み込み直してください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.update", targetType: "event", targetId: eventId, detail: { deleted_product: data[0].name } });
   revalidatePath(`/admin/events/${eventId}`);

@@ -1,6 +1,5 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { KeepEnd } from "./keep-end";
 
 // お知らせの枠。色だけに頼らず、アイコンと見出しの文字でも種類がわかるようにする
 
@@ -31,8 +30,8 @@ export function Notice({
     >
       <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
       <div className="min-w-0 space-y-1">
-        {title ? <p className="font-bold"><KeepEnd>{title}</KeepEnd></p> : <span className="sr-only">{s.label}</span>}
-        {children ? <div><KeepEnd>{children}</KeepEnd></div> : null}
+        {title ? <p className="font-bold">{title}</p> : <span className="sr-only">{s.label}</span>}
+        {children ? <div>{children}</div> : null}
       </div>
     </div>
   );

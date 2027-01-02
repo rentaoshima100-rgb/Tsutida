@@ -32,7 +32,7 @@ export default async function SignupPage(props: PageProps<"/signup">) {
       <SignupForm next={next} consentLabel={s.consent_wording.label} draft={sp.edit === "1" ? await readSignupDraft() : {}} />
       <p className="text-center">
         登録済みの方は
-        <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="font-bold text-brand underline underline-offset-4">
+        <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="tap ml-1 font-bold text-brand underline underline-offset-4">
           ログイン
         </Link>
       </p>

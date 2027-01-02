@@ -1,6 +1,7 @@
+/** @jsxImportSource react */
 import "server-only";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { base } from "./base";
+import { base, Para } from "./base";
 
 // 登録コードのカード（A03）：A4 に 2列×5段（1枚 91×55mm）。全員共通のコードなので、10枚とも同じ内容。
 // 必要な枚数だけ印刷して、切って配る
@@ -27,12 +28,13 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
   },
   row: { flexDirection: "row", justifyContent: "space-between" },
-  title: { fontSize: 7, color: "#6b625b" },
+  title: { fontSize: 7.5, color: "#6b625b" },
   heading: { fontSize: 11, fontWeight: "bold" },
-  meta: { fontSize: 8.5 },
-  code: { fontSize: 22, fontWeight: "bold", letterSpacing: 2, textAlign: "center", backgroundColor: "#f7f4ef", paddingVertical: 1 },
-  how: { fontSize: 6.3, color: "#6b625b", lineHeight: 1.35 },
-  qr: { width: 22 * MM, height: 22 * MM },
+  meta: { fontSize: 9 },
+  code: { fontSize: 18, fontWeight: "bold", letterSpacing: 2, textAlign: "center", backgroundColor: "#f7f4ef" },
+  how: { fontSize: 8, color: "#2b2724", lineHeight: 1.35 },
+  // 下の帯とくっつくと読み取りにくいので、説明が4行になってもすき間が残る大きさにする
+  qr: { width: 20 * MM, height: 20 * MM },
 });
 
 /** 学校・園ごとに1ページ（A4 に10枚） */
@@ -46,16 +48,16 @@ export function CodeCardsDocument({ cards }: { cards: CardData[] }) {
               <View style={{ flex: 1, paddingRight: 4 }}>
                 <Text style={s.title}>ツチダ映像 DVD・Blu-ray ネット注文</Text>
                 <Text style={s.heading}>登録コード</Text>
-                <Text style={s.meta}>{card.schoolName}</Text>
+                <Para style={s.meta}>{card.schoolName}</Para>
                 <Text style={s.meta}>{card.fiscalYear}年度</Text>
               </View>
               {/* eslint-disable-next-line jsx-a11y/alt-text */}
               <Image src={card.qr} style={s.qr} />
             </View>
             <Text style={s.code}>{card.code}</Text>
-            <Text style={s.how}>
-              QRコードを読み取るか、{card.siteUrl} を開き、会員登録のあと「お子さまの登録」でこのコードを入力してください。ご家族もごきょうだいも、同じコードで登録できます。ほかの方には教えないでください。
-            </Text>
+            <Para style={s.how}>
+              {`QRコードか「${card.siteUrl}」から会員登録をして、このコードを入力してください。ご家族もきょうだいも、同じコードです。ほかの方には教えないでください。`}
+            </Para>
           </View>
         ))}
       </Page>)}

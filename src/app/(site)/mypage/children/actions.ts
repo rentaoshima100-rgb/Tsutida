@@ -98,6 +98,13 @@ function lockedMessage(minutes: number) {
   return `入力の間違いが続いたため、${minutes}分ほど入力できません。時間をおいてお試しください。`;
 }
 
+/** 続けてきょうだいを登録するとき用に、いま登録したクラスも候補に出るよう、調べ直す */
+async function siblingInfo(member: MemberRow, info: CodeInfo | null): Promise<CodeInfo | undefined> {
+  if (info?.kind !== "school") return undefined;
+  const r = await codeInfo(member, info.code).catch(() => null);
+  return r && "info" in r ? r.info : info;
+}
+
 // M08 登録コードの入力：(1) コードを確かめる →(2) クラスとお名前を入れて登録する
 export async function registerChildCode(prev: RegisterState, fd: FormData): Promise<RegisterState> {
   const member = await requireMember("/mypage/children");
@@ -225,7 +232,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
     return {
       ok: true,
       message: `お子さまを登録しました。対象の行事が「販売中の行事」に表示されます。${r.child_name && !targetChildId && schoolNameKey(r.child_name) !== schoolNameKey(values.fullName || "") ? `先に登録されていたお名前「${r.child_name}」のお子さまにつなぎました。違うお子さまのときは、お問い合わせください。` : ""}`,
-      again: info?.kind === "school" ? info : undefined,
+      again: await siblingInfo(member, info),
     };
   }
   if (r.result === "limit_reached") {
@@ -235,7 +242,7 @@ export async function registerChildCode(prev: RegisterState, fd: FormData): Prom
   if (r.result === "other_class") {
     return stay({ message: `このお子さまは「${r.class_label}」で登録済みです。クラスを直したいときは、上の「登録を取り消す」を押してから登録し直してください（ご注文があるときは、お問い合わせください）。` });
   }
-  if (r.result === "already_linked") return { ok: true, message: MESSAGES.already_linked, again: info?.kind === "school" ? info : undefined };
+  if (r.result === "already_linked") return { ok: true, message: MESSAGES.already_linked, again: await siblingInfo(member, info) };
   return stay({ message: MESSAGES[r.result] ?? "登録できませんでした" });
 }
 

@@ -1,4 +1,3 @@
-import { KeepEnd } from "@/components/site/keep-end";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -26,7 +25,7 @@ export default async function EventsPage() {
         <div className="space-y-3 rounded-xl bg-surface p-5">
           <p>いま注文できる行事はありません。販売が始まると、メールでお知らせします（お知らせの受け取りに同意した場合）。</p>
           <p>
-            <Link href="/mypage" className="font-bold text-brand underline underline-offset-4">注文履歴を見る</Link>
+            <Link href="/mypage" className="tap font-bold text-brand underline underline-offset-4">注文履歴を見る</Link>
           </p>
         </div>
       ) : (
@@ -43,20 +42,20 @@ export default async function EventsPage() {
                 </span>
               </div>
               <dl className="mt-3 space-y-1.5 text-[0.95rem]">
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   <dt className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold"><Clock className="size-4" aria-hidden />締切</dt>
                   <dd>
                     {e.window === "before_sale" ? `${formatJstMonthDayTime(e.saleStartsAt)}から受付　` : ""}
                     {e.window === "late" && e.lateUntil ? `${formatJstDateTime(e.lateUntil)}（締切後の受付）` : formatJstDateTime(e.deadlineAt)}
                   </dd>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   <dt className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold"><Truck className="size-4" aria-hidden />受け取り</dt>
-                  <dd><KeepEnd>{e.window === "late" ? "ご自宅へ郵送" : DELIVERY_METHOD_LABEL[e.deliveryMethod]}</KeepEnd></dd>
+                  <dd>{e.window === "late" ? "ご自宅へ郵送" : DELIVERY_METHOD_LABEL[e.deliveryMethod]}</dd>
                 </div>
                 <div className="flex gap-2">
-                  <dt className="font-bold">お子さま</dt>
-                  <dd>{e.childNames.map((n) => `${n}さん`).join("、")}</dd>
+                  <dt className="shrink-0 whitespace-nowrap font-bold">お子さま</dt>
+                  <dd>{e.childNames.map((n, i) => <span key={i} className="inline-block">{n}さん{i < e.childNames.length - 1 ? "、" : ""}</span>)}</dd>
                 </div>
               </dl>
               <Button asChild size="xl" className="mt-4 w-full sm:w-auto" variant={e.window === "open" || e.window === "late" ? "default" : "outline"}>

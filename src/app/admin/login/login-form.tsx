@@ -17,15 +17,15 @@ export function AdminLoginForm({ demo = false, next }: { demo?: boolean; next: s
         {state.message ? <Notice tone="error">{state.message}</Notice> : null}
         <div className="space-y-1.5">
           <Label htmlFor="email">メールアドレス</Label>
-          <Input id="email" name="email" type="email" autoComplete="username" className="h-10" />
+          <Input id="email" name="email" type="email" autoComplete="username" className="h-11" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="password">パスワード</Label>
-          <Input id="password" name="password" type="password" autoComplete="current-password" className="h-10" />
+          <Input id="password" name="password" type="password" autoComplete="current-password" className="h-11" />
         </div>
-        <SubmitButton size="lg" className="w-full">次へ</SubmitButton>
+        <SubmitButton size="xl" className="w-full">次へ</SubmitButton>
         <p className="text-center text-sm">
-          <Link href="/password/reset" className="text-brand underline">パスワードを設定する・忘れた</Link>
+          <Link href="/password/reset" className="tap text-brand underline underline-offset-4">パスワードを設定する・忘れた</Link>
         </p>
       </form>
     );
@@ -54,7 +54,7 @@ export function AdminLoginForm({ demo = false, next }: { demo?: boolean; next: s
         <Label htmlFor="code">確認コード（6桁）</Label>
         <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={12} className="h-11 text-center font-mono text-xl tracking-[0.3em]" autoFocus />
       </div>
-      <SubmitButton size="lg" className="w-full">ログイン</SubmitButton>
+      <SubmitButton size="xl" className="w-full">ログイン</SubmitButton>
     </form>
   );
 }

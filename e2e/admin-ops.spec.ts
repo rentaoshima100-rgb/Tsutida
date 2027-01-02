@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
-import { adminLogin, fillProxyForm as fillProxy, latestMail, submitProxy, uniqueEmail } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { adminLogin, fillProxyForm as fillProxy, latestMail, submitProxy, test, uniqueEmail } from "./helpers";
 
 // 管理画面の業務の流れ（A09 代理注文 → 印刷 → A08 現金の入金、A06・A10〜A12・A15、PDF・CSV、定期処理）
 test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
@@ -168,7 +168,12 @@ test("A10〜A12・A03・A05 の画面と PDF が開ける", async () => {
   await page.screenshot({ path: "test-results/shots/a10-production.png", fullPage: true });
   // 監査ログに代理注文が残っている
   await page.goto("/admin/audit");
-  await expect(page.locator("tbody").getByText("代理注文の作成").first()).toBeVisible();
+  const made = page.locator("main details").filter({ hasText: "代理注文の作成" }).first();
+  await expect(made).toBeVisible();
+  // 対象は、長い英数字ではなく注文番号で出る。「くわしく」は押すと開く
+  await expect(made.locator("summary")).toContainText(/T\d{7}/);
+  await made.getByText("くわしく").click();
+  await expect(made).toHaveAttribute("open", "");
 });
 
 test("管理用の PDF・CSV はログインしていないと 401", async ({ request }) => {

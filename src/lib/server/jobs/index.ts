@@ -253,10 +253,11 @@ export async function jobExpirePending(now = new Date()) {
   return { canceled, checked };
 }
 
-/** J5 本数の確定 */
+/** J5 本数の確定：確定の日時を過ぎた、すべての行事。どの行事を確定したかを、1件ずつ記録に残す */
 export async function jobFixProduction(now = new Date()) {
   const { data, error } = await createAdminClient().rpc("fix_production_counts", { p_now: now.toISOString() });
   if (error) throw error;
+  await writeAudit((data ?? []).map((e) => ({ actorId: null, actorType: "system", action: "event.fix_production", targetType: "event", targetId: e.event_id, detail: { late: e.kind === "late" } })));
   return { fixed: data?.length ?? 0 };
 }
 

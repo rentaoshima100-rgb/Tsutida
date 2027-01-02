@@ -60,9 +60,9 @@ export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
           {state.message}
           {state.ok ? (
             <span className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <Button asChild size="lg"><Link href="/events">販売中の行事を見る</Link></Button>
+              <Button asChild size="xl"><Link href="/events">販売中の行事を見る</Link></Button>
               {state.again ? (
-                <Button type="button" size="lg" variant="outline" onClick={() => setAgain(state.again!)}>同じコードで、きょうだいも登録する</Button>
+                <Button type="button" size="xl" variant="outline" onClick={() => setAgain(state.again!)}>同じコードで、きょうだいも登録する</Button>
               ) : null}
             </span>
           ) : null}
@@ -118,12 +118,12 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
           <p className="text-sm text-muted-foreground">登録コード <span className="font-mono">{formatCode(info.code)}</span></p>
           {school ? <p className="text-lg font-bold">{info.schoolName}　{info.fiscalYear}年度</p> : null}
         </div>
-        <button type="submit" name="intent" value="reset" formNoValidate className="text-sm font-bold text-brand underline underline-offset-4">コードを入れ直す</button>
+        <button type="submit" name="intent" value="reset" formNoValidate className="tap text-sm font-bold text-brand underline underline-offset-4">コードを入れ直す</button>
       </div>
       {info.linked.length > 0 ? (
         <Notice tone="info">
-          {info.linked.map((n) => `${n}さん`).join("、")}は登録済みです。きょうだいを登録するときだけ、続けてください。
-          <Link href="/events" className="ml-1 font-bold underline">販売中の行事を見る</Link>
+          {info.linked.map((n, i) => <span key={i} className="inline-block">{n}さん{i < info.linked.length - 1 ? "、" : ""}</span>)}は登録済みです。きょうだいを登録するときだけ、続けてください。
+          <Link href="/events" className="tap font-bold text-brand underline underline-offset-4">販売中の行事を見る</Link>
         </Notice>
       ) : null}
       {options.length > 0 ? (

@@ -175,10 +175,20 @@ const KEY_LABEL: Record<string, string> = {
   permitted: "学校・園の許可を確かめた",
   enabled: "保護者のページに出す",
   compare: "見本を出さない家庭をつくる",
+  // 手伝いの機能
+  assist: "手伝いの機能",
+  ai_enabled: "読み取りと下書きに AI を使う",
+  monthly_limit: "1か月に使う回数の上限",
+  staff_digest: "朝のまとめメール",
+  digest_on: "受け取る",
+  hour: "送る時刻（時）",
 };
 
 /** 項目名。決めていない項目は、もとの名前のまま出す（unit テストで、抜けがないかを確かめる） */
 export const keyLabel = (key: string): string => KEY_LABEL[key] ?? key;
+
+/** 同じ名前で意味の違う項目（まとめメールの enabled は「受け取る」、見本の動画の enabled は「保護者のページに出す」） */
+const RENAME: Record<string, Record<string, string>> = { staff_digest: { enabled: "digest_on" } };
 
 /** 値の言い換え（項目ごと） */
 const VALUE_LABEL: Record<string, Record<string, string>> = {
@@ -200,6 +210,9 @@ const VALUE_LABEL: Record<string, Record<string, string>> = {
     ship_name: "お届け先のお名前", ship_address: "お届け先の住所", ship_postal_code: "お届け先の郵便番号", ship_phone: "お届け先の電話",
   },
 };
+
+/** 空の一覧の言い方。学年・クラスを選んでいないときは、全員が対象 */
+const EMPTY_LIST: Record<string, string> = { target_grades: "しぼらない", classes: "しぼらない", targets: "しぼらない", grades: "しぼらない" };
 
 const MONEY_KEYS = new Set(["price", "second_price", "late_price", "late_price_add", "shipping_fee", "system_fee", "total", "amount", "before_total", "after_total", "refund", "default_shipping_fee", "amount_received"]);
 const HIDDEN_KEYS = new Set(["id", "created_at", "updated_at", "user_id", "updated_by", "sample", "default_subject", "default_body"]);
@@ -240,7 +253,7 @@ function scalar(key: string, value: string | number | boolean, names: NameMap): 
 function Value({ k, value, names }: { k: string; value: unknown; names: NameMap }) {
   if (value === null || value === undefined) return <span className="text-muted-foreground">なし</span>;
   if (Array.isArray(value)) {
-    if (value.length === 0) return <span className="text-muted-foreground">指定なし</span>;
+    if (value.length === 0) return <span className="text-muted-foreground">{EMPTY_LIST[k] ?? "なし"}</span>;
     if (value.every((v) => v === null || typeof v !== "object")) {
       return <>{value.map((v) => (v === null ? "なし" : scalar(k, v as string | number | boolean, names))).join("、")}</>;
     }
@@ -252,7 +265,7 @@ function Value({ k, value, names }: { k: string; value: unknown; names: NameMap 
       </ol>
     );
   }
-  if (typeof value === "object") return <Inside detail={value as Record<string, unknown>} names={names} />;
+  if (typeof value === "object") return <Inside detail={Object.fromEntries(Object.entries(value).map(([x, v]) => [RENAME[k]?.[x] ?? x, v]))} names={names} />;
   const text = scalar(k, value as string | number | boolean, names);
   return <span className="whitespace-pre-wrap break-words">{text.length > 300 ? `${text.slice(0, 300)}…（長いため省略）` : text}</span>;
 }

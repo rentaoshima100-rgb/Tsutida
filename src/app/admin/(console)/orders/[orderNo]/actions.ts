@@ -10,7 +10,8 @@ import { sendOrderMail } from "@/lib/server/orders/mail";
 import { PHONE_MISSING, removeAttention } from "@/lib/server/orders/attention";
 import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { addressProblem, normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { hasEmoji } from "@/lib/domain/text";
 import { formatYen } from "@/lib/domain/pricing";
 import { str, type FormState } from "@/lib/form";
 
@@ -126,7 +127,7 @@ export async function retryRefundAction(orderNo: string, refundId: string): Prom
 /** Stripe 以外の方法で返金した（返金の失敗のあと、現金や振込で返した）ことを記録する */
 export async function markRefundManual(orderNo: string, refundId: string): Promise<FormState> {
   const staff = await requireStaff();
-  const { error } = await createAdminClient().from("refunds").update({ status: "succeeded", method: "manual", failure_reason: "Stripe 以外の方法で返金" }).eq("id", refundId);
+  const { error } = await createAdminClient().from("refunds").update({ status: "succeeded", method: "manual", failure_reason: "決済会社を通さずに返金" }).eq("id", refundId);
   if (error) return { message: "記録できませんでした。もう一度お試しください" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.refund_retry", targetType: "order", targetId: orderNo, detail: { refund_id: refundId, manual: true } });
   return done(orderNo, "別の方法で返金したことを記録しました");
@@ -142,6 +143,7 @@ export async function saveContact(orderNo: string, _prev: FormState, fd: FormDat
   if (order.channel === "proxy") {
     const name = str(fd, "buyerName");
     if (!name || name.length > 40) return { message: "注文者のお名前を、40文字までで入力してください" };
+    if (hasEmoji(name)) return { message: "注文者のお名前に絵文字は使えません" };
     const phoneText = str(fd, "buyerPhone");
     const phone = phoneText ? normalizePhone(phoneText) : null;
     if (phoneText && !phone) return { message: "電話番号を、市外局番から入力してください（例：0776-56-0000）" };
@@ -158,6 +160,10 @@ export async function saveContact(orderNo: string, _prev: FormState, fd: FormDat
     const address = str(fd, "shipAddress");
     const postal = normalizePostalCode(str(fd, "shipPostalCode"));
     if (!shipName || !address) return { message: "お届け先のお名前と住所を入力してください" };
+    if (hasEmoji(shipName)) return { message: "お届け先のお名前に絵文字は使えません" };
+    // 住所を変えたときだけ確かめる（電話番号だけを直したいときに、前からの住所で止めない）
+    const problem = address === order.ship_address ? null : addressProblem(address);
+    if (problem) return { message: problem.message };
     if (!postal) return { message: "郵便番号を7桁で入力してください（例：910-0000）" };
     row.ship_name = shipName.slice(0, 40);
     row.ship_address = address.slice(0, 200);

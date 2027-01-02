@@ -10,7 +10,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const staff = await requireStaff();
   return (
     <div className="admin-console flex min-h-screen bg-[#f7f4ef] print:block print:bg-white">
-      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground md:block print:hidden">
+      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground lg:block print:hidden">
         <div className="mb-4 px-3 py-2">
           <p className="whitespace-nowrap font-display text-[0.95rem] font-bold tracking-[0.08em] text-[#f4a46e]">スクールムービーストア</p>
           <p className="mt-0.5 text-xs text-[#a89c90]">管理画面</p>
@@ -18,10 +18,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
         <AdminNav />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b bg-white px-4 py-2.5 text-sm md:px-5 print:hidden">
-          <details className="md:hidden">
+        <header className="flex items-center justify-between gap-3 border-b bg-white px-4 py-2.5 text-sm max-[359px]:gap-2 max-[359px]:px-3 md:px-5 print:hidden">
+          <details className="lg:hidden">
             <summary className="cursor-pointer whitespace-nowrap py-1.5 font-bold">メニュー</summary>
-            <div className="absolute z-20 mt-2 w-64 rounded-xl bg-sidebar p-3 text-sidebar-foreground shadow-lg">
+            <div className="absolute z-20 mt-2 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-xl bg-sidebar p-3 text-sidebar-foreground shadow-lg">
               <AdminNav />
               <form action={adminSignOut} className="mt-3 border-t border-white/15 pt-3 sm:hidden">
                 <button type="submit" className="w-full rounded-lg px-3 py-2 text-left text-sm underline">ログアウト（{staff.name}）</button>

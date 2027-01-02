@@ -10,6 +10,8 @@ import { AuditDetail, collectIds, type NameMap } from "./detail";
 
 export const metadata: Metadata = { title: "操作の記録" };
 
+const COLUMNS = "lg:grid-cols-[8.5rem_9rem_13rem_minmax(0,1fr)_3.5rem]";
+
 // A17 操作の記録：誰がいつ何をしたか（注文の状態・返金・コードの再発行・つながりの解除・設定）
 export default async function AuditPage(props: PageProps<"/admin/audit">) {
   await requireStaff();
@@ -25,14 +27,16 @@ export default async function AuditPage(props: PageProps<"/admin/audit">) {
   // 記録の中の ID（クラス・行事・学校・園・商品・会員）を、名前に直して出す
   const ids = [...collectIds((logs ?? []).map((l) => [l.detail, l.target_id]))];
   const names: NameMap = new Map();
+  const schoolOf = new Map<string, string>();
   if (ids.length) {
-    const [classes, events, schools, products, people, children] = await Promise.all([
+    const [classes, events, schools, products, people, children, inquiries] = await Promise.all([
       admin.from("classes").select("id, grade_label, name").in("id", ids),
-      admin.from("events").select("id, name").in("id", ids),
+      admin.from("events").select("id, name, school:schools!inner(name)").in("id", ids),
       admin.from("schools").select("id, name").in("id", ids),
       admin.from("products").select("id, name").in("id", ids),
       admin.from("members").select("id, full_name").in("id", ids),
       admin.from("children").select("id, full_name").in("id", ids),
+      admin.from("inquiries").select("id, from_name, from_email").in("id", ids),
     ]);
     for (const c of classes.data ?? []) names.set(c.id, `${c.grade_label} ${c.name}`);
     for (const e of events.data ?? []) names.set(e.id, e.name);
@@ -40,14 +44,17 @@ export default async function AuditPage(props: PageProps<"/admin/audit">) {
     for (const x of products.data ?? []) names.set(x.id, x.name);
     for (const x of people.data ?? []) names.set(x.id, x.full_name);
     for (const x of children.data ?? []) names.set(x.id, x.full_name);
+    for (const x of inquiries.data ?? []) names.set(x.id, `${x.from_name || x.from_email || "お名前なし"}さん`);
+    for (const e of events.data ?? []) schoolOf.set(e.id, e.school.name);
   }
   const actorName = (l: { actor_id: string | null; actor_type: string }) =>
     l.actor_type === "system" ? "自動処理" : l.actor_type === "member" ? `会員 ${members?.find((m) => m.id === l.actor_id)?.full_name ?? ""}` : (staff?.find((s) => s.user_id === l.actor_id)?.name ?? "管理者");
   const link = (t: string | null, id: string | null) => {
     if (!t || !id) return id;
     if (t === "order") return <Link href={`/admin/orders/${id}`} className="text-brand underline">{id}</Link>;
-    if (t === "event") return <Link href={`/admin/events/${id}`} className="text-brand underline">行事</Link>;
-    if (t === "member") return <Link href={`/admin/members/${id}`} className="text-brand underline">会員</Link>;
+    if (t === "event") return names.has(id) ? <><span className="block text-xs text-muted-foreground">{schoolOf.get(id)}</span><Link href={`/admin/events/${id}`} className="text-brand underline">{names.get(id)}</Link></> : "消した行事";
+    if (t === "member") return <Link href={`/admin/members/${id}`} className="text-brand underline">{names.has(id) ? `会員 ${names.get(id)}` : "会員"}</Link>;
+    if (t === "inquiry") return <Link href={`/admin/inquiries/${id}`} className="text-brand underline">{names.has(id) ? `${names.get(id)}の問い合わせ` : "問い合わせ"}</Link>;
     if (names.has(id)) return names.get(id);
     if (t === "class") return "クラス";
     if (t === "member_child") return "会員とお子さまのつながり";
@@ -57,7 +64,9 @@ export default async function AuditPage(props: PageProps<"/admin/audit">) {
     if (t === "setting" || t === "settings") return "設定";
     if (t === "staff") return "管理者";
     if (t === "template" || t === "email_template") return "メールの文面";
-    return <span className="font-mono text-xs">{id.slice(0, 36)}</span>;
+    if (t === "child") return "お子さま";
+    if (t === "email") return "メール";
+    return null; // 長い英数字の番号は出さない
   };
   return (
     <div className="space-y-4">
@@ -68,23 +77,22 @@ export default async function AuditPage(props: PageProps<"/admin/audit">) {
         </label>
         <Button type="submit" variant="outline">絞り込む</Button>
       </form>
-      <div className="overflow-x-auto rounded-xl border bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-surface text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">日時</th><th>だれが</th><th>操作</th><th>対象</th><th className="px-3">内容</th></tr></thead>
-          <tbody>
-            {(logs ?? []).map((l) => (
-              <tr key={l.id} className="border-t align-top">
-                <td className="whitespace-nowrap px-3 py-2">{formatJstCompact(l.created_at)}</td>
-                <td className="py-2 pr-3">{actorName(l)}</td>
-                <td className="py-2 pr-3">{AUDIT_ACTION_LABEL[l.action] ?? l.action}</td>
-                <td className="py-2 pr-3">{link(l.target_type, l.target_id)}</td>
-                <td className="px-3 py-2">
-                  <details><summary className="cursor-pointer text-xs text-muted-foreground">くわしく</summary><div className="mt-1 w-64 max-w-xl whitespace-normal text-xs leading-relaxed sm:w-auto sm:min-w-64"><AuditDetail detail={l.detail} names={names} /></div></details>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* 1件の行を押すと、下に内容が開く。表の中に開くと、内容の欄がつぶれて読めない */}
+      <div className="overflow-hidden rounded-xl border bg-white text-sm">
+        <div aria-hidden className={`hidden gap-x-3 bg-surface px-3 py-2 text-xs text-muted-foreground lg:grid ${COLUMNS}`}><span>日時</span><span>だれが</span><span>操作</span><span>対象</span><span /></div>
+        {(logs ?? []).map((l) => (
+          <details key={l.id} className="group border-t first:border-t-0">
+            <summary className={`grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5 px-3 hover:bg-surface/60 lg:py-2 [&::-webkit-details-marker]:hidden ${COLUMNS}`}>
+              <span className="whitespace-nowrap text-xs text-muted-foreground lg:text-sm lg:text-ink">{formatJstCompact(l.created_at)}</span>
+              <span className="max-lg:order-5 max-lg:text-right max-lg:text-xs max-lg:text-muted-foreground">{actorName(l)}</span>
+              <span className="font-bold max-lg:order-3 max-lg:col-span-2 lg:font-normal">{AUDIT_ACTION_LABEL[l.action] ?? "そのほかの操作"}</span>
+              <span className="min-w-0 max-lg:order-4">{link(l.target_type, l.target_id)}</span>
+              <span className="whitespace-nowrap text-right text-xs text-brand underline underline-offset-4 max-lg:order-2"><span className="group-open:hidden">くわしく</span><span className="hidden group-open:inline">閉じる</span></span>
+            </summary>
+            <div className="border-t border-dashed bg-surface/60 px-3 py-3 text-xs leading-relaxed lg:pl-[calc(8.5rem+1.5rem)]"><AuditDetail detail={l.detail} names={names} /></div>
+          </details>
+        ))}
+        {(logs ?? []).length === 0 ? <p className="p-6 text-center text-muted-foreground">記録はありません。</p> : null}
       </div>
       <div className="flex justify-between text-sm">
         {page > 1 ? <Link href={`?action=${action}&page=${page - 1}`} className="underline">新しい100件</Link> : <span />}

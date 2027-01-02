@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/admin/action-form";
-import { PageHeader, Panel, PaymentBadge } from "@/components/admin/ui";
+import { OrderMoney, PageHeader, Panel, PaymentBadge } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
-import { formatYen } from "@/lib/domain/pricing";
+import { MAIL_STATUS_LABEL } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 import { resetEmailStatus, revokeMemberLink } from "./actions";
 
@@ -23,7 +23,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
   if (!m) notFound();
   const [{ data: links }, { data: orders }, { data: consents }, { data: mails }] = await Promise.all([
     admin.from("member_children").select("id, fiscal_year, linked_at, revoked_at, child:children!inner(id, full_name, full_name_kana)").eq("member_id", memberId).order("fiscal_year", { ascending: false }),
-    admin.from("orders").select("order_no, created_at, total, payment_status, event:events!inner(name)").eq("member_id", memberId).neq("payment_status", "draft").order("created_at", { ascending: false }),
+    admin.from("orders").select("order_no, created_at, total, paid_amount, payment_status, event:events!inner(name)").eq("member_id", memberId).neq("payment_status", "draft").order("created_at", { ascending: false }),
     admin.from("marketing_consents").select("*").eq("member_id", memberId).order("created_at"),
     admin.from("email_messages").select("id, subject, status, queued_at, error").eq("member_id", memberId).order("queued_at", { ascending: false }).limit(30),
   ]);
@@ -66,11 +66,11 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
         <table className="w-full text-sm">
           <tbody>
             {(orders ?? []).map((o) => (
-              <tr key={o.order_no} className="border-t first:border-t-0">
-                <td className="py-2"><Link href={`/admin/orders/${o.order_no}`} className="font-mono text-brand underline">{o.order_no}</Link></td>
+              <tr key={o.order_no} className="border-t align-top first:border-t-0 [&>td]:py-2">
+                <td><Link href={`/admin/orders/${o.order_no}`} className="font-mono text-brand underline">{o.order_no}</Link></td>
                 <td>{formatJstCompact(o.created_at)}</td>
                 <td>{o.event.name}</td>
-                <td className={`text-right ${o.payment_status === "canceled" ? "text-muted-foreground line-through" : ""}`}>{formatYen(o.total)}</td>
+                <td className="text-right"><OrderMoney status={o.payment_status} total={o.total} paid={o.paid_amount} /></td>
                 <td className="pl-3"><PaymentBadge status={o.payment_status} /></td>
               </tr>
             ))}
@@ -80,7 +80,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
       </Panel>
       <Panel title="送ったメール（新しい30通）">
         <ul className="space-y-1 text-sm">
-          {(mails ?? []).map((x) => <li key={x.id}><span className="text-muted-foreground">{formatJstCompact(x.queued_at)}</span>　{x.subject}　<span className="font-bold">{x.status}</span>{x.error ? <span className="text-danger">　{x.error}</span> : null}</li>)}
+          {(mails ?? []).map((x) => <li key={x.id}><span className="text-muted-foreground">{formatJstCompact(x.queued_at)}</span>　{x.subject}　<span className="font-bold">{MAIL_STATUS_LABEL[x.status] ?? x.status}</span>{x.error ? <span className="text-danger">　{x.error}</span> : null}</li>)}
         </ul>
       </Panel>
     </div>

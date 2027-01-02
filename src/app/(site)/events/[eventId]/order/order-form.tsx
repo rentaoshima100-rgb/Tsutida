@@ -17,6 +17,10 @@ export type OrderFormProps = {
   isLate: boolean;
   children: { childId: string; label: string; productIds: string[] }[];
   products: { id: string; name: string; media: string; kind: "disc" | "data"; price: number; secondPrice: number | null; latePrice: number | null }[];
+  /** もう注文した枚数（商品とお子さまごと） */
+  ordered: Record<string, number>;
+  /** お届け先に、前のご注文のお届け先を入れてある */
+  shippingFromLast: boolean;
   deliveryOptions: ("school" | "mail")[];
   shippingFee: number;
   systemFeePercent: number;
@@ -37,7 +41,9 @@ export function OrderForm(props: OrderFormProps) {
   // エラーで戻ったときに、受け取り方法と支払い方法の選択の印が、最初の選択に戻って見えないようにする
   const [formRef, keepInput] = useKeepInput(state);
   const [qty, setQty] = useState<Record<string, number>>(props.initial.quantities);
-  const [delivery, setDelivery] = useState(props.initial.deliveryMethod);
+  const [chosen, setDelivery] = useState(props.initial.deliveryMethod);
+  // 選んでいる間に締切を過ぎると、受け取り方法は郵送だけになる
+  const delivery = props.deliveryOptions.includes(chosen) ? chosen : props.deliveryOptions[0];
   const [shipping, setShipping] = useState(props.initial.shipping);
   const [method, setMethod] = useState(props.initial.paymentMethod);
 
@@ -87,16 +93,18 @@ export function OrderForm(props: OrderFormProps) {
                 const q = qty[k] ?? 0;
                 const unit = props.isLate ? (p.latePrice ?? p.price) : p.price;
                 return (
-                  <li key={p.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+                    {/* せまい画面では、枚数のボタンを下の段に送って、商品の名前が途中で折れないようにする */}
+                    <div className="min-w-0 flex-1 basis-36">
                       <p className="font-bold">{productLabel(p.name, p.media)}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatYen(unit)}
                         {!props.isLate && p.secondPrice && p.secondPrice !== p.price ? <span className="inline-block">（2枚目から {formatYen(p.secondPrice)}）</span> : null}
                       </p>
+                      {props.ordered[k] ? <p className="text-sm font-bold text-warn">注文済み {props.ordered[k]}枚</p> : null}
                       {q >= 9 ? <p className="text-sm text-muted-foreground">1回のご注文は9枚までです</p> : null}
                     </div>
-                    <div className="flex items-center gap-1" role="group" aria-label={`${c.label}の${productLabel(p.name, p.media)}の枚数`}>
+                    <div className="ml-auto flex shrink-0 items-center gap-1" role="group" aria-label={`${c.label}の${productLabel(p.name, p.media)}の枚数`}>
                       <button type="button" className="flex size-12 items-center justify-center rounded-xl border border-input disabled:opacity-40" onClick={() => setQty({ ...qty, [k]: Math.max(0, q - 1) })} disabled={q === 0} aria-label="1枚減らす">
                         <Minus className="size-5" aria-hidden />
                       </button>
@@ -137,6 +145,7 @@ export function OrderForm(props: OrderFormProps) {
       {delivery === "mail" ? (
         <section className="space-y-4">
           <h2 className="text-lg font-bold">お届け先</h2>
+          {props.shippingFromLast ? <p className="text-[0.95rem] text-muted-foreground">前のご注文のお届け先を入れています。違うときは、直してください。</p> : null}
           <Field id="ship-name" label="お名前" required error={e["shipping.name"]}>
             <Input id="ship-name" autoComplete="name" value={shipping.name} onChange={(ev) => setShipping({ ...shipping, name: ev.target.value })} className={bigInput} />
           </Field>
@@ -178,9 +187,9 @@ export function OrderForm(props: OrderFormProps) {
               <p className="text-xs text-muted-foreground">
                 {[
                   `商品 ${formatYen(preview.subtotal)}`,
-                  preview.systemFee > 0 ? `システム利用料\u00a0${formatYen(preview.systemFee)}` : "",
+                  preview.systemFee > 0 ? `システム利用料 ${formatYen(preview.systemFee)}` : "",
                   preview.shippingFee > 0 ? `送料 ${formatYen(preview.shippingFee)}` : "",
-                ].filter(Boolean).join("＋")}
+                ].filter(Boolean).map((t, i) => <span key={i} className="inline-block whitespace-nowrap">{i ? "＋" : ""}{t}</span>)}
               </p>
             ) : null}
           </div>

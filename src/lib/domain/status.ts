@@ -40,6 +40,11 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   cash: "現金",
 };
 
+/** 確認の画面の、いちばん下のボタン。コンビニ払い・銀行振込は、押してもその場では払わない */
+export function placeLabel(method: string): string {
+  return method === "konbini" || method === "bank_transfer" ? "注文を確定する（お支払いはこのあと）" : "注文を確定して支払う";
+}
+
 export const DELIVERY_METHOD_LABEL: Record<EventDeliveryMethod, string> = {
   school: "学校・園でお受け取り",
   mail: "ご自宅へ郵送",
@@ -80,18 +85,47 @@ export const EVENT_STATUS_LABEL: Record<"draft" | "published" | "canceled", stri
   canceled: "中止",
 };
 
+/** 送ったメールの状態（管理画面） */
+export const MAIL_STATUS_LABEL: Record<string, string> = { queued: "送信待ち", sent: "送信済み", delivered: "届いた", bounced: "届かなかった", complained: "迷惑メール報告", failed: "送れなかった" };
+
+export type RefundState = "pending" | "succeeded" | "failed";
+
+/** 注文の返金をまとめた状態。1つでも終わっていなければ、終わったとは出さない */
+export function refundState(refunds: { status: string }[]): RefundState {
+  return refunds.some((r) => r.status === "failed") ? "failed" : refunds.some((r) => r.status === "pending") ? "pending" : "succeeded";
+}
+
+/** 返金の方法。メールと、マイページの「返金」で同じ文を使う */
+export function refundNote(method: string): string {
+  switch (method) {
+    case "card":
+      return "お支払いに使ったクレジットカードに返金します。カード会社によっては、明細に反映されるまでお時間がかかります。";
+    case "paypay":
+      return "お支払いに使ったPayPayに返金します。";
+    case "konbini":
+    case "bank_transfer":
+      return "決済代行会社（Stripe）から、返金先の口座を入力していただくメールをお送りします。入力後にお振り込みします。";
+    case "cash":
+      return "ツチダ映像から直接ご返金します。";
+    default:
+      return "";
+  }
+}
+
 /** 明細ごとの、マイページでの表示（8章の表） */
 export function memberItemStatus(params: {
   paymentStatus: PaymentStatus;
   fulfillmentStatus: FulfillmentStatus | null;
   canceledAt: string | null;
   paymentDueAt: string | null;
+  /** その注文の返金の状態。コンビニ払い・銀行振込は、返金先の口座を入れてもらうまで「手続き中」 */
+  refund?: RefundState;
 }): { label: string; tone: "waiting" | "progress" | "done" | "canceled" } {
-  const { paymentStatus, fulfillmentStatus, canceledAt, paymentDueAt } = params;
+  const { paymentStatus, fulfillmentStatus, canceledAt, paymentDueAt, refund = "succeeded" } = params;
   if (paymentStatus === "canceled") return { label: "取り消し", tone: "canceled" };
   if (canceledAt) {
     return paymentStatus === "refunded" || paymentStatus === "partially_refunded"
-      ? { label: "取り消し（返金済み）", tone: "canceled" }
+      ? { label: { succeeded: "取り消し（返金済み）", pending: "取り消し（返金の手続き中）", failed: "取り消し" }[refund], tone: "canceled" }
       : { label: "取り消し", tone: "canceled" };
   }
   if (paymentStatus === "pending") {

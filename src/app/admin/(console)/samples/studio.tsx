@@ -244,7 +244,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
             >
               <Film className="size-8 text-brand" aria-hidden />
               <span className="text-base font-bold">動画のファイルを選ぶ</span>
-              <span className="text-xs leading-relaxed text-muted-foreground [word-break:auto-phrase]">MP4・MOV・MTS（M2TS）。ここに置いても選べます。<br />動画はこのパソコンの中だけで調べます。サイトにも、ほかの会社にも送りません。</span>
+              <span className="text-xs leading-relaxed text-muted-foreground">MP4・MOV・MTS（M2TS）。ここに置いても選べます。<br />動画はこのパソコンの中だけで調べます。サイトにも、ほかの会社にも送りません。</span>
               <input ref={picker} type="file" accept="video/*,.mts,.m2ts,.mkv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void begin(f, f.name, false); }} />
             </label>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
@@ -254,7 +254,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
             {known.map((k) => (
               <section key={k.id} aria-label={`前に調べた動画：${k.fileName}`} className="rounded-xl border p-3 sm:p-4">
                 <h3 className="text-base font-bold break-all">前に調べた動画：{k.fileName}</h3>
-                <p className="mb-3 text-xs text-muted-foreground [word-break:auto-phrase]">{clock(k.seconds)}　保存 {k.savedAt}。残しているのは、この図の数字と種目の名前だけです。見本を作るときは、同じ動画をもう一度選んでください。</p>
+                <p className="mb-3 text-xs text-muted-foreground">{clock(k.seconds)}　保存 {k.savedAt}。残しているのは、この図の数字と種目の名前だけです。見本を作るときは、同じ動画をもう一度選んでください。</p>
                 <Flow levels={k.levels} parts={k.parts} clips={[]} seconds={k.seconds} />
               </section>
             ))}
@@ -264,7 +264,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
             <p className="font-bold">{phase.at === "opening" ? "動画を開いています…" : p?.stage === "picture" ? "映像を見ています" : "音を聞いています"}{p ? `　${Math.round(whole * 100)}%` : ""}</p>
             <div className="mt-2 h-3 overflow-hidden rounded-[4px] bg-[#f1ebe2]"><div className="h-full rounded-r-[4px] bg-brand transition-[width]" style={{ width: `${Math.max(2, whole * 100)}%` }} /></div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground [word-break:auto-phrase]">{p?.stage === "picture" && p.left !== null ? (p.left > 90 ? `あと約${Math.round(p.left / 60)}分。` : `あと約${Math.max(1, Math.round(p.left))}秒。`) : ""}この画面を開いたままにしてください。</span>
+              <span className="text-xs text-muted-foreground">{p?.stage === "picture" && p.left !== null ? (p.left > 90 ? `あと約${Math.round(p.left / 60)}分。` : `あと約${Math.max(1, Math.round(p.left))}秒。`) : ""}この画面を開いたままにしてください。</span>
               <Button type="button" size="sm" variant="outline" onClick={quit}>やめる</Button>
             </div>
           </div>
@@ -295,7 +295,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">{frame ? <img src={frame} alt={`${clock(now)} の場面`} className="size-full object-contain" /> : null}</div>
-                <p className="text-xs text-muted-foreground [word-break:auto-phrase]">この形式の動画は、ここでは流せないので、いまの位置の絵を出しています。見本を切り出すと、流して見られます。</p>
+                <p className="text-xs text-muted-foreground">この形式の動画は、ここでは流せないので、いまの位置の絵を出しています。見本を切り出すと、流して見られます。</p>
               </>
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -306,7 +306,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
           </div>
           <section aria-label="動画の流れ">
             <h3 className="text-base font-bold">動画の流れ</h3>
-            <p className="mb-2 text-xs text-muted-foreground [word-break:auto-phrase]">図を押すと、その場面に飛びます。①②…は候補の場所です。</p>
+            <p className="mb-2 text-xs text-muted-foreground">図を押すと、その場面に飛びます。①②…は候補の場所です。</p>
             <Flow levels={l} parts={parts} clips={clips} chosen={choice} seconds={seconds} now={now} onSeek={seek} />
           </section>
         </div>
@@ -317,8 +317,8 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
             <label className="text-xs text-muted-foreground">だれ向け<select value={audience} onChange={(e) => setAudience(e.target.value)} className={`${selectClass} mt-0.5 block text-ink`}><option value="">全員</option>{gradesInParts.map((g) => <option key={g} value={g}>{g}</option>)}</select></label>
             <label className="text-xs text-muted-foreground">長さ<select value={length} onChange={(e) => setLength(Number(e.target.value))} className={`${selectClass} mt-0.5 block text-ink`}>{SAMPLE_LENGTHS.map((s) => <option key={s} value={s}>{s}秒</option>)}</select></label>
           </div>
-          <p className="text-xs text-muted-foreground [word-break:auto-phrase]">{ranked ? "これまでの見本で、よく買われた場面から順に並べています。" : "並び順は、まだ仮です。見本を出して結果がたまると、よく買われた場面が先に来ます。"}</p>
-          {clips.length === 0 ? <p className="rounded-lg border p-3 text-sm [word-break:auto-phrase]">はっきりした候補が見つかりませんでした。動画を流しながら「ここから見本にする」で選んでください。</p> : null}
+          <p className="text-xs text-muted-foreground">{ranked ? "これまでの見本で、よく買われた場面から順に並べています。" : "並び順は、まだ仮です。見本を出して結果がたまると、よく買われた場面が先に来ます。"}</p>
+          {clips.length === 0 ? <p className="rounded-lg border p-3 text-sm">はっきりした候補が見つかりませんでした。動画を流しながら「ここから見本にする」で選んでください。</p> : null}
           <ol className="space-y-2">
             {clips.map((c, i) => {
               const still = stills[bestMoment(l, c.start, c.length).toFixed(1)];
@@ -328,11 +328,11 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <span className="relative aspect-video w-28 shrink-0 self-start overflow-hidden rounded-md bg-surface sm:w-32">{still ? <img src={still} alt="" className="size-full object-cover" /> : null}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold [word-break:auto-phrase]">{MARKS[i]} {SCENES[c.scene]}</span>
+                    <span className="block font-bold">{MARKS[i]} {SCENES[c.scene]}</span>
                     <span className="block text-xs text-muted-foreground tabular-nums">{clock(c.start)}〜{clock(c.start + c.length)}　{c.part !== null ? <span className="inline-block">{parts[c.part].title}</span> : null}</span>
-                    {c.reasons.map((r) => <span key={r} className="block pl-[1em] -indent-[1em] text-xs [word-break:auto-phrase]">・{r}</span>)}
-                    {c.music ? <span className="block text-xs [word-break:auto-phrase]">♪ 曲が流れています</span> : null}
-                    {past ? <span className="block text-xs font-bold [word-break:auto-phrase]">これまでの見本：{past.n}家庭に出して{pct(rateOf(past))}が購入</span> : null}
+                    {c.reasons.map((r) => <span key={r} className="block pl-[1em] -indent-[1em] text-xs">・{r}</span>)}
+                    {c.music ? <span className="block text-xs">♪ 曲が流れています</span> : null}
+                    {past ? <span className="block text-xs font-bold">これまでの見本：{past.n}家庭に出して{pct(rateOf(past))}が購入</span> : null}
                     <span className="mt-1.5 flex flex-wrap gap-1.5">
                       <button type="button" onClick={() => (playable ? watch(c) : seek(bestMoment(l, c.start, c.length)))} className="rounded-lg border px-2.5 py-1 hover:bg-accent">見る</button>
                       <button type="button" onClick={() => pick(c)} className="rounded-lg border border-brand px-2.5 py-1 font-bold text-brand hover:bg-accent">これにする</button>
@@ -342,7 +342,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
               );
             })}
           </ol>
-          {practice ? <p className="text-xs text-muted-foreground [word-break:auto-phrase]">練習用は絵なので、小さく描いた子の顔は数えられません。本物の映像では、画面の幅の3%より大きい顔を数えます。だれかは調べません。</p> : null}
+          {practice ? <p className="text-xs text-muted-foreground">練習用は絵なので、小さく描いた子の顔は数えられません。本物の映像では、画面の幅の3%より大きい顔を数えます。だれかは調べません。</p> : null}
         </div>
       </div>
 
@@ -361,7 +361,7 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
                 </div>
                 <label><span className="block text-xs text-muted-foreground">長さ</span><select value={choice.length} onChange={(e) => { const v = Number(e.target.value); setChoice({ ...choice, length: v, start: Math.min(choice.start, Math.max(0, seconds - v)) }); }} className={selectClass}>{[...new Set([...SAMPLE_LENGTHS, choice.length])].filter((s) => s <= SAMPLE_MAX_SECONDS).sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s}秒</option>)}</select></label>
               </div>
-              <label className="flex items-start gap-2"><input type="checkbox" checked={sound} disabled={quiet.includes("sound")} onChange={(e) => setSound(e.target.checked)} className="mt-0.5 size-4" /><span className="[word-break:auto-phrase]">音も入れる<span className="block text-xs text-muted-foreground">{musicHere ? "ここには曲が流れています。見本として流すには、曲の許可がいることがあります。" : "人の声だけの所でも、名前を呼ぶ声が入っていないか聞いてください。"}</span></span></label>
+              <label className="flex items-start gap-2"><input type="checkbox" checked={sound} disabled={quiet.includes("sound")} onChange={(e) => setSound(e.target.checked)} className="mt-0.5 size-4" /><span>音も入れる<span className="block text-xs text-muted-foreground">{musicHere ? "ここには曲が流れています。見本として流すには、曲の許可がいることがあります。" : "人の声だけの所でも、名前を呼ぶ声が入っていないか聞いてください。"}</span></span></label>
               <Button type="button" variant={cut && cut.key === key ? "outline" : "default"} onClick={() => void make()} disabled={cutting !== null}><Scissors aria-hidden />{cutting !== null ? `切り出しています ${Math.round(cutting * 100)}%` : cut && cut.key === key ? "もう一度切り出す" : "切り出して確かめる"}</Button>
               {problem ? <Notice tone="error">{problem}</Notice> : null}
               {cut && cut.key === key ? (
@@ -380,20 +380,20 @@ export function SampleStudio({ eventId, eventName, kind, grades, contents, hidde
                   </fieldset>
                 ) : null}
                 <div className="space-y-2 rounded-lg bg-warn-soft p-3">
-                  <label className="flex items-start gap-2"><input type="checkbox" name="permitted" required className="mt-0.5 size-4 shrink-0" /><span className="[word-break:auto-phrase]">学校・園から、会員のページに短い動画を出してよいと言われている</span></label>
-                  {sound ? <label className="flex items-start gap-2"><input type="checkbox" name="music" required className="mt-0.5 size-4 shrink-0" /><span className="[word-break:auto-phrase]">流れている曲を、見本に使ってよいか確かめた</span></label> : null}
+                  <label className="flex items-start gap-2"><input type="checkbox" name="permitted" required className="mt-0.5 size-4 shrink-0" /><span>学校・園から、会員のページに短い動画を出してよいと言われている</span></label>
+                  {sound ? <label className="flex items-start gap-2"><input type="checkbox" name="music" required className="mt-0.5 size-4 shrink-0" /><span>流れている曲を、見本に使ってよいか確かめた</span></label> : null}
                 </div>
                 <Button type="submit" size="lg" disabled={sending}>{sending ? "送っています…" : hidden ? "用意する（まだ見えません）" : "保護者のページに出す"}</Button>
-                <p className="text-xs text-muted-foreground [word-break:auto-phrase]">{hidden ?? "この行事の対象のご家庭だけが、ログインしたページで見られます。"}</p>
+                <p className="text-xs text-muted-foreground">{hidden ?? "この行事の対象のご家庭だけが、ログインしたページで見られます。"}</p>
               </form>
-            ) : <p className="self-center text-sm text-muted-foreground [word-break:auto-phrase]">「切り出して確かめる」を押すと、保護者に見える形で流して確かめられます。まだどこにも送りません。</p>}
+            ) : <p className="self-center text-sm text-muted-foreground">「切り出して確かめる」を押すと、保護者に見える形で流して確かめられます。まだどこにも送りません。</p>}
           </div>
         </div>
       ) : null}
 
       <section aria-label="種目の区切り" className="rounded-xl border p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><h3 className="text-base font-bold">種目の区切り</h3><p className="text-xs text-muted-foreground [word-break:auto-phrase]">違っている所を直して保存すると、「売れ筋」で、学年ごとに映っている長さと売れ方を比べられます。</p></div>
+          <div><h3 className="text-base font-bold">種目の区切り</h3><p className="text-xs text-muted-foreground">違っている所を直して保存すると、「売れ筋」で、学年ごとに映っている長さと売れ方を比べられます。</p></div>
           <Button type="button" size="sm" variant="outline" onClick={splitHere}>いまの位置（{clock(now)}）で区切る</Button>
         </div>
         <ul className="mt-3 divide-y text-sm">

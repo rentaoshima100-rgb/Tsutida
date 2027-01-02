@@ -8,6 +8,7 @@ import { eventOptions } from "@/lib/server/event-options";
 import { requireStaff } from "@/lib/server/auth";
 import { placeholders } from "@/lib/server/mail/render";
 import { createAdminClient } from "@/lib/supabase/server";
+import { MAIL_STATUS_LABEL } from "@/lib/domain/status";
 import { formatJstCompact } from "@/lib/domain/time";
 import { resendMail, resetTemplate, saveTemplate, sendAdminMessage } from "./actions";
 
@@ -19,8 +20,9 @@ const TEMPLATE_LABEL: Record<string, string> = {
   payment_due_reminder: "支払期限の前日", payment_received: "入金の確認", order_auto_canceled: "支払期限切れの取り消し", order_canceled: "キャンセル・返金の完了",
   event_canceled: "行事・商品の中止", shipped: "発送のお知らせ", delivered_to_school: "学校・園への納品", new_year_code: "新年度の登録コードの入力のお願い",
   admin_message: "個別のお知らせ", contact_received: "お問い合わせ（ツチダ映像あて）", staff_alert: "管理者・保守への知らせ",
+  inquiry_reply: "問い合わせへの返信", staff_digest: "朝のまとめ（管理者あて）",
 };
-const STATUS: Record<string, string> = { queued: "送信待ち", sent: "送信済み", delivered: "届いた", bounced: "届かなかった", complained: "迷惑メール報告", failed: "送れなかった" };
+const STATUS = MAIL_STATUS_LABEL;
 const TABS = [["templates", "文面"], ["history", "送信予定と履歴"], ["problems", "届かなかったメールと配信停止"], ["send", "個別のお知らせ"]] as const;
 
 // A14 メール：テンプレートの編集、送信予定と送信履歴、届かなかったメールと配信停止の状況、個別のお知らせ

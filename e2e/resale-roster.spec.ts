@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { adminLogin, registerChild, resetCodeLinks, serviceClient, signupMember, uniqueEmail } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { adminLogin, registerChild, resetCodeLinks, serviceClient, signupMember, test, uniqueEmail } from "./helpers";
 
 // 締切後の自動再販売（商品ごと）、会員名簿の出力、支払い前に取り消した注文の表示
 test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
@@ -90,7 +90,7 @@ test("支払い前に取り消した注文は、支払い0円と分かる", asyn
   await page.getByRole("group", { name: /運動会 DVDの枚数/ }).getByRole("button", { name: "1枚増やす" }).click();
   await page.getByText("コンビニ払い").first().click();
   await page.getByRole("button", { name: "確認へ進む" }).click();
-  await page.getByRole("button", { name: "注文を確定して支払う" }).click();
+  await page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
   const orderNo = (await page.locator("p.font-mono").first().textContent())!.trim();
   await page.goto(`/mypage/orders/${orderNo}`);
@@ -114,6 +114,6 @@ test("会員名簿を、学校・園と年度で絞って出力でき、操作�
   expect(other).not.toContain("名簿 花子");
   expect((await admin.request.get("/api/admin/members?encoding=sjis")).headers()["content-type"]).toContain("Shift_JIS");
   await admin.goto("/admin/audit");
-  await expect(admin.locator("tbody").getByText("会員名簿の出力").first()).toBeVisible();
+  await expect(admin.locator("main details").getByText("会員名簿の出力").first()).toBeVisible();
   expect((await request.get("/api/admin/members", { maxRedirects: 0 })).status()).toBe(401);
 });

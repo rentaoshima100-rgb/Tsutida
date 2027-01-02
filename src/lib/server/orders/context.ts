@@ -133,6 +133,36 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
   };
 }
 
+export type OrderedItem = { orderNo: string; productId: string; childId: string; quantity: number };
+
+/** この会員が、この行事でもう注文したもの（取り消したものは除く）。重ねて注文しないよう、注文の画面と確認の画面に出す */
+export async function orderedItems(memberId: string, eventId: string): Promise<OrderedItem[]> {
+  const { data } = await createAdminClient()
+    .from("order_items")
+    .select("product_id, child_id, quantity, order:orders!inner(order_no, member_id, event_id, payment_status)")
+    .eq("order.member_id", memberId)
+    .eq("order.event_id", eventId)
+    .in("order.payment_status", ["pending", "paid", "partially_refunded"])
+    .is("canceled_at", null)
+    .order("id");
+  return (data ?? []).map((i) => ({ orderNo: i.order.order_no, productId: i.product_id, childId: i.child_id, quantity: i.quantity }));
+}
+
+/** 前に郵送で注文したときのお届け先。会員情報に住所がないとき、次の注文の初めの値にする */
+export async function lastShipping(memberId: string): Promise<{ name: string; postalCode: string; address: string; phone: string } | null> {
+  const { data } = await createAdminClient()
+    .from("orders")
+    .select("ship_name, ship_postal_code, ship_address, ship_phone")
+    .eq("member_id", memberId)
+    .eq("delivery_method", "mail")
+    .neq("payment_status", "draft")
+    .not("ship_address", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? { name: data.ship_name ?? "", postalCode: data.ship_postal_code ?? "", address: data.ship_address ?? "", phone: data.ship_phone ?? "" } : null;
+}
+
 /** 会員が見られる行事の一覧（M01）。注文できる行事を先に、締切の近い順 */
 export async function listMemberEvents(memberId: string, now = new Date()) {
   const admin = createAdminClient();

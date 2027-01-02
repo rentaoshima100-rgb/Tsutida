@@ -179,9 +179,40 @@
     /* 最後の行に1〜2文字だけ残さない（対応していないブラウザは従来どおり） */
     text-wrap: pretty;
   }
-  /* 見出し・ボタン・項目名など短い文言と管理画面の表は、言葉の途中で改行しない。長い本文にかけると右端がそろわないので、かけない */
-  h1, h2, h3, h4, a, button, label, legend, summary, dt, th, .prose-site td:first-child, .admin-console :is(td, p, li, dd) {
-    word-break: auto-phrase;
+  /* 言葉の途中で行を変えない（iPhone・パソコンとも同じ）。折ってよい所には、lib/jsx が印（<wbr>）を入れている。
+     印のない長い言葉だけは、枠からはみ出さないように途中で折る */
+  body {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-break: strict;
+  }
+  /* 1行に収める所（whitespace-nowrap）では、折ってよい印を効かせない。Chrome は、nowrap の中でも <wbr> で折る */
+  wbr {
+    display: var(--wbr, inline);
+  }
+  .whitespace-nowrap, .truncate {
+    --wbr: none;
+  }
+  .whitespace-normal {
+    --wbr: inline;
+  }
+  /* 打ち込む欄は、ふつうの折り方 */
+  input, select, textarea {
+    word-break: normal;
+  }
+  /* fieldset は、何もしないと中の長い言葉に合わせて広がり、画面からはみ出す */
+  fieldset {
+    min-width: 0;
+  }
+  /* 表の列が1文字の幅までつぶれないようにする */
+  th, td {
+    overflow-wrap: break-word;
+  }
+  /* 指で押す所の高さ（44px）。文の中のリンクには使わない */
+  .tap {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
   }
   h1, h2, h3 {
     line-height: 1.4;
@@ -215,15 +246,25 @@
 .prose-site a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .prose-site table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; display: block; overflow-x: auto; }
 .prose-site th, .prose-site td { border: 1px solid var(--line); padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; }
-.prose-site th { background: var(--surface); font-weight: 700; white-space: nowrap; }
+.prose-site th { background: var(--surface); font-weight: 700; white-space: nowrap; --wbr: none; }
+/* 表の中のアドレスは、指で押しやすいように、上下に広げる（行の高さは変えない） */
+.prose-site td > a { display: inline-block; padding-block: 0.7rem; margin-block: -0.7rem; }
 /* スマホ幅：表が画面の外に出ないよう、見出しの折り返しを許して余白と文字を詰める */
 @media (max-width: 639px) {
   .prose-site table { font-size: 0.875rem; }
   .prose-site th, .prose-site td { padding: 0.5rem; }
-  .prose-site th { white-space: normal; }
-  /* 項目名の列が細くなりすぎて、1行に2〜3文字ずつになるのを防ぐ */
-  .prose-site :is(th, td):first-child { min-width: 5.5em; }
-  .prose-site th { word-break: normal; }
+  .prose-site th { white-space: normal; --wbr: inline; }
+  /* 左の列（項目名）は、言葉の途中で折れない幅を取る。右の列は、残りの幅に収める */
+  .prose-site :is(th, td):first-child { min-width: 5.5em; overflow-wrap: break-word; }
+  .prose-site :is(th, td):not(:first-child) { overflow-wrap: anywhere; }
+  /* 3列より多い表は、1行を1つの枠にして、縦に並べる（見出しは markdown.tsx が data-label に入れる） */
+  .prose-site table.stack, .prose-site table.stack :is(tbody, tr, td) { display: block; }
+  .prose-site table.stack thead { display: none; }
+  .prose-site table.stack tr { border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; margin-bottom: 0.75rem; }
+  .prose-site table.stack td { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 0.75rem; border: 0; border-top: 1px solid var(--line); padding: 0.5rem 0.75rem; }
+  .prose-site table.stack td::before { content: attr(data-label); font-weight: 700; word-break: normal; }
+  .prose-site table.stack td:first-child { display: block; border-top: 0; background: var(--surface); font-weight: 700; }
+  .prose-site table.stack td:first-child::before { content: none; }
 }
 
 /* チェックボックス・ラジオボタンは、横の文が折り返しても横につぶさない */
@@ -236,7 +277,9 @@ input[type="checkbox"], input[type="radio"] { flex-shrink: 0; }
 @media (max-width: 767px) {
   /* 中身の幅に引っぱられて枠が画面の外に出ないようにする */
   .admin-console main :is(section, div, form, fieldset, label, dl, dd, ul, li, details, p) { min-width: 0; }
-  .admin-console :is(input, select, textarea) { max-width: 100%; min-width: 0; }
+  .admin-console :is(input, select, textarea, label) { max-width: 100%; min-width: 0; }
+  /* 選ぶ欄の長い名前を、欄の外に出さない（iPhoneの形式では、出た分だけ画面が横に動く） */
+  .admin-console select { contain: layout paint; }
   /* 表の中の入力欄は、つぶれないだけの幅を保つ（表ごと横に動かす） */
   .admin-console main td :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) { min-width: 5.5rem; }
   /* 長いメールアドレスなどは途中で折り返す */
@@ -248,12 +291,22 @@ input[type="checkbox"], input[type="radio"] { flex-shrink: 0; }
   /* 16px 未満だと iPhone が入力のたびに拡大する */
   .admin-console :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
   /* 表は列をつぶさず、枠の中で横に動かす */
-  .admin-console main table:not(.wrap-cells) :is(th, td) { white-space: nowrap; }
-  /* 指で押せる高さ。ボタンの文字は途中で折り返さない */
-  .admin-console main :is(button, summary, a[class*="rounded"]) { min-height: 2.25rem; }
-  .admin-console main button { white-space: nowrap; }
+  .admin-console main table:not(.wrap-cells) :is(th, td) { white-space: nowrap; --wbr: none; }
+  /* ボタンの文字は途中で折り返さない */
+  .admin-console main button { white-space: nowrap; --wbr: none; }
   /* 文字の長いボタンは、狭い画面でだけ折り返す（右で切れないように） */
-  @media (max-width: 480px) { .admin-console main button { white-space: normal; } }
-  .admin-console main a[class*="underline"] { display: inline-block; padding-block: 0.375rem; }
-  .admin-console main :is(input[type="checkbox"], input[type="radio"]) { width: 1.25rem; height: 1.25rem; }
+  @media (max-width: 480px) { .admin-console main :is(button, [data-slot="button"]) { max-width: 100%; white-space: normal; --wbr: inline; } }
+}
+
+/* 管理画面を指で使うとき（スマホ・タブレットの幅）：押す所の高さを44pxにする */
+@media (max-width: 1023px) {
+  .admin-console :is(button, select, a[class*="rounded"], a[data-slot="button"], input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])) { min-height: 2.75rem; }
+  .admin-console a[class*="rounded"] { align-content: center; }
+  .admin-console summary { padding-block: 0.875rem; }
+  /* 上下に広げた分は、まわりのすき間に重ねる（行の間が開きすぎないように） */
+  .admin-console main a[class*="underline"]:not([class*="rounded"]) { display: inline-flex; min-height: 2.75rem; align-items: center; margin-block: -0.625rem; }
+  /* 文の中のリンクは、行の間が開きすぎないようにする */
+  .admin-console main :is(p, li) > a[class*="underline"]:not([class*="rounded"]) { display: inline; min-height: 0; margin-block: 0; padding-block: 0.5rem; }
+  .admin-console main :is(input[type="checkbox"], input[type="radio"]) { width: 1.375rem; height: 1.375rem; }
+  .admin-console main label:has(> :is(input[type="checkbox"], input[type="radio"])) { min-height: 2.75rem; }
 }

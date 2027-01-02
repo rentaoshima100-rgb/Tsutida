@@ -14,7 +14,7 @@ import { buyerOf, loadOrderByNo } from "@/lib/server/orders/load";
 import type { PaymentDetails } from "@/lib/server/payments/types";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
-import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
+import { DELIVERY_METHOD_LABEL, MAIL_STATUS_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { formatJstCompact, formatJstDate } from "@/lib/domain/time";
 import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveContact, saveMemo, undoStep } from "./actions";
 import { StaffCancelForm } from "./staff-cancel-form";
@@ -22,7 +22,6 @@ import { StaffCancelForm } from "./staff-cancel-form";
 export const metadata: Metadata = { title: "注文の詳細" };
 
 const REFUND_STATUS = { pending: "処理中", succeeded: "返金済み", failed: "失敗" } as const;
-const MAIL_STATUS: Record<string, string> = { queued: "送信待ち", sent: "送信済み", delivered: "届いた", bounced: "届かなかった", complained: "迷惑メール報告", failed: "送れなかった" };
 
 // A08 注文の詳細：明細ごとの取り消し・返金、交換対応の記録、メモ、現金の入金確認
 export default async function AdminOrderPage(props: PageProps<"/admin/orders/[orderNo]">) {
@@ -36,6 +35,8 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
     .eq("order_id", order.id)
     .order("queued_at");
   const details = order.payment_details as PaymentDetails | null;
+  // 交換品の追跡番号。1つだけなら、明細の「交換」の所にも出す（2つ以上は、上の「発送の記録」で見分ける）
+  const exchangeNos = order.shipments.filter((s) => s.kind === "exchange" && s.tracking_no).map((s) => s.tracking_no!);
   const active = order.items.filter((i) => !i.canceled_at);
   const cancellable = active.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? ""));
   const isPaid = order.payment_status === "paid" || order.payment_status === "partially_refunded";
@@ -120,12 +121,13 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
             <dt className="text-muted-foreground">方法</dt>
             <dd>{PAYMENT_METHOD_LABEL[order.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}</dd>
             <dt className="text-muted-foreground">合計</dt>
-            <dd className="font-bold">{formatYen(order.total)}{order.paid_amount !== null && order.paid_amount !== order.total ? `（支払われた額 ${formatYen(order.paid_amount)}）` : ""}</dd>
+            <dd className="font-bold">{order.payment_status === "canceled" ? `${formatYen(0)}（取り消す前 ${formatYen(order.total)}）` : formatYen(order.total)}{order.paid_amount !== null && order.paid_amount !== order.total ? `（支払われた額 ${formatYen(order.paid_amount)}）` : ""}</dd>
             {order.payment_due_at ? (<><dt className="text-muted-foreground">支払い期限</dt><dd>{formatJstCompact(order.payment_due_at)}</dd></>) : null}
             {order.paid_at ? (<><dt className="text-muted-foreground">支払い日時</dt><dd>{formatJstCompact(order.paid_at)}</dd></>) : null}
             {order.payment_method === "bank_transfer" && order.payment_status === "pending" ? (<><dt className="text-muted-foreground">入金済み</dt><dd>{formatYen(order.amount_received)}（残り {formatYen(order.total - order.amount_received)}）</dd></>) : null}
             {details?.kind === "konbini" && details.hostedVoucherUrl ? (<><dt className="text-muted-foreground">払込票</dt><dd><a href={details.hostedVoucherUrl} target="_blank" rel="noopener" className="text-brand underline">開く</a></dd></>) : null}
-            {order.stripe_payment_intent_id ? (<><dt className="text-muted-foreground">Stripe</dt><dd><a href={`${stripeBase}/payments/${order.stripe_payment_intent_id}`} target="_blank" rel="noopener" className="font-mono text-xs text-brand underline">{order.stripe_payment_intent_id}</a></dd></>) : null}
+            {/* 練習用の決済（fake_）は、決済会社の画面がないので出さない */}
+            {order.stripe_payment_intent_id && !order.stripe_payment_intent_id.startsWith("fake_") ? (<><dt className="text-muted-foreground">決済の記録</dt><dd><a href={`${stripeBase}/payments/${order.stripe_payment_intent_id}`} target="_blank" rel="noopener" className="text-brand underline">決済会社（Stripe）の画面で見る</a></dd></>) : null}
             {order.canceled_at ? (<><dt className="text-muted-foreground">取り消し</dt><dd>{formatJstCompact(order.canceled_at)}　{order.cancel_reason}</dd></>) : null}
           </dl>
           {order.payment_method === "cash" && order.payment_status === "pending" ? (
@@ -148,7 +150,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
           ) : null}
           {isPaid && order.total > 0 ? (
             <form action={`/api/admin/orders/${order.order_no}/receipt`} method="get" target="_blank" className="mt-3 flex flex-wrap items-end gap-2 text-sm">
-              <label className="min-w-0 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">領収書の宛名</span><input name="name" defaultValue={buyerOf(order).name} maxLength={40} className={`${inputClass} w-full`} /></label>
+              <label className="min-w-0 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">領収書の宛名（40文字まで）</span><input name="name" defaultValue={buyerOf(order).name} maxLength={40} className={`${inputClass} w-full`} /></label>
               <Button type="submit" variant="outline" size="lg">領収書（PDF）を開く</Button>
               <p className="w-full text-xs text-muted-foreground">{order.member ? "お客様も、マイページで宛名を変えて出せます。" : ""}</p>
             </form>
@@ -183,7 +185,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                   <td className="py-2">{cancellable.some((c) => c.id === i.id) && isPaid ? <input type="checkbox" name="item" value={i.id} className="size-4" aria-label={`${i.child.full_name}の${productLabel(i.product_name_snapshot, i.media_snapshot)}を取り消す`} /> : null}</td>
                   <td className="py-2">{i.child.full_name}<span className="block text-xs text-muted-foreground">{i.child.full_name_kana}</span></td>
                   <td>{i.grade_label_snapshot} {i.class_name_snapshot}</td>
-                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstDate(i.exchange_shipped_at)} 発送）` : ""}</span> : null}</td>
+                  <td>{productLabel(i.product_name_snapshot, i.media_snapshot)}{i.exchange_note ? <span className="block text-xs text-warn">交換：{i.exchange_note}{i.exchange_shipped_at ? `（${formatJstDate(i.exchange_shipped_at)} 発送${exchangeNos.length === 1 ? `・追跡番号 ${exchangeNos[0]}` : ""}）` : ""}</span> : null}</td>
                   <td className="text-right">{i.quantity}</td>
                   <td className="pl-4 text-right">{i.canceled_at ? <span className="text-muted-foreground line-through">{formatYen(i.canceled_amount ?? i.amount)}</span> : formatYen(i.amount)}</td>
                   <td className="pl-3"><FulfillmentBadge status={i.canceled_at && !i.fulfillment_status ? "canceled" : i.fulfillment_status} /></td>
@@ -217,15 +219,15 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
                 <tr key={r.id} className="border-t first:border-t-0">
                   <td className="py-2">{formatJstCompact(r.created_at)}</td>
                   <td>{formatYen(r.amount)}</td>
-                  <td>{r.method === "manual" ? "お客様に直接（現金・振込）" : "Stripe"}</td>
+                  <td>{r.method === "manual" ? "お客様に直接（現金・振込）" : "決済会社を通して"}</td>
                   <td>{r.method === "manual" && r.status === "succeeded" ? "記録のみ（自動では返りません）" : REFUND_STATUS[r.status as keyof typeof REFUND_STATUS]}{r.failure_reason ? `（${r.failure_reason}）` : ""}</td>
                   <td>{r.reason}</td>
                   <td className="text-right">
                     {r.method === "stripe" && !r.stripe_refund_id ? (
-                      <ActionForm action={retryRefundAction.bind(null, order.order_no, r.id)} confirm={`${formatYen(r.amount)} の返金を、もう一度 Stripe に送ります。よろしいですか？`}><SubmitButton size="sm" variant="outline">返金をやり直す</SubmitButton></ActionForm>
+                      <ActionForm action={retryRefundAction.bind(null, order.order_no, r.id)} confirm={`${formatYen(r.amount)} の返金を、もう一度、決済会社（Stripe）に送ります。よろしいですか？`}><SubmitButton size="sm" variant="outline">返金をやり直す</SubmitButton></ActionForm>
                     ) : null}
                     {r.status === "failed" ? (
-                      <ActionForm action={markRefundManual.bind(null, order.order_no, r.id)} confirm="Stripe 以外の方法（現金・振込）で返金したことを記録します"><SubmitButton size="sm" variant="outline">別の方法で返金した</SubmitButton></ActionForm>
+                      <ActionForm action={markRefundManual.bind(null, order.order_no, r.id)} confirm="決済会社を通さずに（現金・振込で）返金したことを記録します"><SubmitButton size="sm" variant="outline">別の方法で返金した</SubmitButton></ActionForm>
                     ) : null}
                   </td>
                 </tr>
@@ -265,7 +267,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               <li key={m.id} className="flex flex-wrap gap-x-3">
                 <span className="text-muted-foreground">{formatJstCompact(m.queued_at)}</span>
                 <span>{m.subject}</span>
-                <span className="font-bold">{MAIL_STATUS[m.status] ?? m.status}</span>
+                <span className="font-bold">{MAIL_STATUS_LABEL[m.status] ?? m.status}</span>
                 {m.error ? <span className="text-danger">{m.error}</span> : null}
               </li>
             ))}

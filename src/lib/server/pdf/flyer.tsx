@@ -1,6 +1,7 @@
+/** @jsxImportSource react */
 import "server-only";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { base, qrDataUrl, renderPdf } from "./base";
+import { base, Para, qrDataUrl, renderPdf } from "./base";
 import { deliveryText, systemFeeText, type FlyerData } from "@/lib/server/flyers";
 import { formatYen } from "@/lib/domain/pricing";
 import { formatJstDate, formatJstDateTime } from "@/lib/domain/time";
@@ -13,7 +14,7 @@ const s = StyleSheet.create({
   // 下の連絡先と本文が重ならないよう、下の余白はページで取る（入りきらないときは2枚目に送る）
   page: { ...base.page, padding: 0, paddingBottom: 88, fontSize: 10.5 },
   band: { backgroundColor: BRAND, color: "#ffffff", paddingHorizontal: 36, paddingTop: 18, paddingBottom: 12 },
-  bandSchool: { fontSize: 12, marginBottom: 4 },
+  bandSchool: { fontSize: 12 },
   bandTitle: { fontSize: 24, fontWeight: "bold", lineHeight: 1.25 },
   bandLead: { fontSize: 13, marginTop: 4 },
   body: { paddingHorizontal: 36, paddingTop: 11 },
@@ -48,8 +49,8 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
     <Document title={`${d.eventName} のご案内`}>
       <Page size="A4" style={s.page}>
         <View style={s.band}>
-          <Text style={s.bandSchool}>{d.schoolName}の皆さまへ</Text>
-          <Text style={s.bandTitle}>{d.eventName}</Text>
+          <Para style={s.bandSchool} box={{ marginBottom: 4 }}>{`${d.schoolName}の皆さまへ`}</Para>
+          <Para style={s.bandTitle}>{d.eventName}</Para>
           <Text style={s.bandLead}>DVD・Blu-ray のご案内{d.heldOn ? `（${formatJstDate(d.heldOn)} 開催）` : ""}</Text>
         </View>
 
@@ -59,14 +60,15 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
               <Text style={[s.h, { marginTop: 0 }]}>収録内容</Text>
               {packed && items.length > 1 ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14 }}>
-                  {items.map((t, i) => <Text key={i} style={{ maxWidth: "100%" }}>・{t}</Text>)}
+                  {/* 「1. 開会式」のように、番号や印から始まっているものには「・」を足さない */}
+                  {items.map((t, i) => <Text key={i} style={{ maxWidth: "100%" }}>{/^[\d０-９①-⑳・●○◎■□◆◇★☆※]/u.test(t) ? t : `・${t}`}</Text>)}
                 </View>
-              ) : <Text>{contents}</Text>}
+              ) : <Para>{contents}</Para>}
               {withCode && d.code ? (
                 <View style={s.codeBox} wrap={false}>
-                  <Text style={s.codeLabel}>登録コード（{d.schoolName} {d.fiscalYear}年度・皆さん共通）</Text>
+                  <Para style={s.codeLabel}>{`登録コード（${d.schoolName} ${d.fiscalYear}年度・皆さん共通）`}</Para>
                   <Text style={s.codeValue}>{d.code}</Text>
-                  <Text style={base.small}>QR コードから開くと入力済みになります。お子さまの映像を扱うため、ご家族以外の方に教えないでください。</Text>
+                  <Para style={base.small}>QRコードから開くと入力済みになります。お子さまの映像を扱うため、ご家族以外の方に教えないでください。</Para>
                 </View>
               ) : null}
             </View>
@@ -86,15 +88,15 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
           </View>
           {d.products.map((p) => (
             <View key={p.id} style={row}>
-              <Text style={{ flex: 1 }}>{p.name}{p.limited ? `（${p.limited}）` : ""}</Text>
+              <Para box={{ flex: 1 }}>{`${p.name}${p.limited ? `（${p.limited}）` : ""}`}</Para>
               <Text style={{ width: 80, textAlign: "right" }}>{formatYen(p.price)}</Text>
               {hasSecond ? <Text style={{ width: 90, textAlign: "right" }}>{p.secondPrice !== null ? formatYen(p.secondPrice) : "—"}</Text> : null}
               {hasLate ? <Text style={{ width: 90, textAlign: "right" }}>{p.latePrice !== null ? formatYen(p.latePrice) : "—"}</Text> : null}
             </View>
           ))}
-          {hasSecond ? <Text style={[base.small, { marginTop: 3 }]}>「2枚目から」は、同じ商品を同じご注文で2枚以上お求めのときの、2枚目からの価格です。</Text> : null}
+          {hasSecond ? <Para style={base.small} box={{ marginTop: 3 }}>「2枚目から」は、同じ商品を同じご注文で2枚以上お求めのときの、2枚目からの価格です。</Para> : null}
 
-          {d.systemFeePercent > 0 ? <Text style={[base.small, { marginTop: 3 }]}>{systemFeeText(d)}（1円未満は切り捨て）。</Text> : null}
+          {d.systemFeePercent > 0 ? <Para style={base.small} box={{ marginTop: 3 }}>{`${systemFeeText(d)}（1円未満は切り捨て）。`}</Para> : null}
 
           <View style={packed ? [s.deadline, { marginTop: 5, paddingVertical: 5 }] : s.deadline}>
             <View style={s.deadlineRow}>
@@ -103,35 +105,35 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
               <Text style={[base.small, { flex: 1, marginTop: 3 }]}>販売開始 {formatJstDateTime(d.saleStartsAt)}</Text>
             </View>
             {/* 対象は、クラスをいくつも並べると長くなる。日時と重ならないよう、下の行に分けて折り返す */}
-            {d.target === "全員" ? null : <Text style={{ marginTop: 2 }}>対象：{d.target}</Text>}
+            {d.target === "全員" ? null : <Para box={{ marginTop: 2 }}>{`対象：${d.target}`}</Para>}
           </View>
           {d.lateUntil ? (
-            <Text style={[base.small, { marginTop: 3 }]}>締切のあとも {formatJstDateTime(d.lateUntil)} まで受け付けます（郵送のみ・締切後の価格）。</Text>
+            <Para style={base.small} box={{ marginTop: 3 }}>{`締切のあとも ${formatJstDateTime(d.lateUntil)} まで受け付けます（郵送のみ・締切後の価格）。`}</Para>
           ) : null}
 
           <Text style={h}>お届け</Text>
-          <Text>{deliveryText(d)}</Text>
-          {d.deliveryNote ? <Text style={{ marginTop: 2 }}>{d.deliveryNote}</Text> : null}
+          <Para>{deliveryText(d)}</Para>
+          {d.deliveryNote ? <Para box={{ marginTop: 2 }}>{d.deliveryNote}</Para> : null}
 
           <Text style={h}>ご注文の方法</Text>
           {[
-            "上の QR コードを読み取るか、下のアドレスを開きます",
+            "上のQRコードを読み取るか、下のアドレスを開きます",
             "はじめての方は、メールアドレスで会員登録をします",
             withCode && d.code ? "上の登録コードを入力し、お子さまの学年・クラス・お名前（ふりがな）を登録します（年度に1回だけ）" : "お配りした登録コードを入力して、お子さまを登録します（年度に1回だけ）",
             "商品と枚数を選んで、お支払いをします",
           ].map((t, i) => (
             <View key={t} style={packed ? [s.step, { marginBottom: 1 }] : s.step}>
               <Text style={s.stepNo}>{i + 1}</Text>
-              <Text style={{ flex: 1 }}>{t}</Text>
+              <Para box={{ flex: 1 }}>{t}</Para>
             </View>
           ))}
           <Text style={[base.small, { marginTop: 2 }]}>{d.typedUrl}</Text>
 
           <Text style={h}>お支払い方法</Text>
-          <Text>{d.paymentMethods.join("・")}</Text>
-          <Text style={[base.small, { marginTop: 2 }]}>ご注文の取り消しは、締切までマイページからできます。くわしくは注文サイトの「キャンセル・交換について」をご覧ください。</Text>
+          <Para>{d.paymentMethods.join("・")}</Para>
+          <Para style={base.small} box={{ marginTop: 2 }}>ご注文の取り消しは、締切までマイページからできます。くわしくは注文サイトの「キャンセル・交換について」をご覧ください。</Para>
           {phoneOrders && b.phone ? (
-            <Text style={{ marginTop: 3 }}>スマートフォンをお持ちでない方は、お電話でもご注文いただけます（{b.phone}）。</Text>
+            <Para box={{ marginTop: 3 }}>{`スマートフォンをお持ちでない方は、お電話でもご注文いただけます（${b.phone}）。`}</Para>
           ) : null}
         </View>
 
@@ -139,7 +141,7 @@ export function FlyerDocument({ d, qr, phoneOrders, withCode, packed = false }: 
           <Text style={{ fontWeight: "bold", fontSize: 11 }}>{b.name}</Text>
           <Text>{[b.postal_code ? `〒${b.postal_code}` : "", b.address].filter(Boolean).join(" ")}</Text>
           <Text>{[b.phone ? `電話 ${b.phone}` : "", b.hours ? `（${b.hours}）` : "", b.email ? `メール ${b.email}` : ""].filter(Boolean).join("　")}</Text>
-          <Text style={[base.small, base.muted, { marginTop: 2 }]}>事業者の表示などは、注文サイトの「特定商取引法に基づく表記」をご覧ください。</Text>
+          <Para style={[base.small, base.muted]} box={{ marginTop: 2 }}>事業者の表示などは、注文サイトの「特定商取引法に基づく表記」をご覧ください。</Para>
         </View>
       </Page>
     </Document>

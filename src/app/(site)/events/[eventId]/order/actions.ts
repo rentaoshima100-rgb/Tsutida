@@ -24,7 +24,10 @@ export async function reviewOrder(eventId: string, _prev: FormState, fd: FormDat
     redirect(`/login?reason=expired&next=${encodeURIComponent(`/events/${eventId}/order`)}`);
   }
   const prepared = await prepareWebOrder(member, cart);
-  if (!prepared.ok) return { message: prepared.error, errors: prepared.errors };
+  if (!prepared.ok) {
+    if (prepared.passedDeadline) refresh(); // 価格と受け取り方法を、締切後のものに出し直す
+    return { message: prepared.error, errors: prepared.errors };
+  }
   if (!(await saveCart(member.id, cart))) {
     return { message: "ご注文の内容が多すぎて、次の画面に進めません。2回に分けてご注文ください" };
   }
@@ -43,7 +46,7 @@ export async function placeOrder(eventId: string, _prev: FormState, fd: FormData
   // 別のタブで選び直していると、金額が同じでも中身が違うことがある。画面に出ている内容のものだけを確定する
   if (fd.get("requestKey") !== (cart.requestKey ?? "")) {
     refresh();
-    return { message: "別の画面で、ご注文の内容が選び直されています。いまの内容を表示し直しました。確かめて、よろしければもう一度「注文を確定して支払う」を押してください" };
+    return { message: "別の画面で、ご注文の内容が選び直されています。いまの内容を表示し直しました。確かめて、よろしければもう一度、いちばん下のボタンを押してください" };
   }
   const result = await placeWebOrder(member, cart, String(fd.get("quoteKey") ?? ""));
   if (!result.ok) {

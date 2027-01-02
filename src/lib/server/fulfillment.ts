@@ -83,7 +83,9 @@ export async function productionSummary(eventId: string) {
     const sortOf = new Map(items.map((i) => [i.product_id, i.product.sort_order]));
     return [...map.values()].sort((a, b) => sortOf.get(a.productId)! - sortOf.get(b.productId)! || a.name.localeCompare(b.name, "ja"));
   };
-  return { normal: summarize(false), late: summarize(true) };
+  // 「制作中」の枚数を、次の作業（仕分け・発送）ごとに分けて数える
+  const making = (method: string) => items.filter((i) => i.fulfillment_status === "in_production" && PAID.includes(i.order.payment_status) && i.order.delivery_method === method).reduce((n, i) => n + i.quantity, 0);
+  return { normal: summarize(false), late: summarize(true), next: { school: making("school"), mail: making("mail") } };
 }
 
 export type LateWaitingEvent = { eventId: string; eventName: string; schoolName: string; accepted: number; inProduction: number };
@@ -136,7 +138,15 @@ export type SortingChild = {
   lines: { key: string; product: string; quantity: number; sort: number }[];
   orderNos: string[];
 };
-export type SortingClass = { classId: string; label: string; gradeOrder: number; children: SortingChild[] };
+export type SortingClass = {
+  classId: string;
+  label: string;
+  gradeOrder: number;
+  children: SortingChild[];
+  /** 「制作中」の枚数（納品済みにできる分）と、まだ「受付済み」の枚数（先に「制作中」にする分） */
+  making: number;
+  waiting: number;
+};
 
 export const NOT_DELIVERED = ["accepted", "in_production"];
 export const DELIVERED = ["delivered"];
@@ -151,7 +161,9 @@ export async function sortingData(eventId: string, statuses: string[] = NOT_DELI
   );
   const classes = new Map<string, SortingClass>();
   for (const i of items) {
-    const c = classes.get(i.class_id) ?? { classId: i.class_id, label: `${i.grade_label_snapshot} ${i.class_name_snapshot}`, gradeOrder: i.class.grade_order, children: [] };
+    const c = classes.get(i.class_id) ?? { classId: i.class_id, label: `${i.grade_label_snapshot} ${i.class_name_snapshot}`, gradeOrder: i.class.grade_order, children: [], making: 0, waiting: 0 };
+    if (i.fulfillment_status === "in_production") c.making += i.quantity;
+    if (i.fulfillment_status === "accepted") c.waiting += i.quantity;
     let child = c.children.find((x) => x.childId === i.child_id);
     if (!child) {
       child = { childId: i.child_id, name: printable(i.child.full_name), kana: printable(i.child.full_name_kana), lines: [], orderNos: [] };

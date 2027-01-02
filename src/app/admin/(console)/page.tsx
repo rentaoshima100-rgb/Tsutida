@@ -82,7 +82,7 @@ export default async function DashboardPage() {
     <div className="space-y-5">
       <PageHeader title="ダッシュボード" description={`${formatJstCompact(now)} 時点`} />
 
-      <Panel title={`今日やること　${todos.length} つ`}><TodoList items={todos} /></Panel>
+      <Panel title={`今日やること　${todos.length} 件`}><TodoList items={todos} /></Panel>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="販売中の行事" value={`${open.length} 件`} href="/admin/events" />

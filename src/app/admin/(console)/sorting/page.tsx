@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ActionForm } from "@/components/admin/action-form";
 import { CheckAll } from "@/components/admin/check-all";
 import { EventPicker, pickedEvent } from "@/components/admin/event-picker";
 import { WorkSteps } from "@/components/admin/work-steps";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { requireStaff } from "@/lib/server/auth";
 import { DELIVERED, sortingData } from "@/lib/server/fulfillment";
@@ -35,6 +37,7 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
   const event = eventId ? await pickedEvent(eventId) : null;
   const [classes, done] = event ? await Promise.all([sortingData(event.id), sortingData(event.id, DELIVERED)]) : [[], []];
   const base = event ? `/api/admin/sorting/${event.id}` : "";
+  const ready = classes.some((c) => c.making > 0);
   return (
     <div className="space-y-4">
       <PageHeader title="仕分け（学校・園への納品）" description="学校・園で受け取る分だけを出します。同じお子さまの分は、ご家族が別々に注文した分も1行にまとめます" />
@@ -62,21 +65,30 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
           <Panel title="クラスごとの人数と、納品済みへの変更">
             {classes.length === 0 ? <p className="text-sm text-muted-foreground">受付済み・制作中の、学校・園で受け取る分はありません。</p> : (
               <ActionForm action={deliver.bind(null, event.id)} confirm="選んだクラスの「制作中」の明細を「納品済み」にし、注文者にメールを送ります" className="space-y-3">
-                <CheckAll name="class" label="全部のクラスを選ぶ" />
+                {ready ? <CheckAll name="class" label="納品できるクラスを全部選ぶ" /> : (
+                  <Notice tone="info" title="まだ納品できるクラスはありません">
+                    「納品済み」にできるのは、「制作中」にした分だけです。先に<Link href={`/admin/production?event=${event.id}`} className="font-bold text-brand underline">集計・制作</Link>で「制作中」にしてください。
+                  </Notice>
+                )}
                 <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="w-8" /><th className="py-1.5">クラス</th><th className="text-right">お子さま</th><th className="text-right">枚数</th></tr></thead>
+                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="w-8" /><th className="py-1.5">クラス</th><th className="text-right">お子さま</th><th className="text-right">枚数</th><th className="pl-6">納品</th></tr></thead>
                   <tbody>
                     {classes.map((c) => (
                       <tr key={c.classId} className="border-t">
-                        <td><input type="checkbox" name="class" value={c.classId} className="size-4" aria-label={`${c.label}を納品済みにする`} /></td>
+                        <td>{c.making > 0 ? <input type="checkbox" name="class" value={c.classId} className="size-4" aria-label={`${c.label}を納品済みにする`} /> : null}</td>
                         <td className="py-2">{c.label}</td>
                         <td className="text-right">{c.children.length}人</td>
                         <td className="text-right">{c.children.reduce((n, ch) => n + ch.lines.reduce((m, l) => m + l.quantity, 0), 0)}枚</td>
+                        {/* まだ「制作中」にしていない分は、押せない理由を先に出す */}
+                        <td className="pl-6">
+                          {c.making > 0 ? <span className="font-bold">{c.waiting > 0 ? `${c.making}枚はできます` : "できます"}</span> : null}
+                          {c.waiting > 0 ? <span className={`text-muted-foreground ${c.making > 0 ? "block text-xs" : ""}`}>{c.making > 0 ? `${c.waiting}枚は、` : ""}まだ「制作中」になっていません</span> : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                <SubmitButton>選んだクラスを「納品済み」にする</SubmitButton>
+                {ready ? <SubmitButton>選んだクラスを「納品済み」にする</SubmitButton> : null}
               </ActionForm>
             )}
           </Panel>

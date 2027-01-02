@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "@/lib/zod";
-import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { addressProblem, normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
 import { isKana, tidyKana } from "@/lib/domain/kana";
 import { hasEmoji } from "@/lib/domain/text";
 import { requireMember } from "@/lib/server/auth";
@@ -22,7 +22,7 @@ const profileSchema = z.object({
   fullNameKana: z.string().refine(isKana, "ふりがなは、ひらがなかカタカナで入力してください"),
   phone: z.string().refine((v) => normalizePhone(v) !== null, "電話番号を、市外局番から入力してください（例：090-1234-5678）"),
   postalCode: z.string().refine((v) => v === "" || normalizePostalCode(v) !== null, "郵便番号は7桁で入力してください（例：910-0000）"),
-  address: z.string().max(200),
+  address: z.string().max(200, "住所は200文字までで入力してください"),
 });
 
 export async function updateProfile(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -35,11 +35,12 @@ export async function updateProfile(_prev: FormState, fd: FormData): Promise<For
     address: str(fd, "address"),
   };
   const parsed = profileSchema.safeParse(values);
-  if (!parsed.success) {
-    const errors: Record<string, string> = {};
-    for (const i of parsed.error.issues) errors[String(i.path[0])] ??= i.message;
-    return { errors, values };
-  }
+  const errors: Record<string, string> = {};
+  for (const i of parsed.error?.issues ?? []) errors[String(i.path[0])] ??= i.message;
+  // 住所は空のままでもよい。入れるなら、届く住所にしてもらう（次のご注文のお届け先に入るため）。変えていなければ、ほかの欄の保存を止めない
+  const problem = values.address === "" || values.address === (member.address ?? "") ? null : addressProblem(values.address);
+  if (problem) errors.address ??= problem.message;
+  if (!parsed.success || problem) return { errors, values };
   const phone = normalizePhone(parsed.data.phone);
   const postalCode = normalizePostalCode(parsed.data.postalCode);
   const { error } = await createAdminClient()

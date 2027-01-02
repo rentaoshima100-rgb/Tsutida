@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { latestMail, registerChild, SAKURA_CODE, signupMember, uniqueEmail, uniqueKana } from "./helpers";
+import { expect } from "@playwright/test";
+import { latestMail, registerChild, SAKURA_CODE, signupMember, test, uniqueEmail, uniqueKana } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -88,12 +88,19 @@ test("コンビニ払い：払込票の発行 → 入金で支払い済み", asy
   await page.getByRole("group", { name: /運動会 DVDの枚数/ }).getByRole("button", { name: "1枚増やす" }).click();
   await page.getByText("自宅へ郵送").click();
   await page.getByLabel("郵便番号").fill("910-0001");
-  await page.getByLabel("住所").fill("福井県福井市大願寺1-2-3");
   await page.getByText("コンビニ払い").first().click();
+  // 届かない住所では、先に進めない
+  await page.getByLabel("住所").fill("😀");
+  await page.getByRole("button", { name: "確認へ進む" }).click();
+  await expect(page.locator("#ship-address-error")).toContainText("絵文字は使えません");
+  await page.getByLabel("住所").fill("福井市");
+  await page.getByRole("button", { name: "確認へ進む" }).click();
+  await expect(page.locator("#ship-address-error")).toContainText("番地まで");
+  await page.getByLabel("住所").fill("福井県福井市大願寺1-2-3");
   await page.getByRole("button", { name: "確認へ進む" }).click();
   await expect(page.getByText("お支払いの時期")).toBeVisible();
   await expect(page.getByText("送料")).toBeVisible();
-  await page.getByRole("button", { name: "注文を確定して支払う" }).click();
+  await page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
   await expect(page.getByText("ファミリーマート").first()).toBeVisible();
   await page.screenshot({ path: "test-results/shots/m05-konbini.png", fullPage: true });

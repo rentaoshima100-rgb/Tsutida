@@ -34,6 +34,33 @@ const NOT_NAME = "(?:電話|携帯|連絡|住所|送付|送り|受取|受け|支
 /** 名前のあとの敬称などを、名前の続きとして読まない */
 const NOT_TAIL = "(?!さん|さま|くん|ちゃん|より[、連電お]|から|です|って)";
 const NAME = `(?!${NOT_NAME})(?:${HAN}{1,4}[ ]?(?!${NOT_NAME})(?:${HAN}{1,3}|${NOT_TAIL}${HIRA}{1,6}?|${KATA}{1,6})|${HAN}{2,5}|${KATA}{2,10}(?:・${KATA}{2,10})+)${END}(?!\\s*[(][^)]*[^)ぁ-んァ-ヶー\\s][^)]*[)]\\s*${HAN})`;
+/** カタカナの名字と間違えやすい言葉 */
+const NOT_KATA = "(?!(?:ブルーレイ|ブルレイ|クラス|メール|アドレス|コンビニ|カード|フルネーム|ディスク|ママ|パパ|メモ|ナンバー|セット|サイン|ハイツ|コーポ|マンション|アパート|メゾン|レジデンス|ハウス|ビル|バレエ|ダンス)(?![ァ-ヶー]))";
+/** 「スミス 花子」「ブラウン・さくら」「グエン ラン」。「母」「年少もも組」のすぐ後ろのときだけ読む（ほかの場所では、建物の名前などと見分けられない） */
+const MIXED = `${NOT_KATA}${KATA}{2,10}[ ・](?!${NOT_NAME})${NOT_KATA}(?:${HAN}{1,3}|${NOT_TAIL}${HIRA}{2,6}?|${KATA}{2,10})${END}`;
+const LABELED = `(?:${MIXED}|${NAME})`;
+/** 名前のすぐ前にあっても、名前の続きではない英字・カタカナ */
+const PLAIN_WORD = /^(?:dvd|bd|bds|dvds|ray|blu|tel|fax|line|mail|email|pta|id|no|ok|paypay|sns|ブルーレイ|ブルレイ|クラス|メール|アドレス|メールアドレス|コンビニ|カード|フルネーム|ディスク|ママ|パパ|メモ|ナンバー|セット|フリガナ|カナ|サッカー|バレエ|ダンス|スクール|キッズ)$/i;
+
+/**
+ * 「AIテスト 雪子」「田中Maria美咲」「田中 Maria」のように、名前の一部だけを読んでいないか。
+ * 読めていない字が名前につながっていれば、そのひとまとまりを返す（欄には入れず、そのまま画面に出して人が決める）
+ */
+function halfName(text: string, at: number, name: string): string | null {
+  const LETTER = "[\\p{Script=Latin}\\p{Script=Katakana}ー・'’]";
+  const before = new RegExp(`(\\p{Script=Han}{0,3})(${LETTER}+)( ?)$`, "u").exec(text.slice(0, at));
+  const head = before && !PLAIN_WORD.test(before[2].replace(/^[ー・'’]+/, "")) && before[2].replace(/[ー・'’]/g, "").length > 1 ? before[0] : "";
+  // 後ろは、つながっている英字か、「Maria」のように大文字で始まる言葉だけを見る（「DVD1枚」や建物の名前を、名前の続きにしない）
+  const after = /^(?:\p{Script=Latin}+| (?!(?:Blu|Tel|Fax|Line|Mail|Dvd)\b)[A-Z][a-zà-ÿ]+(?: [A-Z][a-zà-ÿ]+)*)/u.exec(text.slice(at + name.length))?.[0] ?? "";
+  return head || after ? `${head}${name}${after}`.trim() : null;
+}
+
+/** 「保護者 AIテスト 雪子」「年長きりん組 Maria Santos」のように、英字やカタカナで始まって読めなかった名前。見つからなければ null */
+function unreadName(text: string): string | null {
+  const hit = /^\s*(?:は|の|:|・)?\s*(?:お?名前(?:は|:))?\s*((?=[\p{Script=Latin}\p{Script=Katakana}])[\p{L}ー・'’ ]{2,24}?)(?=\s*(?:さん|様|くん|ちゃん|君)|\s*[\n、。,()\d☎〒/]|\s*$| (?:DVD|BD|Blu))/iu.exec(text)?.[1].trim();
+  return hit && !PLAIN_WORD.test(hit.split(" ")[0]) && hit.length > 2 ? hit : null;
+}
+
 /** 名前の始まり。ほかの言葉の途中（「電話は」の「話は」）や、かっこの続きから読み始めない */
 const START = "(?<![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー々]|[\\p{Script=Han}][(][^()\\n]{0,30}[)])";
 const KANA_IN = "\\s*[(]\\s*([ぁ-んァ-ヶー\\s]{2,30})\\s*[)]";
@@ -173,7 +200,7 @@ function otherEvent(t: string, ctx: OrderContext): string | null {
   return words[0];
 }
 
-type Kid = OrderDraft["children"][number] & { at: number; from: number; classAt: number | null; classWord?: string };
+type Kid = OrderDraft["children"][number] & { at: number; from: number; classAt: number | null; classWord?: string; /** 一部だけしか読めなかった名前 */ half?: string };
 
 export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<OrderDraft> {
   const t = spoken(flat(text).replace(/([一二三四五六七八九])(?=\s*[年組])/g, (_, k: string) => KANJI_NUM[k]));
@@ -269,7 +296,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   const mentions = classMentions(rest, ctx.schoolKind, ctx.classes);
   const kids: Kid[] = [];
   const known = (at: number) => kids.some((k) => at >= k.from && at < k.at + (k.name?.length ?? 1));
-  const attached = new RegExp(`^\\s*[)]?\\s*[/、:]?\\s*(?:さん)?\\s*(?:の|に(?:おる|いる|通う|通っている))?\\s*(?:兄|弟|姉|妹|孫|息子|娘)?の?\\s*(${NAME})(?:${KANA_IN})?\\s*(?:くん|君|ちゃん|さん|様)?(?:${KANA_IN})?`, "u");
+  const attached = new RegExp(`^\\s*[)]?\\s*[/、:]?\\s*(?:さん)?\\s*(?:の|に(?:おる|いる|通う|通っている))?\\s*(?:兄|弟|姉|妹|孫|息子|娘)?の?\\s*(${LABELED})(?:${KANA_IN})?\\s*(?:くん|君|ちゃん|さん|様)?(?:${KANA_IN})?`, "u");
   const attachedKana = new RegExp(`^\\s*(?:さん)?\\s*の?(?:[、\\s]*お?名前(?:が|は|:)[、\\s]*)?\\s*(${HIRA}{2,6}[ ]?${HIRA}{2,6}?)\\s*(?:くん|君|ちゃん|さん|様)`, "u");
   const revisedClass = mentions.length > 1 && /じゃなく|ではなく|でなく|→|訂正|間違/.test(rest.slice(mentions[0].end, mentions.at(-1)!.at));
   if (!revisedClass) {
@@ -311,7 +338,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     kids.push({ name, kana: (m[1] ?? m[2])?.trim(), quantities: {}, at: m.index, from: m.index, classAt: null });
   }
   if (kids.length === 0) {
-    const m = new RegExp(`(?:お子(?:さま|様|さん)|児童|園児|生徒|子供|子ども)(?:の?お?名前|名)?\\s*(?:は|:)\\s*(${NAME})(?:${KANA_IN})?`, "u").exec(rest);
+    const m = new RegExp(`(?:お子(?:さま|様|さん)|児童|園児|生徒|子供|子ども)(?:の?お?名前|名)?\\s*(?:は|:)\\s*(${LABELED})(?:${KANA_IN})?`, "u").exec(rest);
     if (m) kids.push({ name: m[1].trim(), kana: m[2]?.trim(), quantities: {}, at: m.index + m[0].indexOf(m[1]), from: m.index, classAt: null });
   }
   // クラスが2つ以上あって、名前の読めないものがあれば、名前を空けたまま1人として並べる（黙って1人減らさない）
@@ -332,6 +359,15 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     if (loose && tail && loose.endsWith(tail)) k.kana = loose;
     const said = new RegExp(`^\\s*(?:くん|君|ちゃん|さん|様)\\s*[、,]\\s*(${HIRA}{5,14})(?=\\s*[、,。\\n])`, "u").exec(rest.slice(k.at + k.name.length))?.[1];
     if (!k.kana && said && /[\p{Script=Han}]{3,}/u.test(k.name.replace(/\s/g, "")) && !/おねが|よろし|ありがと|ください|です|ます|ごちゅう|もうし|それ|こちら|いちまい|にまい/.test(said)) k.kana = said;
+  }
+
+  // 名前の一部しか読めていないお子さまは、名前を空けておく
+  for (const k of kids) {
+    const half = k.name ? halfName(rest, k.at, k.name) : null;
+    if (!half) continue;
+    k.half = half;
+    delete k.name;
+    delete k.kana;
   }
 
   // クラス：名前の前にあるもの。なければ、名前のすぐ後ろの（　）の中。1人だけなら文全体から
@@ -359,6 +395,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     k.from = 0;
     kids.push(k);
   }
+  for (const k of kids) if (!k.name && !k.half && k.classAt !== null) k.half = unreadName(rest.slice(mentions.find((c) => c.at === k.classAt)?.end ?? rest.length)) ?? undefined;
   if (revisedClass) asks.push(`クラス（言い直しがあります：${kinds.map((x) => `「${x}」`).join("")}）`);
   else if (kinds.length > new Set(kids.filter((k) => k.grade).map((k) => `${k.grade}${k.className ?? ""}`)).size) asks.push(`お子さまは${kids.length}人で合っているか（クラスが ${kinds.map((x) => `「${x}」`).join("")} と${kinds.length}つ出てきます）`);
   else if (kids.length === 1 && /双子|ふたご|きょうだい|兄弟|姉妹|上の子|下の子|(?:2|二)人(?!目)|弟|(?<!従)妹/.test(rest)) asks.push("お子さまは1人で合っているか（きょうだいのことが書いてあります）");
@@ -366,27 +403,37 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
   // 注文者：「母 ◯◯」「注文者：◯◯」、「◯◯さん（母）」、電話番号のすぐ前の名前。違う名前が2つ出てきたら決めない
   const childNames = kids.map((k) => k.name?.replace(/\s/g, "") ?? "").filter(Boolean);
   const buyers: { name: string; word: string }[] = [];
-  const addBuyer = (name: string, word: string) => {
-    const n = name.trim();
+  /** 一部だけしか読めなかった注文者の名前 */
+  let halfBuyer: string | null = null;
+  const addBuyer = (m: RegExpMatchArray, word = m[0]) => {
+    const n = m[1].trim();
+    const half = halfName(rest, m.index! + m[0].indexOf(m[1]), m[1].trimEnd());
+    if (half) {
+      halfBuyer ??= half;
+      return;
+    }
     if (!childNames.includes(n.replace(/\s/g, "")) && !buyers.some((b) => b.name.replace(/\s/g, "") === n.replace(/\s/g, ""))) buyers.push({ name: n, word: word.replace("☎", "").trim() });
   };
-  for (const m of rest.matchAll(new RegExp(`${FAMILY}\\s*(?:は|の|:|・)?\\s*(?:お?名前は|お?名前:)?\\s*(${NAME})`, "gu"))) addBuyer(m[1], m[0]);
-  for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様)?\\s*[(]\\s*(?:お?母|お?父|祖母|祖父|保護者|おばあ|おじい|ママ|パパ)[^)]{0,4}[)]`, "gu"))) addBuyer(m[1], m[0]);
-  if (buyers.length === 0) {
+  for (const m of rest.matchAll(new RegExp(`${FAMILY}\\s*(?:は|の|:|・)?\\s*(?:お?名前は|お?名前:)?\\s*(${LABELED})`, "gu"))) addBuyer(m);
+  for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様)?\\s*[(]\\s*(?:お?母|お?父|祖母|祖父|保護者|おばあ|おじい|ママ|パパ)[^)]{0,4}[)]`, "gu"))) addBuyer(m);
+  // 「注文者 AIテスト 雪子」のように、だれかは書いてあって読み切れないときは、ほかの所の名前で埋めない
+  if (buyers.length === 0 && !halfBuyer) {
     const kanaBuyer = `${HIRA}{2,6}[ ]?${HIRA}{2,6}?`;
-    for (const m of rest.matchAll(new RegExp(`(?:${FAMILY}|お?名前)\\s*(?:は|の|が|:|・)?\\s*(${kanaBuyer})\\s*(?:さん|様|さま)`, "gu"))) if (!/^(?:さん|さま|の|が|は|から|より)/.test(m[1])) addBuyer(m[1], m[0]);
-    if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`(?:注文者|注文した人|申込者|依頼主|お?名前)\\s*(?:は|:)\\s*(${kanaBuyer})(?=[\\s、。,(]|$)`, "gu"))) addBuyer(m[1], m[0]);
+    for (const m of rest.matchAll(new RegExp(`(?:${FAMILY}|お?名前)\\s*(?:は|の|が|:|・)?\\s*(${kanaBuyer})\\s*(?:さん|様|さま)`, "gu"))) if (!/^(?:さん|さま|の|が|は|から|より)/.test(m[1])) addBuyer(m);
+    if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`(?:注文者|注文した人|申込者|依頼主|お?名前)\\s*(?:は|:)\\s*(${kanaBuyer})(?=[\\s、。,(]|$)`, "gu"))) addBuyer(m);
   }
-  if (buyers.length === 0) for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様|さま)?\\s*(?:[(]\\d{2}[)])?\\s*[/、:]?\\s*(?:お?(?:携帯|電話番号|電話|TEL|連絡先))?\\s*(?:は|が|:)?\\s*☎`, "giu"))) addBuyer(m[1], m[0]);
-  if (buyers.length === 0) {
+  if (buyers.length === 0 && !halfBuyer) for (const m of rest.matchAll(new RegExp(`${START}(${NAME})\\s*(?:さん|様|さま)?\\s*(?:[(]\\d{2}[)])?\\s*[/、:]?\\s*(?:お?(?:携帯|電話番号|電話|TEL|連絡先))?\\s*(?:は|が|:)?\\s*☎`, "giu"))) addBuyer(m);
+  if (buyers.length === 0 && !halfBuyer) {
     // お子さまと同じ名字の、もう1つの名前
     const family = childNames[0]?.slice(0, 2) ?? "";
-    if (/^\p{Script=Han}{2}$/u.test(family)) for (const m of rest.matchAll(new RegExp(`(?<!\\p{Script=Han})(${family}[ ]?${HAN}{1,3})${END}(?!\\s*(?:くん|ちゃん|君))`, "gu"))) if (!childNames.some((n) => n.startsWith(m[1].replace(/\s/g, "")))) addBuyer(m[1], `${m[1]}（お子さまと同じ名字なので）`);
+    if (/^\p{Script=Han}{2}$/u.test(family)) for (const m of rest.matchAll(new RegExp(`(?<!\\p{Script=Han})(${family}[ ]?${HAN}{1,3})${END}(?!\\s*(?:くん|ちゃん|君))`, "gu"))) if (!childNames.some((n) => n.startsWith(m[1].replace(/\s/g, "")))) addBuyer(m, `${m[1]}（お子さまと同じ名字なので）`);
   }
+  if (buyers.length === 0 && !halfBuyer) for (const m of rest.matchAll(new RegExp(FAMILY, "gu"))) halfBuyer ??= unreadName(rest.slice(m.index + m[0].length));
   if (buyers.length === 1) {
     draft.buyerName = buyers[0].name;
     sources["注文者"] = buyers[0].word;
-  } else asks.push(buyers.length > 1 ? `注文者のお名前（${buyers.map((b) => `「${b.name}」`).join("")} が出てきます）` : new RegExp(FAMILY, "u").test(rest) ? "注文者のお名前（だれの保護者かしか書いてありません）" : "注文者のお名前");
+  } else if (buyers.length === 0 && halfBuyer) asks.push(`注文者のお名前（「${halfBuyer}」のどこまでがお名前か読み切れないので、入れていません）`);
+  else asks.push(buyers.length > 1 ? `注文者のお名前（${buyers.map((b) => `「${b.name}」`).join("")} が出てきます）` : new RegExp(FAMILY, "u").test(rest) ? "注文者のお名前（だれの保護者かしか書いてありません）" : "注文者のお名前");
 
   // 枚数：お子さまごとの範囲の中だけを見る。だれの・どの数か決められないときは、全員分を空けておく
   const many = kids.length > 1;
@@ -442,7 +489,7 @@ export function readOrderMemo(text: string, ctx: OrderContext): ReadResult<Order
     }
     if ((!k.grade || !k.className) && !revisedClass) asks.push(`お子さまの${!k.grade ? "学年とクラス" : "クラス"}${who}`);
     if (k.name) sources[`お子さま${who}`] = k.kana ? `${k.name}（${k.kana}）` : k.name;
-    else asks.push(`お子さまのお名前${who}`);
+    else asks.push(`お子さまのお名前${k.half ? `（「${k.half}」のどこまでがお名前か読み切れないので、入れていません）` : ""}${who}`);
     if (!k.kana) {
       if (k.name && isKana(k.name)) k.kana = k.name;
       else asks.push(`お子さまのふりがな${who}`);

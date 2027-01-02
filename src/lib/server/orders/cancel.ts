@@ -10,7 +10,8 @@ import { settleDraft } from "@/lib/server/payments/process";
 import { writeAudit } from "@/lib/server/audit";
 import { addAttention, REFUND_RETRY_NEEDED, removeAttention } from "./attention";
 import { activeItems, loadOrderById, type FullOrder, type FullOrderItem } from "./load";
-import { itemLine, refundNote, sendOrderMail } from "./mail";
+import { refundNote } from "@/lib/domain/status";
+import { itemLine, sendOrderMail } from "./mail";
 
 // キャンセルと差額の返金（9.5）・行事と商品の中止（9.6）
 
@@ -18,8 +19,35 @@ export type CancelResult = { ok: true; refundAmount: number } | { ok: false; err
 
 type Actor = { id: string | null; type: "member" | "staff" | "system" };
 
+/**
+ * 取り消しと返金が済んだあとの、記録とお知らせメール。ここで失敗しても、取り消しは済んでいるので、画面には「取り消しました」と出す
+ * （エラーの画面にすると、取り消せていないと思って、もう一度押してしまう）。できなかったことは、注文の「要対応」に残す
+ */
+async function afterwards(order: FullOrder, what: "記録" | "お知らせメール", task: () => Promise<unknown>) {
+  try {
+    // DB が一瞬だけ答えないことがある。メールは dedupeKey で2通にならないので、少し待って、もう一度だけ試す
+    await (what === "お知らせメール" ? task().catch(() => new Promise((r) => setTimeout(r, 800)).then(task)) : task());
+  } catch (e) {
+    console.error(`[cancel] ${order.order_no}：${what}を残せませんでした`, e instanceof Error ? e.message : e);
+    const reason = what === "お知らせメール" ? "取り消しのお知らせメールを作れませんでした。お客様に、取り消しと返金のことをお知らせください" : "取り消しを「操作の記録」に残せませんでした（取り消しと返金は済んでいます）";
+    await attend(order, reason);
+  }
+}
+
+/** 取り消しが済んだあとに「要対応」を残す。ここで失敗しても、済んだ取り消しをエラーの画面にしない（何回か試し、だめなら記録だけ残す） */
+async function attend(order: FullOrder, reason: string, repeat = false) {
+  for (const wait of [0, 400, 1200]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      return await addAttention(order.id, reason, repeat);
+    } catch (e) {
+      console.error(`[cancel] ${order.order_no}：「要対応」に残せませんでした（${reason.slice(0, 40)}）`, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
 /** 計算に使う、注文したときの条件と明細（マイページの返金額の表示にも使う） */
-export function recalcInput(order: FullOrder): { order: RecalcOrder; items: RecalcItem[] } {
+export function recalcInput(order: FullOrder): { order: RecalcOrder; items: (RecalcItem & { amount: number })[] } {
   return {
     order: {
       isLate: order.is_late,
@@ -36,6 +64,7 @@ export function recalcInput(order: FullOrder): { order: RecalcOrder; items: Reca
       price: i.price_snapshot,
       secondPrice: i.second_price_snapshot,
       latePrice: i.late_price_snapshot,
+      amount: i.amount,
     })),
   };
 }
@@ -76,13 +105,18 @@ async function cancelPaidItems(params: {
   });
   if (error) {
     if (error.code === "40001") return { ok: false, error: "ほかの操作と重なりました。画面を読み込み直してください" };
+    if (!/^(?:P0001|22|23)/.test(error.code ?? "")) {
+      // DB が一時的に答えなかった（取り消せたかどうか、こちらからは分からない）
+      console.error("[cancel] apply", error.code, error.message);
+      return { ok: false, error: "いま、サイトがつながりにくくなっています。取り消しが済んでいるかもしれないので、画面を開き直して、いまの状態を確かめてください" };
+    }
     return { ok: false, error: "この商品は取り消せません" };
   }
   const refundAmount = order.total - re.total;
 
   if (order.payment_method === "cash") {
     // 現金は自動では返らない。返し忘れないよう、お客様に返すまで「要対応」に出しておく
-    await addAttention(order.id, `現金の注文の返金（${formatYen(refundAmount)}）を、お客様にお返ししてください。お返ししたら「対応済みにする」を押してください`, true);
+    await attend(order, `現金の注文の返金（${formatYen(refundAmount)}）を、お客様にお返ししてください。お返ししたら「対応済みにする」を押してください`, true);
   }
   if (method === "stripe") {
     try {
@@ -91,16 +125,18 @@ async function cancelPaidItems(params: {
         amount: refundAmount,
         refundId: refundId as string,
         orderId: order.id,
+        method: order.payment_method,
       });
       await must(admin.from("refunds").update({ stripe_refund_id: refund.id, status: refund.status }).eq("id", refundId as string));
     } catch (e) {
       // 取り消しは済んでいる。返金だけ、管理画面からやり直す
+      // （「要対応」に残せなくても、「今日やること」の「終わっていない返金」には必ず出る）
       console.error("[refund] failed", e instanceof Error ? e.message : e);
-      await addAttention(order.id, REFUND_RETRY_NEEDED);
+      await attend(order, REFUND_RETRY_NEEDED);
     }
   }
 
-  await writeAudit({
+  await afterwards(order, "記録", () => writeAudit({
     actorId: actor.id,
     actorType: actor.type,
     action: "order.cancel_items",
@@ -114,10 +150,11 @@ async function cancelPaidItems(params: {
       refund: refundAmount,
       method,
     },
-  });
+  }));
 
-  const updated = await loadOrderById(order.id);
-  if (updated) {
+  await afterwards(order, "お知らせメール", async () => {
+    const updated = await loadOrderById(order.id);
+    if (!updated) return;
     await sendOrderMail(params.mailTemplate, updated, {
       dedupeKey: `${params.mailTemplate}:${order.id}:${refundId}`,
       vars: {
@@ -126,7 +163,7 @@ async function cancelPaidItems(params: {
         refund_note: refundNote(order.payment_method),
       },
     });
-  }
+  });
   return { ok: true, refundAmount };
 }
 
@@ -157,20 +194,20 @@ async function cancelPendingOrder(params: {
   // 銀行振込で一部だけ入金があった場合。取り消しても、その分のお金は残っている
   const received = order.amount_received ?? 0;
   if (received > 0) {
-    await addAttention(order.id, `一部の入金（${formatYen(received)}）があったまま取り消されました。返金してください`);
+    await attend(order, `一部の入金（${formatYen(received)}）があったまま取り消されました。返金してください`);
   }
-  await writeAudit({
+  await afterwards(order, "記録", () => writeAudit({
     actorId: actor.id,
     actorType: actor.type,
     action: "order.cancel",
     targetType: "order",
     targetId: order.order_no,
     detail: { reason, payment_status: "pending", ...(received > 0 ? { amount_received: received } : {}) },
-  });
+  }));
   const lines = params.stopped ?? activeItems(order);
   const others = activeItems(order).filter((i) => !lines.includes(i));
   const paper = order.payment_method === "cash" ? "" : "払込票・振込先は使えなくなります。";
-  await sendOrderMail(params.mailTemplate, order, {
+  await afterwards(order, "お知らせメール", () => sendOrderMail(params.mailTemplate, order, {
     dedupeKey: `${params.mailTemplate}:${order.id}:pending`,
     vars: {
       canceled_lines: lines.map((i) => itemLine(i)).join("\n"),
@@ -188,7 +225,7 @@ async function cancelPendingOrder(params: {
       system_fee: formatYen(0),
       total: formatYen(0),
     },
-  });
+  }));
   return { ok: true, refundAmount: 0 };
 }
 
@@ -245,6 +282,7 @@ export async function retryRefund(staffId: string, refundRowId: string) {
     amount: refund.amount,
     refundId: refund.id,
     orderId: order.id,
+    method: order.payment_method,
   });
   await must(admin.from("refunds").update({ stripe_refund_id: res.id, status: res.status }).eq("id", refund.id));
   await removeAttention(order.id, REFUND_RETRY_NEEDED);

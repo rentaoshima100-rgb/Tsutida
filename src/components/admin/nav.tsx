@@ -59,9 +59,9 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: React
 export function AdminNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="管理メニュー" className="space-y-4 text-sm md:space-y-2.5">
+    <nav aria-label="管理メニュー" className="space-y-4 text-sm lg:space-y-2.5">
       {GROUPS.map((g, gi) => (
-        <div key={gi} className="space-y-1 md:space-y-0.5">
+        <div key={gi} className="space-y-1 lg:space-y-0.5">
           {g.label ? <p className="px-3 pt-1 text-[0.7rem] font-bold tracking-wider text-[#a89c90]">{g.label}</p> : null}
           {g.items.map((item) => {
             const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -72,7 +72,7 @@ export function AdminNav() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium md:py-1.5",
+                  "flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium lg:py-1.5",
                   active ? "bg-brand font-bold text-white" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-white",
                 )}
               >

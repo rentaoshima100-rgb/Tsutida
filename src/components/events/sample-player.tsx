@@ -65,16 +65,16 @@ export function SamplePlayer({ sample, orderHref }: { sample: SampleView; orderH
         ) : null}
         {state === "ended" ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-4 text-center text-white">
-            <p className="text-lg font-bold [word-break:auto-phrase]">続きは DVD・Blu-ray で</p>
+            <p className="text-lg font-bold">続きは DVD・Blu-ray で</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button asChild size="lg"><Link href={orderHref}>注文する</Link></Button>
-              <button type="button" onClick={start} className="flex items-center gap-1.5 rounded-lg border border-white/70 px-3 py-2 text-sm font-bold"><RotateCcw className="size-4" aria-hidden />もう一度見る</button>
+              <Button asChild size="xl"><Link href={orderHref}>注文する</Link></Button>
+              <button type="button" onClick={start} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-white/70 px-3 text-sm font-bold"><RotateCcw className="size-4" aria-hidden />もう一度見る</button>
             </div>
           </div>
         ) : null}
         {state === "failed" ? <p className="absolute inset-0 flex items-center justify-center bg-black/75 p-4 text-center text-sm text-white">見本を再生できませんでした。ご注文はこのまま進めます。</p> : null}
       </div>
-      <p className="text-sm text-muted-foreground [word-break:auto-phrase]">見本：{sample.title}（{sample.seconds}秒）。続きは DVD・Blu-ray でご覧になれます。</p>
+      <p className="text-sm text-muted-foreground">見本：{sample.title}（{sample.seconds}秒）。続きは DVD・Blu-ray でご覧になれます。</p>
     </section>
   );
 }

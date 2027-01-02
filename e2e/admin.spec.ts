@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { adminLogin } from "./helpers";
+import { expect } from "@playwright/test";
+import { adminLogin, test } from "./helpers";
 
 test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
 

@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { adminLogin, pickClass, registerChild, SAKURA_CODE, serviceClient, signupMember, uniqueEmail, uniqueKana } from "./helpers";
+import { expect } from "@playwright/test";
+import { adminLogin, pickClass, registerChild, SAKURA_CODE, serviceClient, signupMember, test, uniqueEmail, uniqueKana } from "./helpers";
 
 // ⑧⑨ 学校・園と年度で共通の登録コード：チラシ → 会員登録 → クラスと名前 → 注文 → 管理画面で直す・コードを変える
 test.describe.configure({ mode: "serial" });
@@ -75,7 +75,7 @@ test("クラスの選び間違い・コードの間違いを知らせる", async
   await page.getByText("学校・園で受け取る").click();
   await page.getByText("コンビニ払い").first().click();
   await page.getByRole("button", { name: "確認へ進む" }).click();
-  await page.getByRole("button", { name: "注文を確定して支払う" }).click();
+  await page.getByRole("button", { name: "注文を確定する（お支払いはこのあと）" }).click();
   await expect(page.getByText("お支払いのご案内")).toBeVisible();
 });
 

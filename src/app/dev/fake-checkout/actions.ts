@@ -52,6 +52,7 @@ export async function fakeExpire(orderId: string) {
 
 export async function fakeAbandon(orderId: string, sessionId: string) {
   assertFake();
+  const { data: order } = await createAdminClient().from("orders").select("event_id").eq("id", orderId).maybeSingle();
   await processPaymentEvent({ type: "checkout.expired", orderId, sessionId });
-  redirect("/events");
+  redirect(order ? `/events/${order.event_id}/order/confirm?pay=expired` : "/events");
 }

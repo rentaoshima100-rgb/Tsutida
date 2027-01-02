@@ -1,6 +1,7 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
 import { formatYen } from "@/lib/domain/pricing";
+import { deliveryPlan } from "@/lib/domain/delivery";
 import { DELIVERY_METHOD_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
 import { whenLabel } from "@/lib/domain/deadlines";
 import { formatJstDateTime } from "@/lib/domain/time";
@@ -42,27 +43,11 @@ export function paymentInstructionsText(details: PaymentDetails | null, method: 
   return lines.join("\n");
 }
 
-export function refundNote(method: string): string {
-  switch (method) {
-    case "card":
-      return "お支払いに使ったクレジットカードに返金します。カード会社によっては、明細に反映されるまでお時間がかかります。";
-    case "paypay":
-      return "お支払いに使ったPayPayに返金します。";
-    case "konbini":
-    case "bank_transfer":
-      return "決済代行会社（Stripe）から、返金先の口座を入力していただくメールをお送りします。入力後にお振り込みします。";
-    case "cash":
-      return "ツチダ映像から直接ご返金します。";
-    default:
-      return "";
-  }
-}
-
 /** 注文のメールの共通の差し込み */
 export function orderVars(order: FullOrder): MailVars {
   const buyer = buyerOf(order);
   const items = activeItems(order);
-  const deliveryNote = order.is_late ? order.event.late_delivery_note : order.event.delivery_note;
+  const delivery = deliveryPlan({ note: order.is_late ? order.event.late_delivery_note : order.event.delivery_note, method: order.delivery_method as "school" | "mail", deadline: order.event.deadline_at });
   const details = order.payment_details as PaymentDetails | null;
   return {
     buyer_name: buyer.name,
@@ -85,7 +70,7 @@ export function orderVars(order: FullOrder): MailVars {
       order.delivery_method === "mail"
         ? `${DELIVERY_METHOD_LABEL.mail}\n　〒${order.ship_postal_code ?? ""} ${order.ship_address ?? ""}　${order.ship_name ?? ""} 様`
         : DELIVERY_METHOD_LABEL.school,
-    delivery_note: deliveryNote || "行事のページに記載のとおり",
+    delivery_note: delivery.about ? `${delivery.about}（${delivery.note}）` : delivery.note || "行事のページに記載のとおり",
     ship_name: order.ship_name ?? "",
     order_url: order.member_id ? appUrl(`/mypage/orders/${order.order_no}`) : appUrl("/"),
     // 電話・申込書の注文は、マイページでは見られない

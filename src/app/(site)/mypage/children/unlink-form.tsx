@@ -11,7 +11,7 @@ export function UnlinkForm({ childId, fiscalYear, name, classLabel }: { childId:
       confirm={`${name}さん（${classLabel}）の登録を取り消します。よろしいですか？\nもう一度登録するときは、登録コードを入力してください。`}
       className="w-full text-right"
     >
-      <button type="submit" className="min-h-9 text-sm text-muted-foreground underline underline-offset-4">登録を取り消す</button>
+      <button type="submit" className="min-h-11 text-sm text-muted-foreground underline underline-offset-4">登録を取り消す</button>
     </ActionForm>
   );
 }

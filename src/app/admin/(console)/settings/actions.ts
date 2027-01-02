@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "@/lib/zod";
 import { requireStaff } from "@/lib/server/auth";
 import { isStaleSince, STALE_MESSAGE } from "@/lib/server/stale";
+import { keyLabel } from "@/app/admin/(console)/audit/detail";
 import { alertStaff } from "@/lib/server/alerts";
 import { writeAudit } from "@/lib/server/audit";
 import { getSettings, settingsSchema, textVariables, type SettingKey } from "@/lib/server/settings";
@@ -30,7 +31,7 @@ async function save(staffId: string, fd: FormData, entries: [string, unknown][])
     const field = settingsSchema.shape[key as SettingKey];
     if (field) {
       const parsed = field.safeParse(value);
-      if (!parsed.success) return { message: `「${key}」の値が正しくありません` };
+      if (!parsed.success) return { message: `「${keyLabel(key)}」の内容が正しくありません` };
     }
     const { error } = await admin
       .from("settings")

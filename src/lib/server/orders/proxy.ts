@@ -5,7 +5,7 @@ import { calcOrder, formatYen, KONBINI_MAX, KONBINI_MIN } from "@/lib/domain/pri
 import { orderDeadline, orderWindow, paymentDue } from "@/lib/domain/deadlines";
 import { productLabel } from "@/lib/domain/status";
 import { hasEmoji } from "@/lib/domain/text";
-import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { addressProblem, normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
 import { isKana, nameKey, tidyKana } from "@/lib/domain/kana";
 import type { Json } from "@/lib/database.types";
 import { getGateway } from "@/lib/server/payments";
@@ -33,7 +33,7 @@ export const proxySchema = z.object({
   eventId: z.string().uuid(),
   children: z.array(proxyChildSchema).min(1, "お子さまを入力してください").max(6, "1回に入れられるお子さまは6人までです"),
   deliveryMethod: z.enum(["school", "mail"]),
-  buyerName: z.string().trim().min(1, "注文者のお名前を入力してください").max(40),
+  buyerName: z.string().trim().min(1, "注文者のお名前を入力してください").max(40).refine((v) => !hasEmoji(v), "注文者のお名前に絵文字は使えません"),
   buyerKana: z.string().max(60),
   buyerPhone: z.string().max(20),
   /** 電話番号をまだ聞いていない（注文の「要対応」に残す） */
@@ -73,6 +73,9 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
   if (delivery === "mail" && (!input.shipPostalCode || !input.shipAddress)) return { ok: false, error: "郵送の場合は、郵便番号と住所を入力してください" };
   const shipPostalCode = delivery === "mail" ? normalizePostalCode(input.shipPostalCode) : null;
   if (delivery === "mail" && !shipPostalCode) return { ok: false, error: "郵便番号を7桁で入力してください（例：910-0000）" };
+  // 電話で聞き取った住所は、市区町村や番地がなくても止めず、あとで「確かめてください」に出す
+  const address = delivery === "mail" ? addressProblem(input.shipAddress) : null;
+  if (address?.kind === "empty" || address?.kind === "emoji") return { ok: false, error: address.message };
   const settings = await getSettings();
   if (input.paymentMethod !== "cash" && !settings.payment_methods[input.paymentMethod]) {
     return { ok: false, error: "この支払い方法は、設定でオフになっています" };
@@ -167,7 +170,7 @@ export async function placeProxyOrder(staffId: string, raw: ProxyInput): Promise
   // 間違えやすい所。止めずに、合っているかだけを確かめてもらう
   if (!input.confirmed) {
     const confirm: string[] = [];
-    if (delivery === "mail" && !/[0-9０-９一二三四五六七八九十]/.test(input.shipAddress.replace(/^〒?[\d-]+/, ""))) confirm.push("住所に番地がありません");
+    if (address) confirm.push(address.kind === "city" ? "住所に市区町村がありません" : "住所に番地がありません");
     for (const l of lines) if (l.quantity >= 10) confirm.push(`${l.kid.input.name}さんの「${productLabel(l.product.name, l.product.media)}」が ${l.quantity}枚になっています`);
     for (const [i, id] of childIds.entries()) {
       if (!id) continue;
