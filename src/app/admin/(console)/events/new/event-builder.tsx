@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AssistPaste } from "@/components/admin/assist-paste";
 import { inputClass, selectClass } from "@/components/admin/ui";
 import { noReset } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import type { EventDraft, ReadResult } from "@/lib/domain/assist/types";
 import { shortEventName, splitPresets, type Disc, type DiscGroup, type Media } from "@/lib/domain/event-input";
@@ -27,6 +28,8 @@ const yen = (v: string): number | null => {
   return /^\d+$/.test(n) ? Number(n) : n === "" ? null : NaN;
 };
 
+const LOST = "お返事が届きませんでした。行事は、もうできているかもしれません。「行事・商品」の一覧を別の画面で確かめて、なければ、もう一度押してください。入れた内容は、そのまま残っています。";
+
 type DiscState = { on: boolean; price: string; secondPrice: string };
 
 /** 行事を1画面で作る。作った行事は非公開で、公開は次の画面で点検してから押す */
@@ -39,7 +42,7 @@ export function EventBuilder({ action, schools, initialSchool, fiscalYear, usual
   usual: Disc[];
   latePriceAdd: number;
 }) {
-  const [state, formAction] = useActionState(action, initialFormState);
+  const [state, formAction] = useSend(action, initialFormState, LOST);
   const [schoolId, setSchoolId] = useState(initialSchool);
   const [year, setYear] = useState(fiscalYear);
   const [name, setName] = useState("");

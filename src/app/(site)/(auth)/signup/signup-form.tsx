@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { initialFormState } from "@/lib/form";
@@ -19,13 +20,13 @@ function hasPendingCode() {
 }
 
 export function SignupForm({ next, consentLabel, draft }: { next: string; consentLabel: string; draft: Record<string, string> }) {
-  const [state, action] = useActionState(signup, initialFormState);
+  const [state, action, keepOnLost] = useSend(signup, initialFormState);
   const fromCode = useSyncExternalStore(() => () => {}, hasPendingCode, () => false);
   const [formRef, keepInput] = useKeepInput(state);
   const v = state.values ?? draft;
   const e = state.errors ?? {};
   return (
-    <form ref={formRef} onSubmit={keepInput} action={action} className="space-y-5" noValidate>
+    <form ref={formRef} onSubmit={keepInput} onReset={keepOnLost} action={action} className="space-y-5" noValidate>
       {fromCode ? (
         <Notice tone="success" title="登録コードを読み取りました">
           会員登録が終わると、お子さまの登録の画面に進みます。

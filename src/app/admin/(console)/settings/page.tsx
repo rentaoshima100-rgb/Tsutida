@@ -130,7 +130,7 @@ export default async function SettingsAdminPage() {
 
       <Panel title="管理者アカウント">
         <table className="mb-4 w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">名前</th><th>メール</th><th>役割</th><th>状態</th><th /></tr></thead>
+          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">名前</th><th>メール</th><th>役割</th><th>状態</th><th className="relative"><span className="sr-only">操作</span></th></tr></thead>
           <tbody>
             {(staff ?? []).map((st) => (
               <tr key={st.user_id} className="border-t">

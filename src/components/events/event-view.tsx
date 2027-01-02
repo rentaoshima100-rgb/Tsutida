@@ -58,25 +58,26 @@ export function EventView({ data, playbackNote, notice, sample, children }: { da
           </div>
         ) : null}
         <div className="space-y-4">
+          {/* 画面を拡大して見ている人（幅が320pxより狭くなる）には、項目の名前と中身を縦に並べる。文字を大きくしている人には、日付が入りきらないときだけ、次の行に送る */}
           <dl className="space-y-3 text-[0.95rem]">
             {data.heldOn ? (
-              <div className="flex gap-3">
-                <dt className="flex w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:w-28"><CalendarDays className="size-4" aria-hidden />開催日</dt>
-                <dd>{formatDateOnly(data.heldOn)}</dd>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 max-[20rem]:flex-col">
+                <dt className="flex min-w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:min-w-28"><CalendarDays className="size-4" aria-hidden />開催日</dt>
+                <dd className="flex-1">{formatDateOnly(data.heldOn)}</dd>
               </div>
             ) : null}
-            <div className="flex gap-3">
-              <dt className="flex w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:w-28"><Clock className="size-4" aria-hidden />締切</dt>
-              <dd>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 max-[20rem]:flex-col">
+              <dt className="flex min-w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:min-w-28"><Clock className="size-4" aria-hidden />締切</dt>
+              <dd className="flex-1">
                 {formatJstDateTime(data.deadlineAt)}
                 {data.lateUntil ? (
                   <span className="block text-muted-foreground">締切後のご注文は {formatJstDateTime(data.lateUntil)} まで（郵送のみ）</span>
                 ) : null}
               </dd>
             </div>
-            <div className="flex gap-3">
-              <dt className="flex w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:w-28"><Truck className="size-4" aria-hidden />受け取り</dt>
-              <dd>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 max-[20rem]:flex-col">
+              <dt className="flex min-w-24 shrink-0 items-center gap-1.5 self-start font-bold sm:min-w-28"><Truck className="size-4" aria-hidden />受け取り</dt>
+              <dd className="flex-1">
                 {/* 締切後は、いま注文したときの受け取り方法とお届け予定だけを出す */}
                 {data.isLate ? DELIVERY_METHOD_LABEL.mail : DELIVERY_METHOD_LABEL[data.deliveryMethod]}
                 {data.isLate || data.deliveryMethod !== "school" ? <span className="block">郵送の送料：{formatYen(data.shippingFee)}</span> : null}

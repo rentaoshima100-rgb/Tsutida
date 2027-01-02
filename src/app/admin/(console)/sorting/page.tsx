@@ -71,7 +71,7 @@ export default async function SortingPage(props: PageProps<"/admin/sorting">) {
                   </Notice>
                 )}
                 <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="w-8" /><th className="py-1.5">クラス</th><th className="text-right">お子さま</th><th className="text-right">枚数</th><th className="pl-6">納品</th></tr></thead>
+                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="relative w-8"><span className="sr-only">選ぶ</span></th><th className="py-1.5">クラス</th><th className="text-right">お子さま</th><th className="text-right">枚数</th><th className="pl-6">納品</th></tr></thead>
                   <tbody>
                     {classes.map((c) => (
                       <tr key={c.classId} className="border-t">

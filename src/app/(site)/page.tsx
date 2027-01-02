@@ -32,7 +32,7 @@ export default async function TopPage(props: PageProps<"/">) {
         </Notice>
       ) : null}
       <section className="grid items-center gap-10 pt-2 sm:grid-cols-[1.1fr_1fr]">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <h1 className="text-[1.6rem] font-bold leading-snug min-[400px]:text-[1.75rem]">
             {/* 語の途中（Blu-ray など）で折り返さないよう、まとまりごとに区切る */}
             <span className="inline-block">行事のDVD・Blu-rayを、</span>

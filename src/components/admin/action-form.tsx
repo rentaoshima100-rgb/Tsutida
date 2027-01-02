@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { noReset, useKeepInput } from "@/components/forms/keep-input";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { initialFormState, type FormState } from "@/lib/form";
+
+/** 保存・取り消し・返金などは、済んだのに返事だけが届かないことがある。押し直す前に、いまの状態を見てもらう */
+const LOST = "お返事が届きませんでした。もう済んでいることもあります。同じ画面を別のタブで開いて、いまの状態を確かめてから、もう一度押してください。入れた内容は、この画面に残っています。";
 
 /** フォームに入っている内容（保存したあとに変わる印と、ファイルは除く） */
 function contentsOf(form: HTMLFormElement): string {
@@ -43,7 +47,7 @@ export function ActionForm({
   // 直し始めたときの印を、保存できるまで持ち続ける。同じ画面のほかの欄を保存すると version だけが新しくなり、
   // 古い内容のまま「いまの内容を見て直した」ことになってしまうため
   const [held, setHeld] = useState<string | undefined>();
-  const [state, formAction] = useActionState(async (prev: FormState, fd: FormData) => {
+  const [state, formAction, keepOnLost] = useSend(async (prev: FormState, fd: FormData) => {
     const result = await action(prev, fd);
     // 状態が変わるとフォームごと消える画面（入金の記録、「制作中」にする など）では、結果の文も消えてしまうので、画面の上に出す
     if (result?.message) {
@@ -59,7 +63,7 @@ export function ActionForm({
       setHeld(undefined);
     }
     return result;
-  }, initialFormState);
+  }, initialFormState, LOST);
   const [formRef, keepInput] = useKeepInput(state);
   // 打ってから消して元に戻したときは「まだ保存していません」を消す。保存したあとは、保存した内容を基準にする
   const saved = useRef<string | null>(null);
@@ -73,7 +77,7 @@ export function ActionForm({
     <form
       ref={formRef}
       action={formAction}
-      onReset={controlled ? noReset : undefined}
+      onReset={controlled ? noReset : keepOnLost}
       data-unsaved={unsaved && dirty ? unsaved : undefined}
       onInput={
         unsaved

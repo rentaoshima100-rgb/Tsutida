@@ -1,17 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
 import { useKeepInput } from "@/components/forms/keep-input";
 import { Field, bigInput } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { initialFormState } from "@/lib/form";
 import { confirmPasswordReset, requestPasswordReset } from "../../actions";
 
 export function ResetForm() {
-  const [requested, requestAction] = useActionState(requestPasswordReset, initialFormState);
-  const [confirmed, confirmAction] = useActionState(confirmPasswordReset, initialFormState);
+  const [requested, requestAction, keepRequest] = useSend(requestPasswordReset, initialFormState);
+  const [confirmed, confirmAction, keepConfirm] = useSend(confirmPasswordReset, initialFormState);
 
   // 番号は合っていてパスワードだけ断られたときに、番号を打ち直さなくて済むようにする
   const [formRef, keepInput] = useKeepInput({ ...confirmed, ok: false });
@@ -19,7 +19,7 @@ export function ResetForm() {
   if (!requested.ok) {
     const e = requested.errors ?? {};
     return (
-      <form action={requestAction} className="space-y-5" noValidate>
+      <form action={requestAction} onReset={keepRequest} className="space-y-5" noValidate>
         {requested.message ? <Notice tone="error">{requested.message}</Notice> : null}
         <p className="leading-8">登録したメールアドレスに、パスワードを決め直すための6桁の確認番号を送ります。</p>
         <Field id="email" label="メールアドレス" error={e.email}>
@@ -31,7 +31,7 @@ export function ResetForm() {
   }
   const e = confirmed.errors ?? {};
   return (
-    <form ref={formRef} onSubmit={keepInput} action={confirmAction} className="space-y-5" noValidate>
+    <form ref={formRef} onSubmit={keepInput} onReset={keepConfirm} action={confirmAction} className="space-y-5" noValidate>
       <Notice tone="info">
         登録があれば、{requested.values?.email} に確認番号を送りました（届くまで数分かかることがあります）。
         届かないときは、アドレスを確かめて、1分ほどたってから

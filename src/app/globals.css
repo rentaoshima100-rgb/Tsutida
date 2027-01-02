@@ -75,11 +75,11 @@
   --surface: #fbf7f1;      /* 区切りの背景（生成り） */
   --line: #e4ddd3;
   --muted-ink: #6b625b;
-  --ok: #2e7d52;
+  --ok: #2c794f;
   --ok-soft: #eaf3ee;
   --warn: #8a6a38;
   --warn-soft: #fdf3e7;
-  --danger: #c6392f;
+  --danger: #be352b;
   --danger-soft: #fbebe8;
   --info: #1e5f86;
   --info-soft: #e8f1f7;
@@ -195,6 +195,13 @@
   }
   .whitespace-normal {
     --wbr: inline;
+  }
+  /* ブラウザーの翻訳（Chrome など）は、訳した文を <font> に入れる。訳した文は長く、切れ目も日本語と違うので、ふつうの折り方に戻す */
+  font {
+    word-break: normal;
+  }
+  .whitespace-nowrap font {
+    white-space: normal;
   }
   /* 打ち込む欄は、ふつうの折り方 */
   input, select, textarea {

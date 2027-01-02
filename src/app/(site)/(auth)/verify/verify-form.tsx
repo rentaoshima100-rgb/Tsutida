@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { lostMessage, useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +14,7 @@ import { resendSignupCode, verifySignup } from "../actions";
 const RESEND_WAIT = 60;
 
 export function VerifyForm({ resent }: { resent: boolean }) {
-  const [state, action] = useActionState(verifySignup, initialFormState);
+  const [state, action, keepOnLost] = useSend(verifySignup, initialFormState);
   const [resend, setResend] = useState<FormState | null>(resent ? { ok: true, message: "確認番号を送りました" } : null);
   const [wait, setWait] = useState(RESEND_WAIT);
   const [pending, start] = useTransition();
@@ -26,7 +28,7 @@ export function VerifyForm({ resent }: { resent: boolean }) {
   const e = state.errors ?? {};
   return (
     <div className="space-y-6">
-      <form action={action} className="space-y-5" noValidate>
+      <form action={action} onReset={keepOnLost} className="space-y-5" noValidate>
         {state.message ? <Notice tone="error">{state.message}</Notice> : null}
         {resend?.message ? <Notice tone={resend.ok ? "success" : "error"}>{resend.message}</Notice> : null}
         <Field id="token" label="確認番号（6桁）" required error={e.token}>
@@ -51,8 +53,13 @@ export function VerifyForm({ resent }: { resent: boolean }) {
           disabled={wait > 0 || pending}
           onClick={() =>
             start(async () => {
-              setResend(await resendSignupCode());
-              setWait(RESEND_WAIT);
+              try {
+                setResend(await resendSignupCode());
+                setWait(RESEND_WAIT);
+              } catch (e) {
+                unstable_rethrow(e);
+                setResend({ message: lostMessage(e) });
+              }
             })
           }
         >

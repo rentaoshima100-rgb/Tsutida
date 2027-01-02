@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { phrases } from "@/lib/typography/phrases";
 
@@ -16,13 +16,29 @@ const WHOLE = { className: "whitespace-nowrap" };
 /** 折ってよい所の印。aria-hidden がないと、読み上げソフトに渡すボタンやリンクの名前に空白が入る（「年度の 切り替え」） */
 const BREAK = { "aria-hidden": true };
 
-/** 1つの文。before・after：すぐ前・すぐ後ろに、太字やリンクなどが続いている */
-export function soften(text: string, before = false, after = false, key?: string): ReactNode {
-  if (!JAPANESE.test(text) && !LATIN.test(text)) return text;
+/**
+ * 文ごとの短い印。文が変わると印も変わるので、React は中の文字を書きかえずに、<span> ごと新しくする。
+ * ブラウザーの翻訳は、画面の文字を自分の部品（<font>）に差しかえる。React がもとの文字を消そう・書きかえようとすると、
+ * 「ページを表示できませんでした」になるか、古い文のまま変わらなくなる。<span> ごと替えれば、どちらも起きない
+ */
+function stamp(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * 1つの文。before・after：すぐ前・すぐ後ろに、太字やリンクなどが続いている。
+ * at：ほかの要素と並んでいるときの場所。並んでいる文字は、短くても <span> で包む（上の stamp の理由）
+ */
+export function soften(text: string, before = false, after = false, at?: string): ReactNode {
+  const key = `${at ?? ""}${stamp(text)}`;
+  const short = () => (at === undefined || !text.trim() ? text : jsx("span", { children: text }, key));
+  if (!JAPANESE.test(text) && !LATIN.test(text)) return short();
   const parts = phrases(text);
   const head = before && STARTS.test(text);
   const tail = after && ENDS.test(text);
-  if (parts.length === 1 && !parts[0].whole && !head && !tail) return text;
+  if (parts.length === 1 && !parts[0].whole && !head && !tail) return short();
   const out: ReactNode[] = [];
   if (head) out.push(jsx("wbr", BREAK));
   let run = "";
@@ -42,27 +58,35 @@ export function soften(text: string, before = false, after = false, key?: string
 }
 
 const isText = (c: unknown): c is string | number => typeof c === "string" || typeof c === "number";
-const isNothing = (c: unknown) => c === null || c === undefined || typeof c === "boolean";
+const isNothing = (c: unknown) => c === null || c === undefined || c === "" || typeof c === "boolean";
 
 /**
  * 要素の中身のうち、文字だけを直す。隣り合う文字（「合計は」「3,150円」「です」）は、つなげて1つの文として分ける。
- * 直したあとも並びの数は変えない（数が変わると、React が入力欄などを作り直して、打った内容が消える）
+ * ほかの要素が並んでいるときは、直したあとも並びの数は変えない（数が変わると、React が入力欄などを作り直して、打った内容が消える）。
+ * inside：ほかの並びの中に置かれるもの（Fragment や、入れ子の並び）。となりに何があるか分からないので、文字はいつも <span> で包む
  */
-export function softenChildren(children: unknown): unknown {
-  if (typeof children === "string") return soften(children);
+export function softenChildren(children: unknown, inside = false): unknown {
+  if (typeof children === "string") return soften(children, false, false, inside ? "t" : undefined);
   if (!Array.isArray(children)) return children;
+  // 文字だけの並び（「2」「枚」）は、1つの文字にする
+  if (!inside && children.some(isText) && children.every((c) => isText(c) || isNothing(c))) return soften(children.filter(isText).join(""));
   let out: unknown[] | null = null;
   for (let i = 0; i < children.length; i++) {
-    if (!isText(children[i])) continue;
+    if (Array.isArray(children[i])) {
+      const inner = softenChildren(children[i], true);
+      if (inner !== children[i]) (out ??= [...children])[i] = inner;
+      continue;
+    }
+    if (!isText(children[i]) || isNothing(children[i])) continue;
     let end = i;
     let text = "";
     for (let j = i; j < children.length && (isText(children[j]) || isNothing(children[j])); j++) {
-      if (!isText(children[j])) continue;
+      if (isNothing(children[j])) continue;
       text += children[j];
       end = j;
     }
-    const soft = soften(text, children.slice(0, i).some((c) => !isText(c) && !isNothing(c)), children.slice(end + 1).some((c) => !isNothing(c)), `text-${i}`);
-    if (soft !== text) {
+    const soft = soften(text, children.slice(0, i).some((c) => !isText(c) && !isNothing(c)), children.slice(end + 1).some((c) => !isNothing(c)), `t${i}-`);
+    if (soft !== text || end > i) {
       out ??= [...children];
       out[i] = soft;
       for (let j = i + 1; j <= end; j++) out[j] = null;
@@ -79,6 +103,6 @@ const HOSTS = new Set("a b blockquote button caption dd div dt em figcaption h1 
 export function softened<P>(type: unknown, props: P, extra: Set<unknown>): P {
   const children = (props as { children?: unknown } | null)?.children;
   if (children === undefined || children === null || !(typeof type === "string" ? HOSTS.has(type) : extra.has(type))) return props;
-  const soft = softenChildren(children);
+  const soft = softenChildren(children, type === Fragment);
   return soft === children ? props : { ...props, children: soft };
 }

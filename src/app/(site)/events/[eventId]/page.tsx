@@ -43,7 +43,7 @@ export default async function EventPage(props: PageProps<"/events/[eventId]">) {
     <>
       {orderNos.length ? (
         <Notice tone="success" title="この行事は、ご注文をいただいています">
-          {orderNos.map((no) => <Link key={no} href={`/mypage/orders/${no}`} className="tap mr-3 whitespace-nowrap font-bold text-brand underline underline-offset-4">{no}の内容を見る</Link>)}
+          {orderNos.map((no) => <Link key={no} href={`/mypage/orders/${no}`} className="tap mr-3 whitespace-nowrap font-bold text-brand-strong underline underline-offset-4">{no}の内容を見る</Link>)}
         </Notice>
       ) : null}
       {ctx.canOrder && ctx.isLate ? (

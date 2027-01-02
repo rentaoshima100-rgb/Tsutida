@@ -99,7 +99,7 @@ export default async function CodesPage(props: PageProps<"/admin/codes">) {
               <p className="text-sm text-muted-foreground">まだ登録はありません。</p>
             ) : (
               <table className="w-full text-sm">
-                <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">お子さま</th><th>クラス</th><th>つながっている会員（上限{settings.max_accounts_per_child}）</th><th /></tr></thead>
+                <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">お子さま</th><th>クラス</th><th>つながっている会員（上限{settings.max_accounts_per_child}）</th><th className="relative"><span className="sr-only">操作</span></th></tr></thead>
                 <tbody>
                   {shown.map((c) => (
                     <tr key={c.childId} className="border-t align-top">

@@ -34,7 +34,10 @@ const KANJI = "\\p{Script=Han}々";
 const NAME = `[${KANJI}\\p{Script=Hiragana}\\p{Script=Katakana}ー]`;
 const UNIT = "円|枚|件|人|名|歳児|歳|年度|年生|年|か月|月|日間|日|時間|時|分|秒|週間|回|通|点|文字|桁|つ目|つ|個|ページ|行事|家庭|組|倍|%|％";
 
-/** 途中で分けない言葉。辞書が間違えやすいものと、分かれると読みにくいものだけを並べる */
+/**
+ * 途中で分けない言葉。辞書が間違えやすいものと、分かれると読みにくいものだけを並べる。
+ * (?<head>…) は、その言葉のすぐ前の文字（まとめる所には入れない）。同じ意味の (?<=…) は、iOS 16.3 までの iPhone で画面ごと止まるので使わない
+ */
 const KEEP = [
   // 日付と曜日、時刻、数字と単位、電話番号
   /(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:（[日月火水木金土]）)?(?:ごろ|まで|から)?/gu,
@@ -44,9 +47,9 @@ const KEEP = [
   /(?:DVD|Blu-ray)[ ]?\d+枚?/gu,
   /ひらがな|ふりがな|カタカナ|きょうだい|おたより|かけっこ|おゆうぎ|ごらん|たとえば|はじめて|いったん|もういちど|こども園|保育園|幼稚園|小学校|中学校|はい|いいえ|支払い(?:済み|待ち)|切り替[えわ]|但し書き|払い戻し|[午前後昼夜朝夕]{1,2}の部/gu,
   // お名前と「さん」。姓と名のあいだの空白でも分けない
-  new RegExp(`(?<=^|[\\s、：「（・])(?:${NAME}{1,6}[ 　])?${NAME}{1,7}(?:さん|さま|くん|ちゃん|様)`, "gu"),
+  new RegExp(`(?<head>^|[\\s、：「（・])(?:${NAME}{1,6}[ 　])?${NAME}{1,7}(?:さん|さま|くん|ちゃん|様)`, "gu"),
   // 「もも組」「1年 2組」
-  new RegExp(`(?<=^|[\\s、：「（・])${NAME}{1,5}組`, "gu"),
+  new RegExp(`(?<head>^|[\\s、：「（・])${NAME}{1,5}組`, "gu"),
 ];
 
 /** 行の初めに来てはいけない文字・終わりに来てはいけない文字（折ってよい所の印は、ブラウザの決まりより強いので、こちらで外す） */
@@ -72,17 +75,17 @@ function cutsOf(text: string): number[] {
     if (end < text.length) cuts.add(end + (/[）」]/.test(text[end]) ? 1 : 0));
     if (emWidth(m[0]) > ADDRESS_LONG && m[0].includes("@")) cuts.add(m.index + m[0].indexOf("@") + 1);
   }
-  for (const re of KEEP) for (const m of text.matchAll(re)) for (let i = m.index + 1; i < m.index + m[0].length; i++) cuts.delete(i);
+  for (const re of KEEP) for (const m of text.matchAll(re)) for (let i = m.index + (m.groups?.head?.length ?? 0) + 1; i < m.index + m[0].length; i++) cuts.delete(i);
   // 「お問い合わせ｜ください」は分けない
   for (const m of text.matchAll(/くださ[いり]/gu)) cuts.delete(m.index);
-  for (const m of text.matchAll(/：(?=[^）」、。])|(?<=\d枚?)・(?=DVD|Blu-ray)/gu)) cuts.add(m.index + 1);
+  for (const m of text.matchAll(/：(?=[^）」、。])|\d枚?・(?=DVD|Blu-ray)/gu)) cuts.add(m.index + m[0].length);
   for (const c of cuts) if (c <= 0 || c >= text.length || /\s/.test(text[c]) || NOT_FIRST.test(text[c]) || NOT_LAST.test(text[c - 1])) cuts.delete(c);
   // 1文字だけのまとまり（「忘れた｜方」「AI ｜の」）は、前に付ける
   const sorted = () => [0, ...[...cuts].sort((a, b) => a - b), text.length];
   const one = sorted();
   for (let i = 1; i < one.length - 1; i++) {
     const part = text.slice(one[i], one[i + 1]).trim().replace(/[。、）」]+$/u, "");
-    if ([...part].length === 1 && !/\d/.test(part) && !/[、。\s　]$/u.test(text.slice(0, one[i]).replace(/(?<=[A-Za-z\d円]) $/u, ""))) cuts.delete(one[i]);
+    if ([...part].length === 1 && !/\d/.test(part) && !/[、。\s　]$/u.test(text.slice(0, one[i]).replace(/([A-Za-z\d円]) $/u, "$1"))) cuts.delete(one[i]);
   }
   for (const m of text.matchAll(/とおり(?=[\p{Script=Han}\p{Script=Katakana}])/gu)) cuts.add(m.index + m[0].length);
   const lean = sorted();

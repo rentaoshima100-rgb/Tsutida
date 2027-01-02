@@ -35,8 +35,8 @@ export function PaymentInstructions({
                   <p className="font-bold">{s.store}</p>
                   {/* 番号ごとにまとまりで折り返す（「確認番号」の途中で改行させない） */}
                   <p className="flex flex-wrap gap-x-4 font-mono">
-                    <span className="whitespace-nowrap">お支払い番号 {s.paymentCode}</span>
-                    {s.confirmationNumber ? <span className="whitespace-nowrap">確認番号 {s.confirmationNumber}</span> : null}
+                    <span className="inline-block">お支払い番号 {s.paymentCode}</span>
+                    {s.confirmationNumber ? <span className="inline-block">確認番号 {s.confirmationNumber}</span> : null}
                   </p>
                 </li>
               ))}
@@ -51,16 +51,17 @@ export function PaymentInstructions({
       ) : null}
       {details?.kind === "bank_transfer" ? (
         <div className="space-y-2">
+          {/* ATMやネットバンキングで同じ名前を選ぶので、ブラウザーの翻訳で変えない */}
           {details.bank ? (
             <dl className="grid grid-cols-[6rem_1fr] gap-y-1 rounded-xl bg-surface p-4">
               <dt className="font-bold">銀行</dt>
-              <dd>{details.bank.bankName}</dd>
+              <dd translate="no">{details.bank.bankName}</dd>
               <dt className="font-bold">支店</dt>
-              <dd>{details.bank.branchName}</dd>
+              <dd translate="no">{details.bank.branchName}</dd>
               <dt className="font-bold">口座</dt>
-              <dd className="font-mono">{details.bank.accountType === "toza" ? "当座" : "普通"} {details.bank.accountNumber}</dd>
+              <dd translate="no" className="font-mono">{details.bank.accountType === "toza" ? "当座" : "普通"} {details.bank.accountNumber}</dd>
               <dt className="font-bold">名義</dt>
-              <dd>{details.bank.accountHolderName}</dd>
+              <dd translate="no">{details.bank.accountHolderName}</dd>
             </dl>
           ) : null}
           <p className="text-sm text-muted-foreground">この振込先は、あなた専用です。振込手数料はお客様のご負担です。</p>

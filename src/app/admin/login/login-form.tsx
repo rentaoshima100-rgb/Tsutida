@@ -1,19 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminLogin, type AdminLoginState } from "./actions";
 
 export function AdminLoginForm({ demo = false, next }: { demo?: boolean; next: string }) {
-  const [state, action] = useActionState(adminLogin, { step: "password" } as AdminLoginState);
+  const [state, action, keepOnLost] = useSend(adminLogin, { step: "password" } as AdminLoginState);
 
   if (state.step === "password") {
     return (
-      <form action={action} className="space-y-4" noValidate={demo}>
+      <form action={action} onReset={keepOnLost} className="space-y-4" noValidate={demo}>
         {state.message ? <Notice tone="error">{state.message}</Notice> : null}
         <div className="space-y-1.5">
           <Label htmlFor="email">メールアドレス</Label>
@@ -31,7 +31,7 @@ export function AdminLoginForm({ demo = false, next }: { demo?: boolean; next: s
     );
   }
   return (
-    <form action={action} className="space-y-4">
+    <form action={action} onReset={keepOnLost} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       {state.step === "enroll" ? (

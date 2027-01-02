@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +28,7 @@ function readPendingCode(): string {
 type ChildOption = { id: string; label: string; years: number[] };
 
 export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
-  const [state, action] = useActionState(registerChildCode, initial);
+  const [state, action, keepOnLost] = useSend(registerChildCode, initial);
   // QR コードから来たときは、/r で保存したコードを入れておく（4章）。サーバーで描くときは空にする
   const pending = useSyncExternalStore(noSubscribe, readPendingCode, () => "");
   const [typed, setTyped] = useState<string | null>(null);
@@ -36,7 +37,8 @@ export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
   const [seen, setSeen] = useState(state);
   if (seen !== state) {
     setSeen(state);
-    setAgain(null);
+    // 電波が切れただけのときは、いまの画面（きょうだいの登録）のまま待つ
+    if (!state.lost) setAgain(null);
     if (state.ok) setTyped("");
   }
   useEffect(() => {
@@ -49,11 +51,11 @@ export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
   }, [state]);
 
   const info = again ?? state.info ?? null;
-  if (info) return <ChildStep key={`${info.code}:${again ? "again" : "first"}`} info={info} state={again ? initial : state} action={action} childOptions={childOptions} />;
+  if (info) return <ChildStep key={`${info.code}:${again ? "again" : "first"}`} info={info} state={again && !state.lost ? initial : state} action={action} onReset={keepOnLost} childOptions={childOptions} />;
 
   const e = state.errors ?? {};
   return (
-    <form action={action} className="space-y-5" noValidate>
+    <form action={action} onReset={keepOnLost} className="space-y-5" noValidate>
       <input type="hidden" name="intent" value="lookup" />
       {state.message ? (
         <Notice tone={state.ok ? "success" : "error"}>
@@ -88,7 +90,7 @@ export function CodeForm({ childOptions }: { childOptions: ChildOption[] }) {
 }
 
 /** コードを確かめたあと：お子さまの学年・クラスとお名前 */
-function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; state: RegisterState; action: (fd: FormData) => void; childOptions: ChildOption[] }) {
+function ChildStep({ info, state, action, onReset, childOptions }: { info: CodeInfo; state: RegisterState; action: (fd: FormData) => void; onReset: React.FormEventHandler<HTMLFormElement>; childOptions: ChildOption[] }) {
   const v = state.values ?? {};
   const e = state.errors ?? {};
   const school = info.kind === "school";
@@ -110,7 +112,7 @@ function ChildStep({ info, state, action, childOptions }: { info: CodeInfo; stat
   const classLabel = info.general ? "" : grade && className.trim() ? `${grade} ${className.trim()}` : null;
   const childName = target === "new" ? name.trim() : (options.find((o) => o.id === target)?.label ?? "");
   return (
-    <form ref={formRef} onSubmit={keepInput} action={action} className="space-y-5" noValidate>
+    <form ref={formRef} onSubmit={keepInput} onReset={onReset} action={action} className="space-y-5" noValidate>
       <input type="hidden" name="code" value={info.code} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface p-4">

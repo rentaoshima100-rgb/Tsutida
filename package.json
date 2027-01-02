@@ -14,6 +14,13 @@
     "db:types": "supabase gen types typescript > src/lib/database.types.ts",
     "staff:create": "node --env-file=.env.local scripts/create-staff.mts"
   },
+  "browserslist": [
+    "chrome 111",
+    "edge 111",
+    "firefox 111",
+    "safari 15.4",
+    "ios_saf 15.4"
+  ],
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1161.0",
     "@mediabunny/aac-encoder": "^1.66.8",

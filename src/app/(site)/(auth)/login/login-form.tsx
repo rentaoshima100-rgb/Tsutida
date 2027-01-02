@@ -1,19 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { initialFormState } from "@/lib/form";
 import { login } from "../actions";
 
 export function LoginForm({ next }: { next: string }) {
-  const [state, action] = useActionState(login, initialFormState);
+  const [state, action, keepOnLost] = useSend(login, initialFormState);
   const v = state.values ?? {};
   return (
-    <form action={action} className="space-y-5" noValidate>
+    <form action={action} onReset={keepOnLost} className="space-y-5" noValidate>
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
       <input type="hidden" name="next" value={next} />
       <Field id="email" label="メールアドレス">

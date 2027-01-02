@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AssistPaste } from "@/components/admin/assist-paste";
 import { inputClass, selectClass } from "@/components/admin/ui";
 import { noReset, showFirstError } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Textarea } from "@/components/ui/textarea";
 import type { OrderDraft, ReadResult } from "@/lib/domain/assist/types";
@@ -22,6 +23,8 @@ const METHOD_LABEL: Record<Method, string> = {
   bank_transfer: "銀行振込（振込先を印刷して渡す）",
   cash: "現金（移行期間のみ。入金は注文の詳細で記録）",
 };
+/** 画面を開いたときの番号（requestKey）が同じなら、何回押しても注文は1件 */
+const LOST = "お返事が届きませんでした。注文は、もうできているかもしれません。入れた内容は、そのまま残っています。少し待ってから、もう一度押してください。もう一度押しても、注文が2件になることはありません。";
 const emptyKid = (): Kid => ({ grade: "", className: "", name: "", kana: "", qty: {}, separate: false });
 
 function Field({ label, required, children, hint }: { label: string; required?: boolean; children: React.ReactNode; hint?: string }) {
@@ -53,7 +56,7 @@ export function ProxyOrderForm({ action, eventId, isLate, deliveryMethod, shippi
   methods: { konbini: boolean; bank_transfer: boolean };
   firstKey: string;
 }) {
-  const [state, formAction] = useActionState(action, {});
+  const [state, formAction] = useSend(action, {} as ProxyState, LOST);
   const formRef = useRef<HTMLFormElement>(null);
   const fixedDelivery: "school" | "mail" | null = isLate ? "mail" : deliveryMethod === "either" ? null : deliveryMethod;
   const [kids, setKids] = useState<Kid[]>([emptyKid()]);

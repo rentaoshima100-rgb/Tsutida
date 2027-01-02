@@ -2,6 +2,8 @@
 
 export type FormState = {
   ok?: boolean;
+  /** サーバーから返事をもらえなかった（components/forms/use-send.ts） */
+  lost?: boolean;
   message?: string;
   /** 文言のあとに出すリンク */
   link?: { href: string; label: string };

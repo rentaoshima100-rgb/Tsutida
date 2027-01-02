@@ -177,7 +177,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
         <StaffCancelForm action={cancelItems.bind(null, order.order_no)} total={order.total} cash={order.payment_method === "cash"} pending={order.payment_status === "pending"} recalc={recalcInput(order)}>
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
-              <tr><th className="w-8"></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="pl-4 text-right">金額</th><th className="pl-3">お届け</th></tr>
+              <tr><th className="relative w-8"><span className="sr-only">選ぶ</span></th><th className="py-1.5">お子さま</th><th>学年・クラス（注文時）</th><th>商品</th><th className="text-right">枚数</th><th className="pl-4 text-right">金額</th><th className="pl-3">お届け</th></tr>
             </thead>
             <tbody>
               {order.items.map((i) => (
@@ -240,11 +240,11 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="交換対応の記録">
           <ActionForm action={recordExchange.bind(null, order.order_no)} className="space-y-2 text-sm">
-            <select name="itemId" className={`${inputClass} w-full`} defaultValue="">
+            <select name="itemId" aria-label="交換する明細" className={`${inputClass} w-full`} defaultValue="">
               <option value="" disabled>明細を選ぶ</option>
               {active.map((i) => <option key={i.id} value={i.id}>{i.child.full_name}　{i.product_name_snapshot}</option>)}
             </select>
-            <input name="note" placeholder="内容（例：再生できないため交換）" className={`${inputClass} w-full`} />
+            <input name="note" aria-label="交換の内容" placeholder="内容（例：再生できないため交換）" className={`${inputClass} w-full`} />
             <div className="flex gap-2">
               <label className="flex-1 space-y-1"><span className="block text-xs text-muted-foreground">交換品の発送日</span><input type="date" name="shippedOn" className={`${inputClass} w-full`} /></label>
               <label className="flex-1 space-y-1"><span className="block text-xs text-muted-foreground">追跡番号</span><input name="trackingNo" className={`${inputClass} w-full`} /></label>
@@ -254,7 +254,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
         </Panel>
         <Panel title="メモ">
           <ActionForm version={rowVersion("memos", order)} action={saveMemo.bind(null, order.order_no)} className="space-y-2">
-            <Textarea name="memo" rows={4} defaultValue={order.memo ?? ""} />
+            <Textarea name="memo" aria-label="メモ（社内用）" rows={4} defaultValue={order.memo ?? ""} />
             <SubmitButton variant="outline">保存する</SubmitButton>
           </ActionForm>
         </Panel>

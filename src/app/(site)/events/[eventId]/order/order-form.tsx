@@ -1,10 +1,11 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Field, bigInput } from "@/components/forms/field";
 import { useKeepInput } from "@/components/forms/keep-input";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { Input } from "@/components/ui/input";
 import { calcOrder, formatYen } from "@/lib/domain/pricing";
@@ -37,7 +38,7 @@ const key = (productId: string, childId: string) => `${productId}:${childId}`;
 
 export function OrderForm(props: OrderFormProps) {
   const action = reviewOrder.bind(null, props.eventId);
-  const [state, formAction] = useActionState(action, initialFormState);
+  const [state, formAction, keepOnLost] = useSend(action, initialFormState);
   // エラーで戻ったときに、受け取り方法と支払い方法の選択の印が、最初の選択に戻って見えないようにする
   const [formRef, keepInput] = useKeepInput(state);
   const [qty, setQty] = useState<Record<string, number>>(props.initial.quantities);
@@ -78,7 +79,7 @@ export function OrderForm(props: OrderFormProps) {
   const e = state.errors ?? {};
 
   return (
-    <form ref={formRef} onSubmit={keepInput} action={formAction} className="space-y-8" noValidate>
+    <form ref={formRef} onSubmit={keepInput} onReset={keepOnLost} action={formAction} className="space-y-8" noValidate>
       <input type="hidden" name="cart" value={cart} />
       {state.message ? <Notice tone="error">{state.message}</Notice> : null}
 
@@ -179,8 +180,9 @@ export function OrderForm(props: OrderFormProps) {
 
       {/* 画面の下に合計と「確認へ進む」を出し続ける。フォームの終わりで止まり、ページの下の事業者の表示は隠さない */}
       <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-white/95 backdrop-blur">
-        <div className="flex items-center justify-between gap-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          <div aria-live="polite">
+        {/* 文字を大きくしている人（Android の文字の大きさ）・画面を拡大している人には、ボタンが画面の外に出ないよう、次の行に送る */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div aria-live="polite" className="flex-[99999_1_0%]">
             <p className="text-sm text-muted-foreground">合計（税込）</p>
             <p className="text-xl font-bold">{preview ? formatYen(preview.total) : "—"}</p>
             {preview && (preview.systemFee > 0 || preview.shippingFee > 0) ? (
@@ -193,7 +195,7 @@ export function OrderForm(props: OrderFormProps) {
               </p>
             ) : null}
           </div>
-          <SubmitButton size="xl" disabled={!preview || !method} pendingLabel="確かめています…">
+          <SubmitButton size="xl" className="grow" disabled={!preview || !method} pendingLabel="確かめています…">
             確認へ進む
           </SubmitButton>
         </div>

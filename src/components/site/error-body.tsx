@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +10,16 @@ export function ErrorBody({ error, retry, admin = false }: { error: unknown; ret
     console.error(error);
   }, [error]);
   const digest = (error as { digest?: string } | null)?.digest;
+  // 画面を開いているあいだにサイトが新しくなって、前の画面のボタンが合わなくなったとき。押した操作は届いていない
+  if (unstable_isUnrecognizedActionError(error)) {
+    return (
+      <div className="space-y-5">
+        <h1 className="text-2xl font-bold">サイトが新しくなりました</h1>
+        <p className="leading-8">いま押したボタンの操作は、まだ行われていません。ページを開き直して、もう一度お願いします。</p>
+        <Button size="xl" onClick={() => window.location.reload()}>ページを開き直す</Button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">ページを表示できませんでした</h1>

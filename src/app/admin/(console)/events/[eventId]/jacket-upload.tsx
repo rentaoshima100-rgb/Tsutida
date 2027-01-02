@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useSend } from "@/components/forms/use-send";
 import { Notice } from "@/components/site/notice";
 import { initialFormState, type FormState } from "@/lib/form";
 
@@ -42,7 +43,7 @@ export function JacketUpload({
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
   currentUrl: string | null;
 }) {
-  const [state, formAction] = useActionState(action, initialFormState);
+  const [state, formAction, keepOnLost] = useSend(action, initialFormState);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,7 +137,7 @@ export function JacketUpload({
   const cropNote = !offRatio || ratio === null ? null : ratio > RATIO ? "横が長いので、左右が切れます。" : "縦が長いので、上下が切れます。";
 
   return (
-    <form action={formAction} className="space-y-3 text-sm">
+    <form action={formAction} onReset={keepOnLost} className="space-y-3 text-sm">
       {state.message ? <Notice tone={state.ok ? "success" : "error"}>{state.message}</Notice> : null}
       <div className="flex flex-wrap gap-4">
         <Frame label="いまの画像">
@@ -170,6 +171,7 @@ export function JacketUpload({
             ref={inputRef}
             type="file"
             name="file"
+            aria-label="ジャケットの画像"
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => onPick(e.target.files?.[0])}
             className="w-full min-w-0 text-sm"

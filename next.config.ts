@@ -1,4 +1,12 @@
+import { createHash } from "node:crypto";
 import type { NextConfig } from "next";
+
+// 画面のボタンには、Next.js がこの鍵から作る番号が付いている。鍵を決めておかないと、14日ごとに作り直されて番号が変わり、
+// サイトを新しくしたときに注文の途中だった人のボタンが、どれも押せなくなる（Server Action was not found）。
+// いつも同じ鍵になるように、もとからある秘密の値をもとにして作る（この鍵から、もとの値は分からない）
+if (!process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY && process.env.SUPABASE_SECRET_KEY) {
+  process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = createHash("sha256").update(`server-actions:${process.env.SUPABASE_SECRET_KEY}`).digest("base64");
+}
 
 // 画面はほぼすべてログイン中の利用者ごとに変わるため、Cache Components は使わず、
 // リクエストごとに描く従来の方式にする（保守の手間を小さくするため）

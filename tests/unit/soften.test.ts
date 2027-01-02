@@ -27,7 +27,31 @@ describe("画面の文に、折ってよい印を付ける", () => {
   });
   it("リンクや太字の前後でも、切れ目のよい所だけ折れる", () => {
     const b = jsx("b", { children: "お問い合わせ" });
-    expect(html(jsxs("p", { children: ["ご不明な点は、", b, "から。"] }))).toBe('<p><span role="text">ご不明な<wbr/>点は、<wbr/></span><b>お問い合わせ</b>から。</p>');
+    expect(html(jsxs("p", { children: ["ご不明な点は、", b, "から。"] }))).toBe('<p><span role="text">ご不明な<wbr/>点は、<wbr/></span><b>お問い合わせ</b><span>から。</span></p>');
+  });
+  it("要素と並んでいる文字は、短くても <span> で包む（ブラウザーの翻訳で、画面が止まらないように）。空白だけは、そのまま", () => {
+    const i = jsx("i", {});
+    expect(html(jsxs("button", { children: [i, "から"] }))).toBe("<button><i></i><span>から</span></button>");
+    expect(html(jsxs("p", { children: [i, 3, " ", i] }))).toBe("<p><i></i><span>3 </span><i></i></p>");
+    expect(html(jsxs("p", { children: [i, " ", i] }))).toBe("<p><i></i> <i></i></p>");
+    expect(html(jsxs(Fragment, { children: ["から", i] }))).toBe("<span>から</span><i></i>");
+    expect(html(jsx(Fragment, { children: "から" }))).toBe("<span>から</span>");
+    // 部品に渡した中身（入れ子の並び）も同じ
+    expect(html(jsxs("div", { children: [i, ["から", i]] }))).toBe("<div><i></i><span>から</span><i></i></div>");
+  });
+  it("文字だけの並び（「DVD」「2」）は、1つの文字にまとめる", () => {
+    const el = jsxs("span", { children: ["DVD ", 2, null, false] }) as ReactElement<{ children: unknown }>;
+    expect(el.props.children).toBe("DVD 2");
+  });
+  it("文が変わると、<span> の印も変わる（中の文字を書きかえずに、<span> ごと新しくする）。入力欄の場所は変わらない", () => {
+    const input = jsx("input", { name: "a" });
+    const at = (t: string) => (jsxs("label", { children: [t, input] }) as ReactElement<{ children: ReactElement[] }>).props.children;
+    const [a, b] = [at("1枚"), at("2枚")];
+    expect(a[0].key).not.toBe(b[0].key);
+    expect(at("1枚")[0].key).toBe(a[0].key);
+    expect([a[1], b[1]]).toEqual([input, input]);
+    const one = (t: string) => (jsx("p", { children: t }) as ReactElement<{ children: ReactElement }>).props.children;
+    expect(one("締切を過ぎると取り消せません。").key).not.toBe(one("締切を過ぎたので取り消せません。").key);
   });
   it("入力欄の中・選択肢・題・図の文字には付けない。Fragment の中には付ける", () => {
     const t = "締切を過ぎると取り消せません。";
