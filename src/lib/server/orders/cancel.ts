@@ -297,8 +297,11 @@ export async function retryRefund(staffId: string, refundRowId: string) {
   return { ok: true as const };
 }
 
-/** 中止したのに、まだ取り消し・返金をしていない注文の数（途中の注文と、納品・発送が済んだものは数えない） */
-export async function countCancelRemaining(eventId: string, productId?: string): Promise<number> {
+/**
+ * 中止にしたときの注文の数。refund：支払い済みで、返金するもの／pending：支払い待ちで、取り消すもの／
+ * done：納品・発送が済んでいて、取り消さないもの。もう取り消してある注文と、途中の注文は数えない
+ */
+export async function countStopOrders(eventId: string, productId?: string): Promise<{ refund: number; pending: number; done: number }> {
   const admin = createAdminClient();
   const base = () => {
     let q = admin
@@ -309,12 +312,21 @@ export async function countCancelRemaining(eventId: string, productId?: string):
     if (productId) q = q.eq("items.product_id", productId);
     return q;
   };
-  const [pending, paid] = await Promise.all([
+  const paid = () => base().in("payment_status", ["paid", "partially_refunded"]);
+  const [pending, all, open] = await Promise.all([
     base().eq("payment_status", "pending"),
-    base().in("payment_status", ["paid", "partially_refunded"]).in("items.fulfillment_status", ["accepted", "in_production", "provided"]),
+    paid(),
+    paid().in("items.fulfillment_status", ["accepted", "in_production", "provided"]),
   ]);
-  if (pending.error || paid.error) throw pending.error ?? paid.error;
-  return (pending.count ?? 0) + (paid.count ?? 0);
+  const error = pending.error ?? all.error ?? open.error;
+  if (error) throw error;
+  return { refund: open.count ?? 0, pending: pending.count ?? 0, done: (all.count ?? 0) - (open.count ?? 0) };
+}
+
+/** 中止したのに、まだ取り消し・返金をしていない注文の数 */
+export async function countCancelRemaining(eventId: string, productId?: string): Promise<number> {
+  const { refund, pending } = await countStopOrders(eventId, productId);
+  return refund + pending;
 }
 
 /** 中止の処理にかける時間の目安。サーバーの制限時間より前に区切り、残りは「続き」で処理する */

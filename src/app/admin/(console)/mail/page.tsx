@@ -54,7 +54,7 @@ export default async function MailPage(props: PageProps<"/admin/mail">) {
               <Panel title={TEMPLATE_LABEL[t.key] ?? t.key}>
                 <ActionForm key={t.key} action={saveTemplate.bind(null, t.key)} className="space-y-3 text-sm">
                   <label className="block space-y-1"><span className="text-xs text-muted-foreground">件名</span><input name="subject" defaultValue={t.subject} className={`${inputClass} w-full`} /></label>
-                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">本文（末尾の連絡先と配信停止のリンクは自動で付きます）</span><textarea name="body" defaultValue={t.body} rows={18} className="w-full rounded-md border border-input bg-white p-2.5 font-mono text-xs leading-relaxed" /></label>
+                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">{t.key === "inquiry_reply" ? "本文（返信の文に署名が入っているので、末尾の連絡先は付きません）" : "本文（末尾の連絡先と配信停止のリンクは自動で付きます）"}</span><textarea name="body" defaultValue={t.body} rows={18} className="w-full rounded-md border border-input bg-white p-2.5 font-mono text-xs leading-relaxed" /></label>
                   <p className="text-xs text-muted-foreground">使える差し込み：{[...new Set([...placeholders(t.default_subject ?? ""), ...placeholders(t.default_body ?? ""), ...placeholders(t.subject), ...placeholders(t.body)])].map((p) => `{{${p}}}`).join("　")}</p>
                   <SubmitButton>保存する</SubmitButton>
                 </ActionForm>

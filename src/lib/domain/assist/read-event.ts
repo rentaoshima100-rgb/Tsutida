@@ -375,7 +375,12 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
 
   // 受け取り方法：郵送と手渡しのそれぞれに、打ち消し（しないで・やめて・ではなく・できない）が付いていないかを見る
   const NO = /^[^。\n、]{0,14}?(?:しな|せず|しません|いたしません|やめ|なし|無し|無く|なく|不要|いりません|要りません|できな|できません|できず|ではな|じゃな|受け付けま|受け付けず|考えていま|予定していま|配れな|渡せな|配らず|渡さず|不可|無理|結構です)/;
-  const ways = (re: RegExp) => [...t.matchAll(re)].filter((m) => !/(?:請求書|領収書|書類|原稿|名簿|チラシ|見本|サンプル)[^。\n]{0,8}$/.test(t.slice(Math.max(0, m.index - 14), m.index))).map((m) => ({ word: m[0], no: NO.test(t.slice(m.index + m[0].length)) }));
+  const ways = (re: RegExp) => [...t.matchAll(re)].filter((m) => !/(?:請求書|領収書|書類|原稿|名簿|チラシ|見本|サンプル)[^。\n]{0,8}$/.test(t.slice(Math.max(0, m.index - 14), m.index))).map((m) => {
+    const rest = t.slice(m.index + m[0].length);
+    // 「郵送も」「郵送でも」「自宅にも送る」「園での受け取りも」：もう1つの受け取り方がある前提の「も」（「郵送でもらう」「もう」は違う）
+    const mo = /^[りし]?(?:で)?も(?![らうの])/.exec(rest)?.[0] ?? "";
+    return { word: m[0] + mo, no: NO.test(rest), also: mo !== "" || /(?:へ|に|あて|で|から)も/.test(m[0]) };
+  });
   const mails = ways(/郵送(?!料|費|代)|(?:ご?自宅|ご?家庭)(?:へ|に|あて)[^。\n、]{0,6}(?:送|届|発送)|宅配/g);
   const hands = ways(/(?:学校|園|先生|クラス|担任)(?:で|から|を通して|を通じて)(?:の|は|も)?[^。\n、]{0,6}?(?:配|渡|お渡し|受け?取|手渡|わた)|(?:学校|園)(?:渡し|配布|受け?取り?|受渡し?)|手渡し|(?:お?受け?取り?|受け?渡し?|お渡し|受取|配布)(?:方法|場所)?\s*(?:は|:|も)?\s*(?:学校|園|幼稚園|保育園|こども園)(?!名)|持って(?:い|行)く/g);
   const bothWord = /(?:学校|園)[^。\n]{0,8}?(?:でも|か|または|又は|と|・|\/)\s*(?:ご?自宅へ?の?)?郵送|郵送(?:でも|か|または|又は|と|・|\/)[^。\n]{0,4}?(?:学校|園|手渡し)|どちらでも(?:選|可)|選べる|両方/.test(t);
@@ -385,11 +390,13 @@ export function readEventNote(text: string, ctx: { schools: SchoolRef[]; schoolI
   const wavering = /(?:郵送|学校|園|受け?取り|渡し)[^。\n]{0,20}(?:迷|決めて(?:い)?な|決まって(?:い)?な|未定|検討|相談)/.test(t);
   const m = yes(mails);
   const h = yes(hands) || (bothWord && m && /(?:学校|園)(?:で|に|受|渡|へ|か)|手渡し|受け?取り/.test(t));
+  const also = m !== h ? (m ? mails : hands).find((x) => !x.no && x.also) : undefined;
   if (!multi) {
     if (mixed || wavering || (!m && !h && (deny(mails) || deny(hands)))) asks.push(`受け取り方法（「${[...mails, ...hands].map((x) => x.word).slice(0, 3).join("」「")}」と書いてあって、決められませんでした）`);
     else if (m || h) {
-      draft.deliveryMethod = m && h ? "either" : m ? "mail" : "school";
+      draft.deliveryMethod = (m && h) || also ? "either" : m ? "mail" : "school";
       sources["受け取り方法"] = `${{ either: "選べる", mail: "郵送だけ", school: "学校・園で渡すだけ" }[draft.deliveryMethod]}（文では「${[...new Set([...hands, ...mails].map((x) => `${x.word}${x.no ? "…しない" : ""}`))].slice(0, 3).join("」「")}」）`;
+      if (also) warnings.push(`「${also.word}」と書いてあるので、学校・園での受け取りと、郵送から選べるようにしました。${m ? "郵送" : "学校・園で渡す"}だけなら、直してください`);
     } else asks.push("受け取り方法（学校・園で渡すか、郵送か）");
   }
 

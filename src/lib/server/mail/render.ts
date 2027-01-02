@@ -55,10 +55,11 @@ export function renderEmail(params: {
   subject: string;
   body: string;
   vars: Record<string, string | number | null | undefined>;
-  footer: FooterInfo;
+  /** null：末尾を付けない（問い合わせへの返信は、本文に署名があり、返信もできるため） */
+  footer: FooterInfo | null;
   unsubscribeUrl?: string;
 }): { subject: string; body: string } {
   const subject = fill(params.subject, params.vars).replace(/[\r\n]+/g, " ").trim();
-  const body = `${fill(params.body, params.vars).trimEnd()}\n\n${footer(params.footer, params.unsubscribeUrl)}\n`;
+  const body = `${fill(params.body, params.vars).trimEnd()}\n${params.footer ? `\n${footer(params.footer, params.unsubscribeUrl)}\n` : ""}`;
   return { subject, body };
 }

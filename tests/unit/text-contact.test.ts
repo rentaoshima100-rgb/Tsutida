@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { normalizePhone, normalizePostalCode, normalizeTrackingNo } from "@/lib/domain/contact";
 import { parseCsv } from "@/lib/domain/csv";
 import { safeAdminPath } from "@/lib/domain/paths";
 import { hasEmoji, printable, searchPatterns, toSjisText } from "@/lib/domain/text";
@@ -20,6 +20,18 @@ describe("電話番号と郵便番号の打ち方", () => {
   it("郵便番号は、どの打ち方でも 910-0000 の形になる", () => {
     for (const input of ["910-0138", "9100138", "９１００１３８", "〒910-0138", "〒９１０ー０１３８", "910 0138", " 910−0138 "]) expect([input, normalizePostalCode(input)]).toEqual([input, "910-0138"]);
     for (const input of ["", "91001", "91001380", "あいう", "910-013a"]) expect([input, normalizePostalCode(input)]).toEqual([input, null]);
+  });
+});
+
+describe("追跡番号の打ち方", () => {
+  it("全角・長音記号・空白でも通り、同じ形にそろう", () => {
+    for (const input of ["1234-5678-9012", "１２３４－５６７８－９０１２", "1234ー5678ー9012", "1234−5678−9012", "1234 - 5678 - 9012"]) expect([input, normalizeTrackingNo(input)]).toEqual([input, "1234-5678-9012"]);
+    expect(normalizeTrackingNo("１２３４５６７８９０１２")).toBe("123456789012");
+    expect(normalizeTrackingNo("1234 5678 9012")).toBe("123456789012");
+    expect(normalizeTrackingNo("RR123456789JP")).toBe("RR123456789JP");
+  });
+  it("番号でないものは断る", () => {
+    for (const input of ["", "あとで", "日本郵便", "1234567", "ABCDEFGHIJ", "1234-5678-9012-3456-7890-1234-5678", "3月9日に発送"]) expect([input, normalizeTrackingNo(input)]).toEqual([input, null]);
   });
 });
 

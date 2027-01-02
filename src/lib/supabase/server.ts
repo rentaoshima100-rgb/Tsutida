@@ -95,9 +95,15 @@ export async function createAuthClient() {
   });
 }
 
-/** 認証の回数制限に当たったか（パスワードの間違いと区別して案内する） */
-export function isRateLimited(error: { status?: number; code?: string; message?: string } | null | undefined): boolean {
-  return Boolean(error) && (error!.status === 429 || /rate_limit/.test(error!.code ?? "") || /rate limit|only request this after/i.test(error!.message ?? ""));
+/**
+ * 認証の仕組みが、いまは答えられないか（回数制限・時間切れ・つながらない）。パスワードや確認番号の間違いと区別して案内する。
+ * 混んでいるときに「違います」と出すと、正しく入れた人がパスワードを変えようとしてしまう
+ */
+export function isAuthBusy(error: { name?: string; status?: number; code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.status === 429 || /rate_limit/.test(error.code ?? "") || /rate limit|only request this after/i.test(error.message ?? "")) return true;
+  // auth-js は、500番台の返事と、つながらなかったときに、この名前のエラーを返す
+  return error.name === "AuthRetryableFetchError" || (error.status ?? 0) >= 500;
 }
 
 export const BUSY_MESSAGE = "ただいま混み合っています。1分ほど待ってから、もう一度お試しください";

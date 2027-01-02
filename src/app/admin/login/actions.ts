@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { demoSide, isDemo } from "@/lib/demo";
 import { demoAdminSignIn, demoMemberSignIn } from "@/lib/server/demo-auth";
-import { BUSY_MESSAGE, createAdminClient, createAuthClient, isRateLimited } from "@/lib/supabase/server";
+import { BUSY_MESSAGE, createAdminClient, createAuthClient, isAuthBusy } from "@/lib/supabase/server";
 import { safeAdminPath } from "@/lib/domain/paths";
 import { str } from "@/lib/form";
 
@@ -29,7 +29,7 @@ async function adminSignIn(_prev: AdminLoginState, fd: FormData): Promise<AdminL
   const password = String(fd.get("password") ?? "");
   const supabase = await createAuthClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (isRateLimited(error)) return { step: "password", message: BUSY_MESSAGE };
+  if (isAuthBusy(error)) return { step: "password", message: BUSY_MESSAGE };
   if (error || !data.user) return { step: "password", message: "メールアドレスかパスワードが違います" };
 
   const { data: staff } = await createAdminClient()
@@ -74,7 +74,7 @@ async function adminVerifyTotp(prev: Exclude<AdminLoginState, { step: "password"
   const code = str(fd, "code").normalize("NFKC").replace(/\D/g, "");
   const supabase = await createAuthClient();
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: prev.factorId, code });
-  if (isRateLimited(error)) return { ...prev, message: BUSY_MESSAGE };
+  if (isAuthBusy(error)) return { ...prev, message: BUSY_MESSAGE };
   if (error) return { ...prev, message: "確認コードが違います。認証アプリの最新の6桁を入力してください" };
   redirect(safeAdminPath(str(fd, "next")) ?? "/admin");
 }

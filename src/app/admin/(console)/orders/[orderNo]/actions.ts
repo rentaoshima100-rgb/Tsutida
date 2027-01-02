@@ -10,9 +10,10 @@ import { sendOrderMail } from "@/lib/server/orders/mail";
 import { PHONE_MISSING, removeAttention } from "@/lib/server/orders/attention";
 import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { addressProblem, normalizePhone, normalizePostalCode } from "@/lib/domain/contact";
+import { addressProblem, normalizePhone, normalizePostalCode, normalizeTrackingNo } from "@/lib/domain/contact";
 import { hasEmoji } from "@/lib/domain/text";
 import { formatYen } from "@/lib/domain/pricing";
+import { jstAt, jstDate, jstParts } from "@/lib/domain/time";
 import { str, type FormState } from "@/lib/form";
 
 // A08 注文の詳細の操作。どれも監査ログに残す（14章）
@@ -84,6 +85,25 @@ export async function clearAttention(orderNo: string): Promise<FormState> {
   return done(orderNo, "要対応を解除しました");
 }
 
+/**
+ * 交換品の発送日と追跡番号を確かめる。先の日付・注文より前の日付・番号でない文字は止める。
+ * 追跡番号だけを入れたときは、今日発送したことにする
+ */
+function exchangeShipping(fd: FormData, orderedAt: string): { error: string } | { shippedAt: string | null; trackingNo: string | null } {
+  const day = str(fd, "shippedOn");
+  const numberText = str(fd, "trackingNo");
+  const trackingNo = numberText ? normalizeTrackingNo(numberText) : null;
+  if (numberText && !trackingNo) return { error: `「${numberText.slice(0, 20)}」は追跡番号の形ではありません。番号を確かめてください（番号のない郵便なら、空のままで大丈夫です）` };
+  const now = new Date();
+  if (!day) return { shippedAt: trackingNo ? now.toISOString() : null, trackingNo };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return { error: "発送日を確かめてください" };
+  const label = (d: Date | string) => { const p = jstParts(d); return `${p.year}年${p.month}月${p.day}日`; };
+  if (day > jstDate(now)) return { error: `発送日が、先の日付（${label(jstAt(day, 12))}）になっています。発送した日を入れてください` };
+  if (day < jstDate(orderedAt)) return { error: `発送日が、ご注文の日（${label(orderedAt)}）より前になっています。日付を確かめてください` };
+  // 明細と発送の記録は、発送の時刻が同じことで結びつける。同じ日の記録が重ならないように、昼12時からのずれを付ける
+  return { shippedAt: new Date(jstAt(day, 12).getTime() + (now.getTime() % 3_600_000)).toISOString(), trackingNo };
+}
+
 /** 交換対応の記録（状態は変えず、exchange_note・exchange_shipped_at と shipments に残す。8章） */
 export async function recordExchange(orderNo: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const staff = await requireStaff();
@@ -91,14 +111,13 @@ export async function recordExchange(orderNo: string, _prev: FormState, fd: Form
   if (!order) return { message: "注文が見つかりません" };
   const itemId = str(fd, "itemId");
   const note = str(fd, "note");
-  const shippedOn = str(fd, "shippedOn");
-  const trackingNo = str(fd, "trackingNo");
   const item = order.items.find((i) => i.id === itemId);
   if (!item) return { message: "明細を選んでください" };
   if (!note) return { message: "交換の内容を入力してください" };
+  const shipping = exchangeShipping(fd, order.created_at);
+  if ("error" in shipping) return { message: shipping.error };
+  const { shippedAt, trackingNo } = shipping;
   const admin = createAdminClient();
-  // 追跡番号だけを入れたときは、今日発送したことにする
-  const shippedAt = shippedOn ? new Date(`${shippedOn}T12:00:00+09:00`).toISOString() : trackingNo ? new Date().toISOString() : null;
   // 2回目の交換で、1回目の記録が消えないように書き足す
   const { error } = await admin
     .from("order_items")
@@ -106,11 +125,63 @@ export async function recordExchange(orderNo: string, _prev: FormState, fd: Form
     .eq("id", itemId);
   if (error) return { message: "記録できませんでした。もう一度お試しください" };
   if (shippedAt) {
-    const { error: shipError } = await admin.from("shipments").insert({ order_id: order.id, kind: "exchange", shipped_at: shippedAt, tracking_no: trackingNo || null });
+    const { error: shipError } = await admin.from("shipments").insert({ order_id: order.id, kind: "exchange", shipped_at: shippedAt, tracking_no: trackingNo });
     if (shipError) return { message: "発送の記録ができませんでした。もう一度お試しください" };
   }
-  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange", targetType: "order", targetId: orderNo, detail: { item_id: itemId, note, shipped_on: shippedOn, tracking_no: trackingNo } });
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange", targetType: "order", targetId: orderNo, detail: { item_id: itemId, note, shipped_on: shippedAt ? jstDate(shippedAt) : null, tracking_no: trackingNo } });
   return done(orderNo, "交換対応を記録しました");
+}
+
+/** 交換品の発送の記録を1件だけ読む。元の発送（original）は「発送」の画面で直すので、ここでは触らせない */
+async function exchangeShipment(orderNo: string, shipmentId: string) {
+  const order = await loadOrderByNo(orderNo);
+  const shipment = order?.shipments.find((s) => s.id === shipmentId && s.kind === "exchange");
+  return order && shipment ? { order, shipment, before: { shipped_on: jstDate(shipment.shipped_at), tracking_no: shipment.tracking_no } } : null;
+}
+const NO_RECORD = "この記録は見つかりません。もう消されているかもしれないので、画面を読み込み直してください";
+
+/** 交換品の発送日・追跡番号の打ち間違いを直す。元の発送の記録は変えず、お客様へのメールも送らない（マイページの表示が変わる） */
+export async function saveExchangeShipment(orderNo: string, shipmentId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const found = await exchangeShipment(orderNo, shipmentId);
+  if (!found) return { message: NO_RECORD };
+  const { order, shipment, before } = found;
+  if (!str(fd, "shippedOn")) return { message: "交換品の発送日を入れてください（発送をしていないときは「この発送の記録を消す」を押してください）" };
+  const shipping = exchangeShipping(fd, order.created_at);
+  if ("error" in shipping) return { message: shipping.error };
+  const after = { shipped_on: str(fd, "shippedOn"), tracking_no: shipping.trackingNo };
+  if (after.shipped_on === before.shipped_on && after.tracking_no === before.tracking_no) return { ok: true, message: "変わったところはありません" };
+  const shippedAt = after.shipped_on === before.shipped_on ? shipment.shipped_at : shipping.shippedAt!;
+  const admin = createAdminClient();
+  await must(admin.from("shipments").update({ shipped_at: shippedAt, tracking_no: after.tracking_no }).eq("id", shipment.id));
+  await must(admin.from("order_items").update({ exchange_shipped_at: shippedAt }).eq("order_id", order.id).eq("exchange_shipped_at", shipment.shipped_at));
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange_edit", targetType: "order", targetId: orderNo, detail: { before, after } });
+  return done(orderNo, "交換品の発送の記録を直しました");
+}
+
+export async function deleteExchangeShipment(orderNo: string, shipmentId: string): Promise<FormState> {
+  const staff = await requireStaff();
+  const found = await exchangeShipment(orderNo, shipmentId);
+  if (!found) return { message: NO_RECORD };
+  const { order, shipment, before } = found;
+  const admin = createAdminClient();
+  await must(admin.from("shipments").delete().eq("id", shipment.id));
+  await must(admin.from("order_items").update({ exchange_shipped_at: null }).eq("order_id", order.id).eq("exchange_shipped_at", shipment.shipped_at));
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange_edit", targetType: "order", targetId: orderNo, detail: { before, after: null } });
+  return done(orderNo, "交換品の発送の記録を消しました。交換の内容は、下の「交換対応の記録」で直せます");
+}
+
+/** 交換の内容（社内用）を直す。空にして保存したら、その明細の交換の記録を消す */
+export async function saveExchangeNote(orderNo: string, itemId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await requireStaff();
+  const order = await loadOrderByNo(orderNo);
+  const item = order?.items.find((i) => i.id === itemId);
+  if (!order || !item) return { message: NO_RECORD };
+  const note = str(fd, "note").slice(0, 500);
+  await must(createAdminClient().from("order_items").update(note ? { exchange_note: note } : { exchange_note: null, exchange_shipped_at: null }).eq("id", item.id));
+  await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "order.exchange_edit", targetType: "order", targetId: orderNo, detail: { item_id: item.id, before: item.exchange_note, after: note || null } });
+  const shipped = order.shipments.some((s) => s.kind === "exchange" && s.shipped_at === item.exchange_shipped_at);
+  return done(orderNo, note ? "交換の内容を直しました" : `交換の内容を消しました${shipped ? "。発送の記録は残っています。消すときは、上の「発送の記録」で消してください" : ""}`);
 }
 
 export async function retryRefundAction(orderNo: string, refundId: string): Promise<FormState> {

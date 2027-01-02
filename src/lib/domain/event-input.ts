@@ -48,9 +48,49 @@ export const newEventSchema = z
   });
 export type NewEventInput = z.infer<typeof newEventSchema>;
 
-/** 商品名に使う行事名（「2026年度 運動会」→「運動会」） */
+/** 商品名に使う行事名（「2026年度 運動会」「R8 運動会」→「運動会」） */
 export function shortEventName(name: string): string {
-  return name.normalize("NFKC").replace(/^\s*(\d{4}|令和\s*\d+|R\d+)\s*年度?\s*/i, "").trim() || name.trim();
+  return name.normalize("NFKC").replace(/^\s*(?:(?:\d{4}|令和\s*\d+)\s*年度?|R\s*\d{1,2}(?:\s*年度?|(?![A-Z\d])))\s*/i, "").trim() || name.trim();
+}
+
+/** 令和N年 ＝ 2018＋N 年 */
+const REIWA = 2018;
+
+/**
+ * 名前に書いてある年（2026年度・２０２６年度・令和8年度・R8・8年度）を読んで、fn の返す年に書き換える。
+ * 令和か西暦か、全角か半角かは、もとの書き方のままにする。平成・「第32回」・価格は年とみなさない
+ */
+function mapYears(text: string, fn: (year: number, word: string, fiscal: boolean) => number): string {
+  return text.replace(/(令和\s*|[RrＲｒ][.．]?\s*)?([0-9０-９]+)(\s*年度)?/g, (all: string, era: string | undefined, digits: string, nendo: string | undefined, at: number) => {
+    const before = text.slice(0, at);
+    const n = Number(digits.normalize("NFKC"));
+    let base: number | null = null;
+    if (era) {
+      if (digits.length <= 2 && (era.startsWith("令和") || !/[A-Za-zＡ-Ｚａ-ｚ\-－]$/.test(before))) base = REIWA;
+    } else if (digits.length === 4 && n >= 2000 && n < 2100) base = 0;
+    else if (nendo && digits.length <= 2 && !/平成\s*$/.test(before)) base = n < 18 ? REIWA : 2000;
+    if (base === null) return all;
+    const next = String(fn(base + n, all.trim(), Boolean(nendo)) - base);
+    return `${era ?? ""}${/[０-９]/.test(digits) ? next.replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0)) : next}${nendo ?? ""}`;
+  });
+}
+
+/** 次の年度にコピーするときの名前。その年度と、年度の終わりの暦年（1〜3月の行事に書く年）だけを進める */
+export function shiftYearInName(name: string, from: number, to: number): string {
+  return mapYears(name, (y) => (y === from || y === from + 1 ? y + to - from : y));
+}
+
+/**
+ * 名前に書いてある年のうち、その行事の年度と合わないもの。「年度」が付いていない年は、古いまま残った3年前までだけを見る
+ * （「2019年卒業生の会」や、価格の「2000円」は知らせない）
+ */
+export function wrongYearsInName(name: string, fiscalYear: number): string[] {
+  const out: string[] = [];
+  mapYears(name, (y, word, fiscal) => {
+    if (fiscal ? y !== fiscalYear : y < fiscalYear && y >= fiscalYear - 3) out.push(word);
+    return y;
+  });
+  return [...new Set(out)];
 }
 
 /** 「運動会」と「2026年度 運動会」のように、年度の書き方だけが違う行事名を同じとみなす */
@@ -135,6 +175,11 @@ export function eventChecks(v: CheckInput): EventCheck[] {
   if (v.scope === "grades") {
     for (const p of v.products) if (p.targetGrades.length > 0 && !p.targetGrades.some((g) => v.grades.includes(g))) add("stop", `「${p.name}」は、対象の学年がだれも買えない設定です`);
   }
+  const thisYear = `この行事は${v.fiscalYear}年度（令和${v.fiscalYear - REIWA}年度）です`;
+  const oldInName = wrongYearsInName(v.name ?? "", v.fiscalYear);
+  const oldInProducts = [...new Set(v.products.flatMap((p) => wrongYearsInName(p.name, v.fiscalYear)))];
+  if (oldInName.length) add("warn", `行事名に「${oldInName.join("」「")}」と書いてありますが、${thisYear}`);
+  if (oldInProducts.length) add("warn", `商品名に「${oldInProducts.join("」「")}」と書いてありますが、${thisYear}`);
   const left = gradesWithoutProduct(v.scope, v.grades, v.gradeList, v.products);
   if (left.length) add("stop", `${left.join("・")}の保護者が買える商品がありません。商品を足すか、「対象」からその学年を外してください`);
   if (deadline <= v.now) add("warn", "締切を過ぎています。公開すると、締切後の受付（郵送・締切後の価格）になります");

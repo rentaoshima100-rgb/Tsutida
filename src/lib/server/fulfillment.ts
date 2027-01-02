@@ -3,6 +3,7 @@ import { eachIds, readAll } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/server/audit";
 import { loadOrderById } from "@/lib/server/orders/load";
+import { normalizeTrackingNo } from "@/lib/domain/contact";
 import { parseCsv } from "@/lib/domain/csv";
 import { productLabel } from "@/lib/domain/status";
 import { printable } from "@/lib/domain/text";
@@ -302,10 +303,10 @@ export async function importTracking(staffId: string, eventId: string, csv: stri
       continue;
     }
     seen.add(orderNo);
-    const trackingNo = /^(なし|無し|無)$/.test(trackingCell) ? null : trackingCell;
-    // 「あとで」「日本郵便」などを番号として入れない。同じ番号を、別の注文に2回入れない
-    if (trackingNo !== null && !/^(?=(?:.*\d){6})[0-9A-Za-z-]{8,30}$/.test(trackingNo)) {
-      result.skipped.push(`${orderNo}（「${trackingNo.slice(0, 20)}」は追跡番号の形ではありません。番号のない郵便なら「なし」と入れてください）`);
+    const none = /^(なし|無し|無)$/.test(trackingCell);
+    const trackingNo = none ? null : normalizeTrackingNo(trackingCell);
+    if (!none && trackingNo === null) {
+      result.skipped.push(`${orderNo}（「${trackingCell.slice(0, 20)}」は追跡番号の形ではありません。番号のない郵便なら「なし」と入れてください）`);
       continue;
     }
     try {

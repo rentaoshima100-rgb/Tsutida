@@ -1,7 +1,7 @@
 import { staffOr401 } from "@/lib/server/admin-guard";
 import { csvResponse } from "@/lib/server/pdf/base";
 import { salesDataset } from "@/lib/server/sales";
-import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, productLabel, SCHOOL_KIND_LABEL } from "@/lib/domain/status";
+import { PAYMENT_METHOD_LABEL, paymentStatusLabel, productLabel, SCHOOL_KIND_LABEL } from "@/lib/domain/status";
 import { fiscalYearOf, jstParts } from "@/lib/domain/time";
 
 export const maxDuration = 60;
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       amount,
       canceled,
       PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL] ?? o.payment_method,
-      PAYMENT_STATUS_LABEL[o.payment_status as keyof typeof PAYMENT_STATUS_LABEL] ?? o.payment_status,
+      paymentStatusLabel(o.payment_status, o.refunds),
       o.channel === "proxy" ? "代理注文" : "ネット",
     ];
     for (const i of o.items) rows.push(common(productLabel(i.product_name_snapshot, i.media_snapshot), i.quantity, i.amount, i.canceled_amount ?? ""));

@@ -13,7 +13,7 @@ import { demoAdminSignIn, demoCreateMember, demoMemberSignIn } from "@/lib/serve
 import { clearCarts } from "@/lib/server/orders/cart";
 import { getSettings } from "@/lib/server/settings";
 import { readSignupDraft, SIGNUP_DRAFT, WELCOME_COOKIE } from "@/lib/server/signup-draft";
-import { BUSY_MESSAGE, createAdminClient, createAuthClient, isRateLimited } from "@/lib/supabase/server";
+import { BUSY_MESSAGE, createAdminClient, createAuthClient, isAuthBusy } from "@/lib/supabase/server";
 import { str, type FormState } from "@/lib/form";
 
 // 会員登録・確認番号・ログイン・パスワード再設定（G09〜G11）。確認番号は6桁で、リンクは使わない（14章）
@@ -89,7 +89,8 @@ export async function signup(_prev: FormState, fd: FormData): Promise<FormState>
     ({ error } = await supabase.auth.signUp({ email: parsed.data.email, password: parsed.data.password, options: { data: { ...metadata, signup_id: signupId } } }));
   }
   if (error) {
-    if (isRateLimited(error)) return { message: BUSY_MESSAGE, values };
+    if ((error.status ?? 0) >= 500) console.error("[signup]", error.status, error.message);
+    if (isAuthBusy(error)) return { message: BUSY_MESSAGE, values };
     if (/weak|password/i.test(error.message)) return { errors: { password: "もう少し推測されにくいパスワードにしてください" }, values };
     console.error("[signup]", error.message);
     return { message: "登録を受け付けられませんでした。時間をおいて、もう一度お試しください", values };
@@ -119,7 +120,7 @@ export async function verifySignup(_prev: FormState, fd: FormData): Promise<Form
   const supabase = await createAuthClient();
   const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
   if (error || !data.user) {
-    if (isRateLimited(error)) return { message: BUSY_MESSAGE };
+    if (isAuthBusy(error)) return { message: BUSY_MESSAGE };
     return { errors: { token: "番号が違うか、有効期限（1時間）が過ぎています。番号を確かめるか、もう一度送ってください" } };
   }
   const signupId = jar.get(SIGNUP_ID)?.value;
@@ -170,7 +171,7 @@ export async function login(_prev: FormState, fd: FormData): Promise<FormState> 
   const supabase = await createAuthClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email: values.email, password });
   if (error) {
-    if (isRateLimited(error)) return { message: BUSY_MESSAGE, values };
+    if (isAuthBusy(error)) return { message: BUSY_MESSAGE, values };
     if (/not confirmed/i.test(error.message)) {
       // パスワードが合っている本人。このあとで別のだれかが同じアドレスで登録し直したら気づけるように、いまの登録の控えを持っておく
       const { data: pending } = await createAdminClient().rpc("pending_signup", { p_email: values.email });
@@ -243,7 +244,7 @@ export async function confirmPasswordReset(_prev: FormState, fd: FormData): Prom
   if (user?.email !== email) user = null;
   if (!user) {
     const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "recovery" });
-    if (isRateLimited(error)) return { ok: true, message: BUSY_MESSAGE, values: { email } };
+    if (isAuthBusy(error)) return { ok: true, message: BUSY_MESSAGE, values: { email } };
     if (error || !data.user) {
       return { ok: true, errors: { token: "番号が違うか、有効期限（1時間）が過ぎています" }, values: { email } };
     }
@@ -253,7 +254,7 @@ export async function confirmPasswordReset(_prev: FormState, fd: FormData): Prom
   const { error: updateError } = await supabase.auth.updateUser({ password });
   // いままでと同じパスワードなら、思い出せたということなので、そのまま使ってもらう
   if (updateError && updateError.code !== "same_password") {
-    if (isRateLimited(updateError)) return { ok: true, message: BUSY_MESSAGE, values: { email } };
+    if (isAuthBusy(updateError)) return { ok: true, message: BUSY_MESSAGE, values: { email } };
     return { ok: true, errors: { password: "このパスワードは使えません。別のものにしてください（確認番号は、そのままで大丈夫です）" }, values: { email } };
   }
   jar.delete(RESET_EMAIL);

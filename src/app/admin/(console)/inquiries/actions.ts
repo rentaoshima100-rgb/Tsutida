@@ -75,7 +75,7 @@ export async function sendReply(id: string, _prev: FormState, fd: FormData): Pro
   }
   const settings = await getSettings();
   try {
-    await enqueueMail("inquiry_reply", { to, orderId: mine[0].order_id, dedupeKey: `inquiry_reply:${id}`, replyTo: settings.contact_inbox || null, vars: { subject, message } });
+    await enqueueMail("inquiry_reply", { to, orderId: mine[0].order_id, dedupeKey: `inquiry_reply:${id}`, replyTo: settings.contact_inbox || settings.mail_sender.reply_to || null, vars: { subject, message } });
   } catch (e) {
     console.error("[inquiry reply]", e instanceof Error ? e.message : e);
     await admin.from("inquiries").update({ status: "open", replied_at: null, replied_by: null, reply_body: null, draft_body: message }).eq("id", id);

@@ -12,7 +12,7 @@ import { writeAudit } from "@/lib/server/audit";
 import { setMarketingConsent } from "@/lib/server/members";
 import { getSettings } from "@/lib/server/settings";
 import { must } from "@/lib/supabase/rows";
-import { BUSY_MESSAGE, createAdminClient, createAuthClient, isRateLimited } from "@/lib/supabase/server";
+import { BUSY_MESSAGE, createAdminClient, createAuthClient, isAuthBusy } from "@/lib/supabase/server";
 import { str, type FormState } from "@/lib/form";
 
 // M09 会員情報・設定
@@ -66,7 +66,7 @@ export async function requestEmailChange(_prev: FormState, fd: FormData): Promis
   if (!z.string().email().safeParse(email).success) return { errors: { email: "メールアドレスを正しく入力してください" }, values: { email } };
   const supabase = await createAuthClient();
   const { error } = await supabase.auth.updateUser({ email });
-  if (isRateLimited(error)) return { message: BUSY_MESSAGE, values: { email } };
+  if (isAuthBusy(error)) return { message: BUSY_MESSAGE, values: { email } };
   if (error?.code === "session_not_found") redirect("/login?reason=expired&next=%2Fmypage%2Fsettings");
   if (error) return { message: "このメールアドレスには変更できません。別のアドレスをお試しください", values: { email } };
   (await cookies()).set(EMAIL_COOKIE, email, { httpOnly: true, sameSite: "lax", maxAge: 3600, path: "/" });
@@ -81,6 +81,7 @@ export async function confirmEmailChange(_prev: FormState, fd: FormData): Promis
   const token = str(fd, "token").normalize("NFKC").replace(/\D/g, "");
   const supabase = await createAuthClient();
   const { error } = await supabase.auth.verifyOtp({ email, token, type: "email_change" });
+  if (isAuthBusy(error)) return { message: BUSY_MESSAGE, values: { email } };
   if (error) return { ok: true, errors: { token: "番号が違うか、有効期限（1時間）が過ぎています" }, values: { email } };
   await must(createAdminClient().from("members").update({ email, email_status: "ok", email_status_at: null }).eq("id", member.id));
   jar.delete(EMAIL_COOKIE);
@@ -95,9 +96,10 @@ export async function changePassword(_prev: FormState, fd: FormData): Promise<Fo
   if (next.length < 8) return { errors: { next: "パスワードは8文字以上にしてください" } };
   const supabase = await createAuthClient();
   const { error: signInError } = await supabase.auth.signInWithPassword({ email: member.email, password: current });
-  if (isRateLimited(signInError)) return { message: BUSY_MESSAGE };
+  if (isAuthBusy(signInError)) return { message: BUSY_MESSAGE };
   if (signInError) return { errors: { current: "いまのパスワードが違います" } };
   const { error } = await supabase.auth.updateUser({ password: next });
+  if (isAuthBusy(error)) return { message: BUSY_MESSAGE };
   if (error?.code === "same_password") return { errors: { next: "いまのパスワードと同じです。別のものにしてください" } };
   if (error) return { errors: { next: "このパスワードは使えません。別のものにしてください" } };
   return { ok: true, message: "パスワードを変更しました" };

@@ -11,10 +11,10 @@ import { cancelEventOrProduct } from "@/lib/server/orders/cancel";
 import { getSettings } from "@/lib/server/settings";
 import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { defaultLateUntil } from "@/lib/domain/deadlines";
+import { defaultLateUntil, isNoticeNight, nextNoticeLabel, noticeSendAt } from "@/lib/domain/deadlines";
 import { formatYen, PRICE_MAX, PRICE_MIN, SHIPPING_FEE_CHECK } from "@/lib/domain/pricing";
-import { endOfMinute } from "@/lib/domain/time";
-import { gradesWithoutProduct, newEventSchema, productRows, sameEventName } from "@/lib/domain/event-input";
+import { endOfMinute, formatJstMonthDayTime } from "@/lib/domain/time";
+import { gradesWithoutProduct, newEventSchema, productRows, sameEventName, shiftYearInName } from "@/lib/domain/event-input";
 import { gradesFor, graduatingGrade, type TargetScope } from "@/lib/domain/grades";
 import { schoolNameKey } from "@/lib/domain/schools";
 import { type SchoolKind } from "@/lib/domain/status";
@@ -428,14 +428,18 @@ export async function setPublished(eventId: string, publish: boolean): Promise<F
     const { count } = await admin.from("orders").select("id", { count: "exact", head: true }).eq("event_id", eventId).neq("payment_status", "draft");
     if (count) return { message: "注文がある行事は非公開にできません。販売をやめるときは「中止」を使ってください" };
   }
-  const { data: changed, error } = await admin.from("events").update({ status: publish ? "published" : "draft" }).eq("id", eventId).neq("status", "canceled").select("sale_starts_at, deadline_at");
+  const { data: changed, error } = await admin.from("events").update({ status: publish ? "published" : "draft" }).eq("id", eventId).neq("status", "canceled").select("sale_starts_at, deadline_at, sale_start_notified_at");
   if (error || !changed?.length) return { message: "変更できませんでした" };
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: publish ? "event.publish" : "event.unpublish", targetType: "event", targetId: eventId });
   revalidatePath(`/admin/events/${eventId}`);
   if (!publish) return { ok: true, message: "非公開にしました" };
   const now = new Date();
-  if (new Date(changed[0].deadline_at) <= now) return { ok: true, message: "公開しました。締切を過ぎているため、受付を始めたお知らせメールは送りません" };
-  return { ok: true, message: new Date(changed[0].sale_starts_at) <= now ? "公開しました。受付が始まっています。お知らせメールは、1時間以内（朝9時より前なら9時ごろ）に送ります" : "公開しました。販売開始の日時になると、お知らせメールが届きます" };
+  const [ev] = changed;
+  if (new Date(ev.deadline_at) <= now) return { ok: true, message: "公開しました。締切を過ぎているため、受付を始めたお知らせメールは送りません" };
+  if (ev.sale_start_notified_at) return { ok: true, message: "公開しました。受付を始めたお知らせメールは、前に送ったので、もう送りません" };
+  if (new Date(ev.sale_starts_at) <= now) return { ok: true, message: `公開しました。受付が始まっています。お知らせメールは、${nextNoticeLabel(now)}送ります` };
+  const sendAt = noticeSendAt(ev.sale_starts_at);
+  return { ok: true, message: `公開しました。${sendAt > new Date(ev.sale_starts_at) ? `お知らせメールは、夜をさけて ${formatJstMonthDayTime(sendAt)} ごろに届きます` : "販売開始の日時になると、お知らせメールが届きます"}` };
 }
 
 /** 締切の延長（9.6）：上書きして履歴に残す。お知らせ（deadline_extended）を送るかは選ぶ */
@@ -459,7 +463,7 @@ export async function extendDeadline(eventId: string, _prev: FormState, fd: Form
   let queued = 0;
   if (notify) queued = await enqueueUnorderedReminder(eventId, "deadline_extended", next.toISOString());
   revalidatePath(`/admin/events/${eventId}`);
-  return { ok: true, message: `締切を延長しました${notify ? `（お知らせ ${queued} 通を送ります）` : ""}` };
+  return { ok: true, message: `締切を延長しました${notify ? `（お知らせ ${queued} 通を${isNoticeNight(new Date()) ? "、朝8時すぎに" : ""}送ります）` : ""}` };
 }
 
 export async function sendLateNotice(eventId: string): Promise<FormState> {
@@ -470,7 +474,7 @@ export async function sendLateNotice(eventId: string): Promise<FormState> {
   }
   const queued = await enqueueUnorderedReminder(eventId, "late_order_open", ev.late_until);
   await writeAudit({ actorId: staff.user_id, actorType: "staff", action: "event.late_notice", targetType: "event", targetId: eventId, detail: { queued } });
-  return { ok: true, message: queued ? `締切後の受付のお知らせを ${queued} 通送ります` : "送る相手がいません（注文がまだの、お知らせに同意した会員には、もう送ってあります）" };
+  return { ok: true, message: queued ? `締切後の受付のお知らせを ${queued} 通${isNoticeNight(new Date()) ? "、朝8時すぎに" : ""}送ります` : "送る相手がいません（注文がまだの、お知らせに同意した会員には、もう送ってあります）" };
 }
 
 export async function cancelEvent(eventId: string, productId: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
@@ -543,10 +547,13 @@ async function copyTo(eventId: string, to: { schoolId: string | null }): Promise
     kind = school.kind;
   }
   const year = nextYear ? src.fiscal_year + 1 : src.fiscal_year;
+  // 「2026年度」「令和8年度」「R8」などの年を進める（商品名も同じ）
+  const rename = (name: string) => shiftYearInName(name, src.fiscal_year, year);
+  const name = rename(src.name);
   const shift = (iso: string | null) => (iso && nextYear ? new Date(new Date(iso).getTime() + 364 * 24 * 3600 * 1000).toISOString() : iso);
   // 同じ行事を、知らずに2つ作らない（年度の書き方だけが違うものも、同じとみなす）
   const { data: siblings } = await admin.from("events").select("id, name").eq("school_id", to.schoolId ?? src.school_id).eq("fiscal_year", year).neq("status", "canceled");
-  const twin = (siblings ?? []).find((e) => sameEventName(e.name, src.name));
+  const twin = (siblings ?? []).find((e) => sameEventName(e.name, name));
   if (twin) return { message: `コピー先には、${year}年度の「${twin.name}」がすでにあります`, link: { href: `/admin/events/${twin.id}`, label: "その行事を開く" } };
   const labels = (list: { class: { grade_label: string } | null }[]) => [...new Set(list.flatMap((t) => (t.class ? [t.class.grade_label] : [])))];
   // 種別が違う学校・園には、同じ学年がない。卒業の学年だけの行事は、コピー先の卒業の学年に読み替える。
@@ -564,7 +571,7 @@ async function copyTo(eventId: string, to: { schoolId: string | null }): Promise
     .insert({
       school_id: to.schoolId ?? src.school_id,
       fiscal_year: year,
-      name: src.name.replace(String(src.fiscal_year), String(year)),
+      name,
       held_on: src.held_on ? shift(`${src.held_on}T03:00:00Z`)!.slice(0, 10) : null,
       sale_starts_at: shift(src.sale_starts_at)!,
       deadline_at: shift(src.deadline_at)!,
@@ -585,7 +592,7 @@ async function copyTo(eventId: string, to: { schoolId: string | null }): Promise
   const products = (src.products ?? [])
     .filter((p) => p.status === "on_sale")
     .map((p) => ({
-      event_id: created.id, kind: p.kind, media: p.media, name: p.name, price: p.price, second_price: p.second_price, late_price: p.late_price, late_sale: p.late_sale, sort_order: p.sort_order,
+      event_id: created.id, kind: p.kind, media: p.media, name: rename(p.name), price: p.price, second_price: p.second_price, late_price: p.late_price, late_sale: p.late_sale, sort_order: p.sort_order,
       target_grades: !sameKind ? [] : p.target_grades.length ? p.target_grades : labels(p.product_targets),
     }));
   // 種別が違うと学年で分けられないので、学年ごとに分けた商品は写さない（全員に売られてしまうため）

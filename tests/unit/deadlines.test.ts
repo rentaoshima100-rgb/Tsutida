@@ -7,7 +7,9 @@ import {
   paymentDue,
   paymentReminderDue,
   productionFixAt,
-  saleStartSendAt,
+  isNoticeNight,
+  nextNoticeLabel,
+  noticeSendAt,
   saleWindow,
 } from "@/lib/domain/deadlines";
 import { fiscalYearOf, formatJstDateTime, fromJstLocalInput, jstDate, toJstLocalInput } from "@/lib/domain/time";
@@ -105,11 +107,27 @@ describe("本数の確定（9.4）", () => {
 });
 
 describe("お知らせの時刻（11章・12章）", () => {
-  it("販売開始が21時〜翌8時なら朝8時に送る", () => {
-    expect(saleStartSendAt(jst("2026-11-01T10:00:00")).toISOString()).toBe(jst("2026-11-01T10:00:00").toISOString());
-    expect(saleStartSendAt(jst("2026-11-01T21:00:00")).toISOString()).toBe(jst("2026-11-02T08:00:00").toISOString());
-    expect(saleStartSendAt(jst("2026-11-02T06:30:00")).toISOString()).toBe(jst("2026-11-02T08:00:00").toISOString());
-    expect(saleStartSendAt(jst("2026-11-02T08:00:00")).toISOString()).toBe(jst("2026-11-02T08:00:00").toISOString());
+  it("21時〜翌8時には送らず、次の朝8時に送る", () => {
+    for (const [at, send] of [
+      ["2026-11-01T10:00:00", "2026-11-01T10:00:00"],
+      ["2026-11-01T20:59:59", "2026-11-01T20:59:59"],
+      ["2026-11-01T21:00:00", "2026-11-02T08:00:00"],
+      ["2026-11-02T01:00:00", "2026-11-02T08:00:00"],
+      ["2026-11-02T07:59:59", "2026-11-02T08:00:00"],
+      ["2026-11-02T08:00:00", "2026-11-02T08:00:00"],
+      ["2026-12-31T23:30:00", "2027-01-01T08:00:00"],
+    ]) {
+      expect(noticeSendAt(jst(at)).toISOString(), at).toBe(jst(send).toISOString());
+      expect(isNoticeNight(jst(at)), at).toBe(at !== send);
+    }
+  });
+  it("公開したときの案内は、次の1時間ごとの処理がお知らせを出せる時刻かどうかで変わる", () => {
+    expect(nextNoticeLabel(jst("2026-11-01T10:20:00"))).toBe("1時間以内に");
+    expect(nextNoticeLabel(jst("2026-11-01T19:59:00"))).toBe("1時間以内に");
+    expect(nextNoticeLabel(jst("2026-11-01T20:10:00"))).toBe("朝8時すぎに");
+    expect(nextNoticeLabel(jst("2026-11-02T01:00:00"))).toBe("朝8時すぎに");
+    expect(nextNoticeLabel(jst("2026-11-02T06:59:00"))).toBe("朝8時すぎに");
+    expect(nextNoticeLabel(jst("2026-11-02T07:30:00"))).toBe("1時間以内に");
   });
 
   const event = {

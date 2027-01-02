@@ -135,18 +135,21 @@ export async function loadOrderContext(memberId: string, eventId: string, now = 
 
 export type OrderedItem = { orderNo: string; productId: string; childId: string; quantity: number };
 
-/** この会員が、この行事でもう注文したもの（取り消したものは除く）。重ねて注文しないよう、注文の画面と確認の画面に出す */
+/**
+ * この会員が、この行事でもう注文したもの（取り消したものは除く）。重ねて注文しないよう、注文の画面と確認の画面に出す。
+ * 会員の注文から先にしぼる。明細の表から始めると、ほかの行事も含めた全部の明細を毎回読むことになり、注文がたまるほど遅くなる
+ */
 export async function orderedItems(memberId: string, eventId: string): Promise<OrderedItem[]> {
   const { data } = await createAdminClient()
-    .from("order_items")
-    .select("product_id, child_id, quantity, order:orders!inner(order_no, member_id, event_id, payment_status)")
-    .eq("order.member_id", memberId)
-    .eq("order.event_id", eventId)
-    .in("order.payment_status", ["pending", "paid", "partially_refunded"])
-    .is("canceled_at", null)
-    .order("id");
-  // 画面には注文番号を並べて出すので、注文した順にそろえる（id は順番と関係がない）
-  return (data ?? []).map((i) => ({ orderNo: i.order.order_no, productId: i.product_id, childId: i.child_id, quantity: i.quantity })).sort((a, b) => (a.orderNo < b.orderNo ? -1 : a.orderNo > b.orderNo ? 1 : 0));
+    .from("orders")
+    .select("order_no, items:order_items(product_id, child_id, quantity)")
+    .eq("member_id", memberId)
+    .eq("event_id", eventId)
+    .in("payment_status", ["pending", "paid", "partially_refunded"])
+    .is("items.canceled_at", null)
+    .order("order_no")
+    .order("line_no", { referencedTable: "items" });
+  return (data ?? []).flatMap((o) => o.items.map((i) => ({ orderNo: o.order_no, productId: i.product_id, childId: i.child_id, quantity: i.quantity })));
 }
 
 /** 前に郵送で注文したときのお届け先。会員情報に住所がないとき、次の注文の初めの値にする */

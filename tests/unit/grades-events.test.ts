@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classNameKey, gradesFor, productAllows, targetLabel, tidyClassName } from "@/lib/domain/grades";
-import { eventChecks, newEventSchema, productRows, shortEventName, splitPresets, type CheckInput } from "@/lib/domain/event-input";
+import { eventChecks, newEventSchema, productRows, sameEventName, shiftYearInName, shortEventName, splitPresets, wrongYearsInName, type CheckInput } from "@/lib/domain/event-input";
 import { guessSchoolKind, readSchoolNames } from "@/lib/domain/schools";
 
 describe("クラス名のそろえ方", () => {
@@ -70,6 +70,12 @@ describe("行事を1画面で作る", () => {
 describe("公開前の点検", () => {
   const base: CheckInput = { now: new Date("2026-12-28T00:00:00+09:00"), schoolKind: "elementary", fiscalYear: 2026, heldOn: "2026-10-17", saleStartsAt: "2027-01-05T01:00:00Z", deadlineAt: "2027-01-25T14:59:00Z", deliveryMethod: "school", scope: "all", grades: [], gradeList: ["1年", "2年", "3年", "4年", "5年", "6年"], classCount: 0, contents: "リレー", hasJacket: true, products: [{ name: "DVD", media: "dvd", price: 3000, secondPrice: 2500, targetGrades: [] }], usual: { dvd: { price: 3000, discount: 500 } } };
   const texts = (o: Partial<CheckInput>) => eventChecks({ ...base, ...o }).map((c) => `${c.level}:${c.text}`).join("\n");
+  it("行事名・商品名に、ほかの年度が書いてあれば知らせる", () => {
+    expect(texts({ fiscalYear: 2027, name: "令和8年度 卒園式" })).toContain("warn:行事名に「令和8年度」と書いてありますが、この行事は2027年度（令和9年度）です");
+    expect(texts({ fiscalYear: 2027, name: "２０２６年度発表会" })).toContain("「２０２６年度」");
+    expect(texts({ fiscalYear: 2027, name: "卒園式", products: [{ ...base.products[0], name: "R8 卒園式 DVD" }] })).toContain("warn:商品名に「R8」");
+    expect(texts({ fiscalYear: 2026, name: "令和8年度 卒園式（令和9年3月）" })).not.toContain("と書いてありますが");
+  });
   it("次の年度にコピーして、収録内容が去年のままなら知らせる", () => {
     expect(texts({ contents: "開会式\nリレー", lastContents: "開会式\n リレー " })).toContain("warn:収録内容が、去年とまったく同じです");
     expect(texts({ contents: "開会式\nリレー", lastContents: "開会式\n玉入れ" })).not.toContain("去年とまったく同じ");
@@ -112,5 +118,43 @@ describe("スマホで打ちやすい書き方でも、クラスが分かれな�
   it("違う学年が書いてあれば、決めずに断る", () => {
     expect(tidyClassName("3ー2", "1年")).toBeNull();
     expect(tidyClassName("3 2", "1年")).toBeNull();
+  });
+});
+
+describe("次の年度にコピーするときの名前", () => {
+  it.each([
+    ["2026年度 運動会", "2027年度 運動会"],
+    ["２０２６年度発表会", "２０２７年度発表会"],
+    ["令和8年度 卒園式", "令和9年度 卒園式"],
+    ["令和８年度　卒園式", "令和９年度　卒園式"],
+    ["令和 8 年度 運動会", "令和 9 年度 運動会"],
+    ["R8 運動会", "R9 運動会"],
+    ["Ｒ８年度運動会", "Ｒ９年度運動会"],
+    ["R.8 運動会", "R.9 運動会"],
+    ["8年度 運動会", "9年度 運動会"],
+    ["26年度 運動会", "27年度 運動会"],
+    ["令和8年度 卒園式（令和9年3月）", "令和9年度 卒園式（令和10年3月）"],
+    ["運動会2026 DVD", "運動会2027 DVD"],
+    // 年ではない数字・ほかの年は、そのまま
+    ["第32回 運動会", "第32回 運動会"],
+    ["4年生を送る会 DVD", "4年生を送る会 DVD"],
+    ["平成26年度 卒業生の会", "平成26年度 卒業生の会"],
+    ["2019年卒業生の会", "2019年卒業生の会"],
+    ["運動会 DVD-R8枚組", "運動会 DVD-R8枚組"],
+    ["運動会", "運動会"],
+  ])("%s → %s", (from, to) => {
+    expect(shiftYearInName(from, 2026, 2027)).toBe(to);
+    // 同じ年度（ほかの学校・園へのコピー）なら、変えない
+    expect(shiftYearInName(from, 2026, 2026)).toBe(from);
+  });
+  it("新しい年度と合わない年だけを見つける", () => {
+    expect(wrongYearsInName("令和8年度 卒園式", 2027)).toEqual(["令和8年度"]);
+    expect(wrongYearsInName("R8 運動会", 2027)).toEqual(["R8"]);
+    expect(wrongYearsInName("2026年 運動会", 2027)).toEqual(["2026"]);
+    for (const ok of ["令和9年度 卒園式（令和10年3月）", "2027年度 運動会", "第32回 運動会", "2019年卒業生の会", "運動会", "DVD 2000円の会"]) expect(wrongYearsInName(ok, 2027), ok).toEqual([]);
+  });
+  it("年度の書き方だけが違う行事名は、同じ行事とみなす", () => {
+    for (const n of ["運動会", "2026年度 運動会", "令和8年度 運動会", "R8 運動会", "R8運動会", "Ｒ８年度　運動会"]) expect(sameEventName(n, "2027年度 運動会"), n).toBe(true);
+    expect(shortEventName("R2D2の会")).toBe("R2D2の会");
   });
 });

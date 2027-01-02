@@ -95,6 +95,14 @@ export function refundState(refunds: { status: string }[]): RefundState {
   return refunds.some((r) => r.status === "failed") ? "failed" : refunds.some((r) => r.status === "pending") ? "pending" : "succeeded";
 }
 
+/** 管理画面に出す、支払いの状態。お金がまだ戻っていない注文を「返金済み」と出さない（保護者の画面と同じ意味にそろえる） */
+export function paymentStatusLabel(status: string, refunds: { status: string }[] = []): string {
+  const label = PAYMENT_STATUS_LABEL[status as PaymentStatus] ?? status;
+  if (status !== "refunded" && status !== "partially_refunded") return label;
+  const part = status === "partially_refunded" ? "一部" : "";
+  return { succeeded: label, pending: `${part}返金の手続き中`, failed: `${part}返金できていません` }[refundState(refunds)];
+}
+
 /** 返金の方法。メールと、マイページの「返金」で同じ文を使う */
 export function refundNote(method: string): string {
   switch (method) {

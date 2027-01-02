@@ -11,12 +11,12 @@ import { Notice } from "@/components/site/notice";
 import { requireStaff } from "@/lib/server/auth";
 import { schoolOptions } from "@/lib/server/school-options";
 import { jacketUrl } from "@/lib/server/events";
-import { countCancelRemaining } from "@/lib/server/orders/cancel";
+import { countCancelRemaining, countStopOrders } from "@/lib/server/orders/cancel";
 import { getSettings } from "@/lib/server/settings";
 import { rowVersion, targetVersion, withTargets } from "@/lib/server/stale";
 import { usualPrices } from "@/lib/server/event-setup";
 import { createAdminClient } from "@/lib/supabase/server";
-import { orderWindow, saleWindow } from "@/lib/domain/deadlines";
+import { nextNoticeLabel, noticeSendAt, orderWindow, saleWindow } from "@/lib/domain/deadlines";
 import { eventChecks, sameEventName } from "@/lib/domain/event-input";
 import { gradesFor, graduatingGrade, targetLabel, type TargetScope } from "@/lib/domain/grades";
 import { formatYen } from "@/lib/domain/pricing";
@@ -75,8 +75,8 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   const blocked = checks.some((c) => c.level === "stop");
   // 公開した直後に何が起きるか（受付前・受付中・締切のあとで違う）
   const afterPublish = {
-    before_sale: "公開すると、対象の会員に「受付前」と出ます。販売開始の日時になると注文できるようになり、お知らせに同意した会員にメールを送ります。",
-    open: `公開すると、対象の会員に見えて、すぐに注文できるようになります。${event.sale_start_notified_at ? "販売開始のお知らせメールは、前に送ったので、もう送りません。" : "お知らせに同意した会員には、1時間以内にメールを送ります。"}`,
+    before_sale: `公開すると、対象の会員に「受付前」と出ます。販売開始の日時になると注文できるようになり、お知らせに同意した会員にメールを送ります${noticeSendAt(event.sale_starts_at) > new Date(event.sale_starts_at) ? "（夜をさけて、朝8時すぎに）" : ""}。`,
+    open: `公開すると、対象の会員に見えて、すぐに注文できるようになります。${event.sale_start_notified_at ? "販売開始のお知らせメールは、前に送ったので、もう送りません。" : `お知らせに同意した会員には、${nextNoticeLabel(new Date())}メールを送ります。`}`,
     late: "締切を過ぎているので、公開すると、締切後の受付（郵送だけ・締切後の価格）がすぐに始まります。お知らせメールは送りません。",
     closed: "締切を過ぎているので、公開しても注文は受け付けません。お知らせメールも送りません。",
   }[saleWindow(event, products ?? [], new Date())];
@@ -95,6 +95,16 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
   // 中止の処理が途中で終わっていれば、残りの件数を出して続けられるようにする
   const canceledProducts = (products ?? []).filter((p) => p.status === "canceled");
   const remaining = canceled ? await countCancelRemaining(eventId) : 0;
+  // 中止を押す前に、取り消す注文と、取り消さない注文（納品・発送が済んだもの）を分けて数える
+  const stop = published ? await countStopOrders(eventId) : { refund: 0, pending: 0, done: 0 };
+  const stopText = [
+    `${event.school.name}「${event.name}」を中止します。`,
+    "",
+    stop.refund + stop.pending === 0 ? "取り消す注文はありません。" : `取り消す注文：${stop.refund + stop.pending}件（${[stop.refund ? `支払い済みの${stop.refund}件は返金` : "", stop.pending ? `支払い待ちの${stop.pending}件は取り消し` : ""].filter(Boolean).join("、")}）`,
+    ...(stop.done ? [`取り消さない注文：${stop.done}件（納品・発送が済んだもの）`] : []),
+    "",
+    "元に戻せません。よろしいですか？",
+  ].join("\n");
   const productRemaining = new Map(await Promise.all(canceled ? [] : canceledProducts.map(async (p) => [p.id, await countCancelRemaining(eventId, p.id)] as const)));
 
   return (
@@ -296,7 +306,7 @@ export default async function EventAdminPage(props: PageProps<"/admin/events/[ev
               )}
               <details>
                 <summary className="cursor-pointer font-bold text-danger">行事を中止する（すべての商品）</summary>
-                <ActionForm action={cancelEvent.bind(null, event.id, null)} confirm={`${event.school.name}「${event.name}」を中止し、${ordersTotal}件の注文をすべて取り消して返金します。元に戻せません。よろしいですか？`} className="mt-2 space-y-2">
+                <ActionForm action={cancelEvent.bind(null, event.id, null)} confirm={stopText} className="mt-2 space-y-2">
                   <p className="text-muted-foreground">撮影や制作のトラブルのときに使います。支払い済みの注文は返金し、支払い待ちは取り消して、注文者にお知らせします。</p>
                   <input name="reason" placeholder="中止の理由（記録用）" className={`${inputClass} w-full`} />
                   <SubmitButton variant="destructive">行事ごと中止して、全部返金する</SubmitButton>

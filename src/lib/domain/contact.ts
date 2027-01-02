@@ -23,6 +23,15 @@ export function normalizePhone(input: string): string | null {
   return (/^0[5-9]0/.test(digits) ? /^0\d{10}$/ : /^0\d{9}$/).test(digits) ? text : null;
 }
 
+/**
+ * 追跡番号：全角・いろいろなハイフン・空白を直す。数字が6つ以上入った8〜30文字でなければ null
+ * （「あとで」「日本郵便」などを、番号として入れない）
+ */
+export function normalizeTrackingNo(input: string): string | null {
+  const text = input.normalize("NFKC").replace(HYPHENS, "-").replace(/\s/gu, "");
+  return /^(?=(?:.*\d){6})[0-9A-Za-z-]{8,30}$/.test(text) ? text : null;
+}
+
 /** 数字、漢数字＋丁目・番・号、「番地なし」のどれか */
 const HOUSE_NUMBER = /\d|[〇一二三四五六七八九十百]+\s*(?:丁目|番|号)|番地(?:なし|無し?)|無番地|番外地/u;
 /** 市区町村。ローマ字（「Fukui-shi」「Fukui City」）でも届くので、止めない */

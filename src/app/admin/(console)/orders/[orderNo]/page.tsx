@@ -15,8 +15,8 @@ import type { PaymentDetails } from "@/lib/server/payments/types";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL, MAIL_STATUS_LABEL, PAYMENT_METHOD_LABEL, productLabel } from "@/lib/domain/status";
-import { formatJstCompact, formatJstDate } from "@/lib/domain/time";
-import { cancelItems, clearAttention, confirmCash, markRefundManual, recordExchange, retryRefundAction, saveContact, saveMemo, undoStep } from "./actions";
+import { formatJstCompact, formatJstDate, jstDate } from "@/lib/domain/time";
+import { cancelItems, clearAttention, confirmCash, deleteExchangeShipment, markRefundManual, recordExchange, retryRefundAction, saveContact, saveExchangeNote, saveExchangeShipment, saveMemo, undoStep } from "./actions";
 import { StaffCancelForm } from "./staff-cancel-form";
 
 export const metadata: Metadata = { title: "注文の詳細" };
@@ -37,6 +37,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
   const details = order.payment_details as PaymentDetails | null;
   // 交換品の追跡番号。1つだけなら、明細の「交換」の所にも出す（2つ以上は、上の「発送の記録」で見分ける）
   const exchangeNos = order.shipments.filter((s) => s.kind === "exchange" && s.tracking_no).map((s) => s.tracking_no!);
+  const exchanged = order.items.filter((i) => i.exchange_note);
   const active = order.items.filter((i) => !i.canceled_at);
   const cancellable = active.filter((i) => ["accepted", "in_production", "provided"].includes(i.fulfillment_status ?? ""));
   const isPaid = order.payment_status === "paid" || order.payment_status === "partially_refunded";
@@ -58,7 +59,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
       <PageHeader
         title={`注文 ${order.order_no}`}
         description={<>{order.event.school.name}　<Link href={`/admin/events/${order.event_id}`} className="underline">{order.event.name}</Link>　{formatJstCompact(order.created_at)}{order.channel === "proxy" ? "（代理注文）" : ""}</>}
-        actions={<PaymentBadge status={order.payment_status} />}
+        actions={<PaymentBadge status={order.payment_status} refunds={order.refunds} />}
       />
       {order.needs_attention ? (
         <Notice tone="warning" title="要対応">
@@ -164,12 +165,27 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
             {order.shipments.map((s) => (
               <li key={s.id} className="flex flex-wrap gap-x-4">
                 <span>{formatJstDate(s.shipped_at)}{s.kind === "exchange" ? "（交換品）" : ""}</span>
-                <span>{s.carrier || "配送会社の記録なし"}</span>
+                {s.carrier || s.kind === "original" ? <span>{s.carrier || "配送会社の記録なし"}</span> : null}
                 <span>追跡番号 <span className="font-bold">{s.tracking_no ?? "なし"}</span></span>
+                {s.kind === "exchange" ? (
+                  <details className="w-full pb-1">
+                    <summary className="w-fit cursor-pointer text-brand underline">交換品の発送を直す・消す</summary>
+                    <div className="mt-2 space-y-2 rounded-lg bg-surface p-3">
+                      <ActionForm action={saveExchangeShipment.bind(null, order.order_no, s.id)} className="flex flex-wrap items-end gap-2">
+                        <label className="space-y-1"><span className="block text-xs text-muted-foreground">交換品の発送日</span><input type="date" name="shippedOn" defaultValue={jstDate(s.shipped_at)} className={inputClass} /></label>
+                        <label className="min-w-40 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">追跡番号（ないときは空）</span><input name="trackingNo" defaultValue={s.tracking_no ?? ""} className={`${inputClass} w-full`} /></label>
+                        <SubmitButton variant="outline">直して保存する</SubmitButton>
+                      </ActionForm>
+                      <ActionForm action={deleteExchangeShipment.bind(null, order.order_no, s.id)} confirm={`交換品の発送の記録（${formatJstDate(s.shipped_at)}、追跡番号 ${s.tracking_no ?? "なし"}）を消します。お客様のマイページからも消えます。よろしいですか？`}>
+                        <SubmitButton size="sm" variant="ghost" className="-ml-2.5 text-muted-foreground">この発送の記録を消す</SubmitButton>
+                      </ActionForm>
+                    </div>
+                  </details>
+                ) : null}
               </li>
             ))}
           </ul>
-          {order.shipments.some((s) => s.kind === "original") ? <p className="mt-2 text-xs text-muted-foreground">追跡番号を間違えたときは、「発送」の画面で、正しい番号をもう一度取り込んでください。直した番号を、お客様にもう一度お知らせします。</p> : null}
+          {order.shipments.some((s) => s.kind === "original") ? <p className="mt-2 text-xs text-muted-foreground">はじめの発送の追跡番号を間違えたときは、「発送」の画面で、正しい番号をもう一度取り込んでください。直した番号を、お客様にもう一度お知らせします。</p> : null}
         </Panel>
       ) : null}
 
@@ -239,6 +255,23 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="交換対応の記録">
+          {exchanged.length > 0 ? (
+            <ul className="mb-3 space-y-2 border-b pb-3 text-sm">
+              {exchanged.map((i) => (
+                <li key={i.id}>
+                  <span className="text-muted-foreground">{i.child.full_name}　{productLabel(i.product_name_snapshot, i.media_snapshot)}</span>
+                  <span className="block">{i.exchange_note}</span>
+                  <details>
+                    <summary className="w-fit cursor-pointer text-brand underline">内容を直す・消す</summary>
+                    <ActionForm action={saveExchangeNote.bind(null, order.order_no, i.id)} className="mt-2 flex flex-wrap items-end gap-2">
+                      <label className="min-w-40 flex-1 space-y-1"><span className="block text-xs text-muted-foreground">内容（空にして保存すると、消えます）</span><input name="note" defaultValue={i.exchange_note ?? ""} maxLength={500} className={`${inputClass} w-full`} /></label>
+                      <SubmitButton variant="outline">直して保存する</SubmitButton>
+                    </ActionForm>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <ActionForm action={recordExchange.bind(null, order.order_no)} className="space-y-2 text-sm">
             <select name="itemId" aria-label="交換する明細" className={`${inputClass} w-full`} defaultValue="">
               <option value="" disabled>明細を選ぶ</option>
@@ -249,6 +282,7 @@ export default async function AdminOrderPage(props: PageProps<"/admin/orders/[or
               <label className="flex-1 space-y-1"><span className="block text-xs text-muted-foreground">交換品の発送日</span><input type="date" name="shippedOn" className={`${inputClass} w-full`} /></label>
               <label className="flex-1 space-y-1"><span className="block text-xs text-muted-foreground">追跡番号</span><input name="trackingNo" className={`${inputClass} w-full`} /></label>
             </div>
+            <p className="text-xs text-muted-foreground">発送日と追跡番号は、お客様のマイページに出ます。メールは送りません。</p>
             <SubmitButton variant="outline">記録する</SubmitButton>
           </ActionForm>
         </Panel>

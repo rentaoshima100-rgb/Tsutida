@@ -55,7 +55,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   let query = admin
     .from("orders")
     .select(
-      `id, order_no, created_at, total, paid_amount, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), payment_due_at, class_hit:order_items${f.klass ? "!inner" : ""}(id), progress_hit:order_items${f.progress ? "!inner" : ""}(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))` as "id, order_no, created_at, total, paid_amount, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), payment_due_at, class_hit:order_items(id), progress_hit:order_items(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))",
+      `id, order_no, created_at, total, paid_amount, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), refunds(status), payment_due_at, class_hit:order_items${f.klass ? "!inner" : ""}(id), progress_hit:order_items${f.progress ? "!inner" : ""}(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))` as "id, order_no, created_at, total, paid_amount, payment_status, payment_method, channel, is_late, delivery_method, needs_attention, buyer_name, event:events!inner(id, name, school_id, school:schools!inner(name)), member:members(full_name, email), items:order_items(child:children(full_name), class_id, media_snapshot, quantity, canceled_at), refunds(status), payment_due_at, class_hit:order_items(id), progress_hit:order_items(id), member_hit:members(id), child_hit:order_items(id, child:children!inner(id))",
       { count: "exact" },
     )
     .neq("payment_status", "draft")
@@ -111,7 +111,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
           </label>
         ) : null}
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">支払いの状態</span>
-          <select name="status" defaultValue={f.status} className={selectClass}><option value="">すべて</option>{Object.entries(PAYMENT_STATUS_LABEL).filter(([k]) => k !== "draft").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          <select name="status" defaultValue={f.status} className={selectClass}><option value="">すべて</option>{Object.entries(PAYMENT_STATUS_LABEL).filter(([k]) => k !== "draft").map(([k, v]) => <option key={k} value={k}>{k === "refunded" ? "返金済み・返金の手続き中" : v}</option>)}</select>
         </label>
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">支払い方法</span>
           <select name="method" defaultValue={f.method} className={selectClass}><option value="">すべて</option>{Object.entries(PAYMENT_METHOD_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -162,7 +162,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                     <OrderMoney status={o.payment_status} total={o.total} paid={o.paid_amount} />
                     <span className="block text-xs text-muted-foreground">{PAYMENT_METHOD_LABEL[o.payment_method as keyof typeof PAYMENT_METHOD_LABEL]}・<span className="inline-block whitespace-nowrap">{o.delivery_method === "mail" ? "郵送" : "学校・園"}</span></span>
                   </td>
-                  <td className="px-3 py-2 max-lg:order-2 max-lg:p-0 max-lg:text-right"><PaymentBadge status={o.payment_status} />{o.payment_status === "pending" && o.payment_due_at ? <span className="mt-0.5 block whitespace-nowrap text-xs text-muted-foreground">期限 {formatJstCompact(o.payment_due_at)}</span> : null}</td>
+                  <td className="px-3 py-2 max-lg:order-2 max-lg:p-0 max-lg:text-right"><PaymentBadge status={o.payment_status} refunds={o.refunds} />{o.payment_status === "pending" && o.payment_due_at ? <span className="mt-0.5 block whitespace-nowrap text-xs text-muted-foreground">期限 {formatJstCompact(o.payment_due_at)}</span> : null}</td>
                 </tr>
               );
             })}

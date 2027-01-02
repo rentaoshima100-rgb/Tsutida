@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { looksLike, parseCommand } from "@/lib/domain/assist/command";
-import { classifyInquiry, inquiryBody, inquiryFindings, orderNosIn, pickOrder, replySubject, wrapReply, type InquiryFacts, type OrderFact } from "@/lib/domain/assist/inquiry";
+import { asksRefundStatus, classifyInquiry, inquiryBody, inquiryFindings, orderNosIn, otherTopics, pickOrder, replySubject, sameFindings, wrapReply, type Finding, type InquiryFacts, type OrderFact } from "@/lib/domain/assist/inquiry";
 import { maskPersonal, unmask } from "@/lib/domain/assist/mask";
 import { findClass, findDates, findSchool, findTargetGrades, withoutQuote } from "@/lib/domain/assist/read-common";
 import { readEventNote } from "@/lib/domain/assist/read-event";
@@ -233,4 +233,65 @@ describe("メール連携：引用だけを外し、書いた返事は残す", (
     for (const w of hasNot) expect(fresh).not.toContain(w);
   });
   it("引用しかないときは、そのまま残す", () => expect(withoutQuote("> 引用だけ\n> のメール").fresh).toContain("引用だけ"));
+});
+
+describe("問い合わせ：返金", () => {
+  const back = (o: Partial<OrderFact> = {}) => order({ orderNo: "T0000048", eventName: "おゆうぎ会", paymentStatus: "refunded", paymentMethod: "konbini", paymentMethodLabel: "コンビニ払い", total: 0, items: [{ child: "山田 花子", product: "DVD", media: "dvd", quantity: 1, status: "canceled", canceled: true }], refund: { amount: 3150, state: "pending", at: "2027-01-02T09:00:00Z" }, ...o });
+  const answer = (text: string, orders: OrderFact[]) => {
+    const category = classifyInquiry(text);
+    const f = facts({ text, orders });
+    const o = pickOrder(text, orders, category);
+    return { category, order: o?.orderNo ?? null, body: inquiryBody(category, f, o), findings: inquiryFindings(text, category, f, o).map((x) => x.text).join("\n") };
+  };
+  it.each(["返金はいつですか", "いつ返金されますか", "返金がまだです", "返金先の口座を入れるメールが届きません", "返金のメールが来ないのですが", "メールが届かないのですが、返金先の口座はどこで入れますか", "返金の手続きはどうなっていますか", "カードに返金されていません"])("進み具合の問い合わせ：%s", (t) => {
+    expect(asksRefundStatus(t)).toBe(true);
+    const r = answer(t, [back()]);
+    expect(r.category).toBe("cancel");
+    expect(r.body).toContain("返金（3,150円）は、ただいま手続き中です");
+    expect(r.body).toContain("返金先の口座を入力していただくメール");
+    expect(r.findings).toContain("返金 3,150円（コンビニ払い）：手続き中です");
+    expect(otherTopics(t, "cancel")).toEqual([]);
+  });
+  it.each(["キャンセルして返金してほしいです", "返金をお願いします", "返金できますか", "注文をキャンセルしたいです"])("これからの取り消しの希望は、進み具合の話にしない：%s", (t) => {
+    expect(asksRefundStatus(t)).toBe(false);
+    // 前に返金した注文があっても、いまの注文の話として答える
+    const r = answer(t, [order(), back()]);
+    expect(r.order).toBe("T0000012");
+    expect(r.body).not.toContain("手続き中です");
+  });
+  it("返金がいくつもあれば、まだ終わっていない注文のことを答える", () => {
+    const r = answer("返金はいつですか", [order(), back(), back({ orderNo: "T0000030", refund: { amount: 2000, state: "succeeded", at: "2026-12-01T00:00:00Z" } })]);
+    expect(r.order).toBe("T0000048");
+  });
+  it("支払い方法と、進み具合で、文が変わる。終わっていないものを「済んでいます」と書かない", () => {
+    const body = (o: Partial<OrderFact>) => answer("返金はいつですか", [back(o)]).body;
+    expect(body({ paymentMethod: "card", paymentMethodLabel: "クレジットカード", refund: { amount: 3150, state: "succeeded", at: "2027-01-02T09:00:00Z" } })).toMatch(/2027年1月2日（土）に手続きをしました。\nお支払いに使ったクレジットカードに返金します/);
+    expect(body({ refund: { amount: 3150, state: "succeeded", at: "2027-01-02T09:00:00Z" } })).toContain("手続きが済んでいます");
+    const failed = answer("返金はいつですか", [back({ refund: { amount: 3150, state: "failed", at: "2027-01-02T09:00:00Z" } })]);
+    expect(failed.body).toContain("まだ完了しておりません");
+    expect(failed.body).not.toMatch(/済んで|手続き中/);
+    expect(failed.findings).toContain("返金をやり直してください");
+    expect(body({ paymentMethod: "cash", paymentMethodLabel: "現金", refund: { amount: 3150, state: "succeeded", at: "2027-01-02T09:00:00Z" } })).toContain("ツチダ映像から直接ご返金します");
+  });
+  it("支払い前に取り消した注文は、返金がないことを伝える", () => {
+    const r = answer("返金はいつですか", [back({ paymentStatus: "canceled", total: 3150, refund: null })]);
+    expect(r.body).toContain("返金はございません");
+    expect(r.body).toContain("控えの番号");
+  });
+  it("注文が見つからないときは、注文番号を聞く", () => expect(answer("返金はいつですか", []).body).toMatch(/^返金の件ですね。.*ご注文番号/));
+  it("ふつうの「メールが届かない」は、いままでどおりログインの案内", () => {
+    expect(classifyInquiry("確認番号のメールが届きません")).toBe("login");
+    expect(classifyInquiry("DVDがまだ届きません")).toBe("delivery");
+  });
+});
+
+describe("問い合わせ：状況が変わったかどうか", () => {
+  it("保存して項目の並びが変わっただけなら、同じとみなす", () => {
+    const now: Finding[] = [{ kind: "fact", text: "T0000012", href: "/admin/orders/T0000012" }, { kind: "warn", text: "注意" }];
+    const stored = [{ href: "/admin/orders/T0000012", kind: "fact", text: "T0000012" }, { text: "注意", kind: "warn" }] as Finding[];
+    expect(JSON.stringify(now)).not.toBe(JSON.stringify(stored));
+    expect(sameFindings(now, stored)).toBe(true);
+    expect(sameFindings(now, [now[0]])).toBe(false);
+    expect(sameFindings(now, [{ ...now[0], text: "発送済みです" }, now[1]])).toBe(false);
+  });
 });

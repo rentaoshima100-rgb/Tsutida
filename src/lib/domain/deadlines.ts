@@ -73,15 +73,27 @@ export function canMemberCancel(event: EventTiming, isLate: boolean, now: Date =
 }
 
 /**
- * 販売開始のお知らせを送ってよい時刻（11章）：sale_starts_at が21時〜翌8時なら、その次の朝8時
+ * 会員へのお知らせを送ってよい時刻（11章）：21時〜翌8時なら、次の朝8時。それ以外は、その時刻のまま。
+ * 販売開始の時刻だけでなく、いつ公開したか・いつ処理が動いたかにもよるので、送る時刻のほうで決める
  */
-export function saleStartSendAt(saleStartsAt: Date | string): Date {
-  const start = toDate(saleStartsAt);
-  const { hour } = jstParts(start);
-  const day = jstDate(start);
+export function noticeSendAt(at: Date | string): Date {
+  const t = toDate(at);
+  const { hour } = jstParts(t);
+  const day = jstDate(t);
   if (hour >= 21) return jstAt(addDays(day, 1), 8);
   if (hour < 8) return jstAt(day, 8);
-  return start;
+  return t;
+}
+
+/** いまは、会員へのお知らせを出さない時刻か（21時〜翌8時） */
+export function isNoticeNight(now: Date): boolean {
+  return noticeSendAt(now).getTime() !== now.getTime();
+}
+
+/** 1時間ごとの処理（J1）で送るお知らせが、いつ出るか。画面の案内に使う */
+export function nextNoticeLabel(now: Date): string {
+  const nextRun = new Date((Math.floor(now.getTime() / 3_600_000) + 1) * 3_600_000);
+  return isNoticeNight(nextRun) ? "朝8時すぎに" : "1時間以内に";
 }
 
 /**

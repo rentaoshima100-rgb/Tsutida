@@ -23,7 +23,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
   if (!m) notFound();
   const [{ data: links }, { data: orders }, { data: consents }, { data: mails }] = await Promise.all([
     admin.from("member_children").select("id, fiscal_year, linked_at, revoked_at, child:children!inner(id, full_name, full_name_kana)").eq("member_id", memberId).order("fiscal_year", { ascending: false }),
-    admin.from("orders").select("order_no, created_at, total, paid_amount, payment_status, event:events!inner(name)").eq("member_id", memberId).neq("payment_status", "draft").order("created_at", { ascending: false }),
+    admin.from("orders").select("order_no, created_at, total, paid_amount, payment_status, event:events!inner(name), refunds(status)").eq("member_id", memberId).neq("payment_status", "draft").order("created_at", { ascending: false }),
     admin.from("marketing_consents").select("*").eq("member_id", memberId).order("created_at"),
     admin.from("email_messages").select("id, subject, status, queued_at, error").eq("member_id", memberId).order("queued_at", { ascending: false }).limit(30),
   ]);
@@ -71,7 +71,7 @@ export default async function MemberPage(props: PageProps<"/admin/members/[membe
                 <td>{formatJstCompact(o.created_at)}</td>
                 <td>{o.event.name}</td>
                 <td className="text-right"><OrderMoney status={o.payment_status} total={o.total} paid={o.paid_amount} /></td>
-                <td className="pl-3"><PaymentBadge status={o.payment_status} /></td>
+                <td className="pl-3"><PaymentBadge status={o.payment_status} refunds={o.refunds} /></td>
               </tr>
             ))}
           </tbody>

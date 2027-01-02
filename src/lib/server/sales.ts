@@ -22,6 +22,7 @@ export type SalesOrder = {
   shipping_fee: number;
   system_fee: number;
   event_id: string;
+  refunds: { status: string }[];
   items: { child_id: string; product_name_snapshot: string; media_snapshot: string; quantity: number; amount: number; canceled_amount: number | null; canceled_at: string | null }[];
 };
 
@@ -64,7 +65,7 @@ export async function salesDataset(fiscalYear: number): Promise<{ events: SalesE
     admin
       .from("orders")
       .select(
-        "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, system_fee, event_id, event:events!inner(fiscal_year, status), items:order_items(child_id, product_name_snapshot, media_snapshot, quantity, amount, canceled_amount, canceled_at)",
+        "id, order_no, created_at, paid_at, channel, payment_method, payment_status, total, paid_amount, shipping_fee, system_fee, event_id, event:events!inner(fiscal_year, status), refunds(status), items:order_items(child_id, product_name_snapshot, media_snapshot, quantity, amount, canceled_amount, canceled_at)",
       )
       .eq("event.fiscal_year", fiscalYear)
       .neq("event.status", "draft")

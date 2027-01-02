@@ -1,7 +1,7 @@
-import { Ban, CircleCheck, CircleDashed, Clock, Factory, PackageCheck, Truck, Undo2 } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, CircleDashed, Clock, Factory, PackageCheck, Truck, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatYen } from "@/lib/domain/pricing";
-import { FULFILLMENT_STATUS_LABEL, PAYMENT_STATUS_LABEL, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
+import { FULFILLMENT_STATUS_LABEL, paymentStatusLabel, refundState, type FulfillmentStatus, type PaymentStatus } from "@/lib/domain/status";
 
 export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -47,14 +47,15 @@ const PAYMENT_STYLE: Record<PaymentStatus, string> = {
   canceled: "bg-secondary text-muted-foreground",
 };
 
-/** 状態のバッジ（色だけでなく、アイコンと文字で区別する） */
-export function PaymentBadge({ status }: { status: string }) {
+/** 状態のバッジ（色だけでなく、アイコンと文字で区別する）。refunds：その注文の返金。終わっていなければ「手続き中」と出す */
+export function PaymentBadge({ status, refunds = [] }: { status: string; refunds?: { status: string }[] }) {
   const s = status as PaymentStatus;
-  const Icon = PAYMENT_ICON[s] ?? CircleDashed;
+  const back = s === "refunded" || s === "partially_refunded" ? refundState(refunds) : "succeeded";
+  const Icon = { succeeded: PAYMENT_ICON[s] ?? CircleDashed, pending: Clock, failed: CircleAlert }[back];
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold", PAYMENT_STYLE[s])}>
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold", { succeeded: PAYMENT_STYLE[s], pending: PAYMENT_STYLE.pending, failed: "bg-danger-soft text-danger" }[back])}>
       <Icon className="size-3.5" aria-hidden />
-      {PAYMENT_STATUS_LABEL[s] ?? status}
+      {paymentStatusLabel(status, refunds)}
     </span>
   );
 }

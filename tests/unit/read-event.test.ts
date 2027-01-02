@@ -107,3 +107,25 @@ describe("実際に来そうな連絡文を、間違えずに読む", () => {
     expect(at("北野市立三の森小学校")).toBe("mori");
   });
 });
+
+describe("受け取り方法の「も」", () => {
+  const way = (t: string) => readEventNote(`北野こまどり保育園です。運動会（10/3）のDVDを1/12から1/29まで、全園児に販売します。DVD3000円、2枚目から500円引き。\n${t}`, { schools, today: "2026-12-28" });
+  it.each(["郵送もOKです。", "郵送もできるようにしてください。", "郵送も可でお願いします。", "希望者には郵送もします。", "祖父母の家への郵送も受け付けてください。", "郵送でもいいです。", "自宅にも送ってください。", "宅配もお願いします。", "園での受け取りもできるようにしてください。", "園でも受け取れるようにしてください。"])("%s → 選べるにして、確かめてもらう", (t) => {
+    const r = way(t);
+    expect(r.draft.deliveryMethod).toBe("either");
+    expect(r.warnings.join("\n")).toMatch(/学校・園での受け取りと、郵送から選べるようにしました/);
+  });
+  it.each(["いつもどおり園で配ります。遠い方は郵送も。", "園渡しで、郵送も選べるように。", "郵送もしくは園で渡します。"])("%s → 両方書いてあれば、選べる", (t) => {
+    const r = way(t);
+    expect(r.draft.deliveryMethod).toBe("either");
+    expect(r.warnings.join("\n")).not.toMatch(/選べるようにしました/);
+  });
+  it.each([["郵送でお願いします。", "mail"], ["郵送でもらえると助かります。", "mail"], ["自宅に送ってください。", "mail"], ["園で配ってもらえますか。", "school"], ["郵送もなしで、園で配ります。", "school"]])("%s → %s だけ", (t, want) => {
+    expect(way(t).draft.deliveryMethod).toBe(want);
+  });
+  it.each(["郵送もできません。", "郵送も検討しています。"])("%s → 決めずに聞く", (t) => {
+    const r = way(t);
+    expect(r.draft.deliveryMethod).toBeUndefined();
+    expect(r.asks.join("\n")).toMatch(/受け取り方法/);
+  });
+});

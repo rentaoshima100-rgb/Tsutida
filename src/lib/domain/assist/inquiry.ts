@@ -3,6 +3,7 @@
 
 import { formatJstDate, formatJstMonthDayTime } from "../time";
 import { formatYen } from "../pricing";
+import { refundNote, type RefundState } from "../status";
 
 export const INQUIRY_CATEGORIES = {
   defect: "再生できない・傷",
@@ -39,8 +40,23 @@ const RULES: [InquiryCategory, RegExp][] = [
   ["contents", /収録|演目|映って(い)?(る|ま|な)|写って(い)?(る|ま|な)|何分|どんな内容/],
 ];
 
+/**
+ * 返金がいつになるか・どうなっているかの問い合わせ（「返金してほしい」という希望とは分ける）。
+ * 「返金先の口座を入れるメールが届かない」も、ログインの困りごとではなく、返金のこと
+ */
+export function asksRefundStatus(text: string): boolean {
+  const t = text.normalize("NFKC").replace(/\s/g, "");
+  if (!/返金/.test(t)) return false;
+  if (/返金[^。]{0,30}(?:いつ|まだ|状況|口座|届|反映|来(?:な|ませ|て(?:い)?(?:な|ませ))|どうな)|(?:いつ|まだ|口座|メール)[^。]{0,20}返金/.test(t)) return true;
+  return !/返金(?:を|の)?(?:して|お願い|希望|求め|可能|でき|いただ)/.test(t) && /返金[^。]{0,16}(?:され|ありませ|ない|振り?込|入金|いくら|額|手続)/.test(t);
+}
+
 /** 「キャンセルしたいわけではない」「画面でキャンセルを押した」は、取り消しの希望ではない */
-function plainText(text: string): string {
+function plainText(raw: string): string {
+  // 返金のメール（返金先の口座を入れる案内）が届かないのは、返金の用件。ログイン・お届けの用件に数えない
+  const text = /返金/.test(raw) && !/ログイン|パスワード|確認番号/.test(raw)
+    ? raw.normalize("NFKC").replace(/(?:メール|案内|連絡)(?:が|は|も)?[^。\n、]{0,6}?(?:届|来な|来ませ|来て|こな|見当たら|見つから)[^。\n、]{0,8}/g, " ")
+    : raw;
   return text
     .normalize("NFKC")
     .replace(/(?:キャンセル|取り?消し|返金|返品)[^。\n]{0,8}?(?:わけ|つもり|希望|の)?(?:では|じゃ)(?:あり|な)[^、。\n]{0,6}/g, " ")
@@ -94,9 +110,17 @@ export type OrderFact = {
   isMember: boolean;
   items: { child: string; product: string; media: string; quantity: number; status: string | null; canceled: boolean }[];
   shipments: { trackingNo: string | null; carrier: string | null; shippedAt: string }[];
+  /** 返金（何回かに分かれていれば合計）。1つでも終わっていなければ、終わったとは書かない。at：いちばん新しい返金の日時 */
+  refund?: { amount: number; state: RefundState; at: string } | null;
 };
 
 export type Finding = { kind: "fact" | "warn" | "action"; text: string; href?: string };
+
+/** 調べた結果が同じか。DB（jsonb）に保存すると項目の並びが変わるので、中身だけを決まった順に並べて比べる */
+export function sameFindings(a: Finding[], b: Finding[]): boolean {
+  const key = (list: Finding[]) => JSON.stringify(list.map((f) => [f.kind, f.text, f.href ?? null]));
+  return key(a) === key(b);
+}
 
 export type InquiryFacts = {
   /** 問い合わせの文。言い方で下書きを変えるときだけ見る */
@@ -136,7 +160,12 @@ export function pickOrder(text: string, orders: OrderFact[], category: InquiryCa
   if (nos.length > 0) return null;
   const t = text.normalize("NFKC").replace(/\s/g, "");
   let list = orders.filter(ACTIVE);
-  if (list.length === 0) return orders.length === 1 ? orders[0] : null;
+  // 返金の進み具合の話なら、返金のある注文から選ぶ（まだ終わっていないものを先に見る）
+  if (asksRefundStatus(text) && orders.some((o) => o.refund)) {
+    const back = orders.filter((o) => o.refund);
+    const waiting = back.filter((o) => o.refund!.state !== "succeeded");
+    list = waiting.length > 0 ? waiting : back;
+  } else if (list.length === 0) return orders.length === 1 ? orders[0] : null;
   const narrow = (keep: (o: OrderFact) => boolean) => {
     const rest = list.filter(keep);
     if (rest.length > 0) list = rest;
@@ -194,6 +223,15 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
       shipped: `発送済みです${order.shipments[0] ? `（${formatJstDate(order.shipments[0].shippedAt)}、${order.shipments[0].carrier ?? "配送会社の記録なし"} ${order.shipments[0].trackingNo ?? "追跡番号なし"}）` : ""}`,
       canceled: "この注文は取り消し済みです",
     }[stage]);
+    if (order.refund) {
+      const r = order.refund;
+      const head = `返金 ${formatYen(r.amount)}（${order.paymentMethodLabel}）：`;
+      const href = `/admin/orders/${order.orderNo}`;
+      if (r.state === "failed") add("warn", `${head}まだできていません。注文の画面で、返金をやり直してください`, href);
+      else if (order.paymentMethod === "cash") add("warn", `${head}ツチダ映像から直接お返しするものです。お返しが済んでいるかを確かめてください`, href);
+      else if (r.state === "pending") add("fact", `${head}手続き中です${BY_ACCOUNT.includes(order.paymentMethod) ? "（お客様が、返金先の口座を入れるのを待っています）" : ""}`, href);
+      else add("fact", `${head}手続きが済んでいます（${formatJstDate(r.at)}）`, href);
+    }
     const others = f.orders.filter((o) => o !== order && ACTIVE(o));
     if (others.length) add("fact", `ほかの注文：${others.slice(0, 3).map((o) => `${o.orderNo}「${o.eventName}」`).join("、")}${others.length > 3 ? ` ほか${others.length - 3}件` : ""}`);
     // 本文と記録の食い違い
@@ -225,7 +263,24 @@ export function inquiryFindings(text: string, category: InquiryCategory, f: Inqu
   return out;
 }
 
+/** 返金先の口座を、お客様に入れてもらう支払い方法 */
+const BY_ACCOUNT = ["konbini", "bank_transfer"];
+
 const plain = (o: OrderFact) => `${o.schoolName}「${o.eventName}」（ご注文番号 ${o.orderNo}）`;
+
+/** 返金の額・方法・いまの状態。終わっていないものを、終わったとは書かない。named：どの注文かを、前の文でもう書いた */
+function refundText(o: OrderFact, named = false): string {
+  const r = o.refund!;
+  const head = `${named ? "" : `${plain(o)}の`}返金（${formatYen(r.amount)}）`;
+  if (r.state === "failed") return `${head}は、まだ完了しておりません。お待たせして申し訳ございません。\n状況を確かめて、あらためてご連絡します。`;
+  if (o.paymentMethod === "cash") return `${head}は、${refundNote("cash")}\nお返しの方法と日にちは、あらためてご連絡します。`;
+  if (BY_ACCOUNT.includes(o.paymentMethod)) {
+    return r.state === "pending"
+      ? `${head}は、ただいま手続き中です。\n決済代行会社（Stripe）から、返金先の口座を入力していただくメールをお送りしています。口座を入力していただいたあとに、お振り込みします。\nメールが見つからないときは、迷惑メールのフォルダもお確かめください。それでも見つからないときは、お知らせください。`
+      : `${head}は、手続きが済んでいます。入力していただいた口座にお振り込みします。\n数日たってもご入金がないときは、お知らせください。`;
+  }
+  return `${head}は、${r.state === "pending" ? "ただいま手続き中です" : `${formatJstDate(r.at)}に手続きをしました`}。\n${refundNote(o.paymentMethod)}`;
+}
 
 /** 返信の本文（あいさつと署名は別に付ける）。事実の分かる所だけを書き、決めていないことは約束しない */
 export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: OrderFact | null): string {
@@ -260,8 +315,9 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
     case "wrong":
       return `ご迷惑をおかけして、申し訳ございません。${order ? `\n${plain(order)}のご注文は「${itemsText(order)}」です。` : ""}\n届いた商品の盤面とケースの文字をお知らせください（写真でもかまいません）。確認のうえ、正しいものをお送りします。\nお手元の商品は、ご連絡するまでそのままお持ちください。`;
     case "cancel":
-      if (!order) return `ご注文の取り消しのご希望ですね。${askOrder}`;
-      if (stage === "canceled") return `${plain(order)}は、すでに取り消しになっております。`;
+      if (!order) return `${asksRefundStatus(f.text ?? "") ? "返金の件ですね。" : "ご注文の取り消しのご希望ですね。"}${askOrder}`;
+      if (order.refund && asksRefundStatus(f.text ?? "")) return refundText(order);
+      if (stage === "canceled") return `${plain(order)}は、すでに取り消しになっております。${order.refund ? `\n${refundText(order, true)}` : asksRefundStatus(f.text ?? "") ? "\nお支払いの確認ができる前の取り消しのため、返金はございません。\nすでにお支払いいただいている場合は、お支払いの日と、控えの番号をお知らせください。" : ""}`;
       if (stage === "unpaid") return `${plain(order)}は、まだお支払い前です。${order.isMember ? `マイページの注文の詳細から、取り消していただけます。\n${mypage}` : "こちらで取り消しいたします。"}\nお支払いをせずに期限を過ぎた場合も、自動で取り消しになります。`;
       if (stage === "accepted" && order.isMember && !order.isLate && new Date(order.deadlineAt) > f.now) return `${plain(order)}は、締切（${formatJstMonthDayTime(order.deadlineAt)}）まで、マイページの注文の詳細から取り消していただけます。返金の額も、そこで確かめられます。\n${mypage}`;
       return `${plain(order)}の取り消しについて、状況を確認のうえ、あらためてご連絡します。\nすでに制作に入っている場合は、お受けできないことがございます。`;
@@ -270,7 +326,7 @@ export function inquiryBody(category: InquiryCategory, f: InquiryFacts, order: O
     case "payment":
       if (!order) return `お支払いの件ですね。${askOrder}`;
       if (stage === "unpaid") return `${plain(order)}のお支払いは、${order.paymentMethodLabel}で ${formatYen(order.total)}${order.dueAt ? `、期限は ${formatJstMonthDayTime(order.dueAt)}` : ""}です。\n${order.isMember ? `お支払いの案内（払込票・振込先）は、マイページの注文の詳細でもう一度ご覧いただけます。\n${mypage}` : "お渡しした用紙に、お支払いの方法が書いてあります。見つからないときはお知らせください。"}${PAID.test(f.text ?? "") ? "\n\nすでにお支払いいただいている場合は、こちらで確認できるまで少しお時間がかかることがあります。数日たっても変わらないときは、お支払いの日と、控えの番号をお知らせください。" : ""}`;
-      if (stage === "canceled") return `${plain(order)}は、お支払いの期限を過ぎたなどの理由で、取り消しになっております。あらためてご希望の場合は、もう一度ご注文ください。`;
+      if (stage === "canceled") return order.refund ? `${plain(order)}は、取り消しになっております。\n${refundText(order, true)}` : `${plain(order)}は、お支払いの期限を過ぎたなどの理由で、取り消しになっております。あらためてご希望の場合は、もう一度ご注文ください。`;
       return `${plain(order)}は、${order.paymentMethodLabel}でお支払い済み（${formatYen(order.total)}）と確認できております。`;
     case "receipt":
       if (order?.isMember && stage !== "unpaid" && stage !== "canceled") return `領収書は、マイページの注文の詳細から、宛名を入れて PDF で出していただけます。\n対象のご注文：${plain(order)}\n${mypage}`;

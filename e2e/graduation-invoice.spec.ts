@@ -68,8 +68,10 @@ test("卒業式：同じ登録コードでも、対象にした6年生の保護�
   expect(cron.status()).toBe(200);
   const sentTo = async (id: string) =>
     ((await db.from("email_messages").select("to_email").eq("event_id", id).eq("template_key", "sale_started")).data ?? []).map((m) => m.to_email).sort();
-  await expect.poll(() => sentTo(ids["運動会"])).toEqual([first.email, sixth.email].sort());
-  expect(await sentTo(ids["卒業式"])).toEqual([sixth.email]);
+  // 21時〜翌8時は、お知らせを出さない（朝8時の回で出す）。夜にテストを動かしたときは、出ていないことを確かめる
+  const night = (await cron.json()).results.J1 === "night";
+  await expect.poll(() => sentTo(ids["運動会"])).toEqual(night ? [] : [first.email, sixth.email].sort());
+  expect(await sentTo(ids["卒業式"])).toEqual(night ? [] : [sixth.email]);
 
   await db.from("events").update({ status: "draft" }).in("id", Object.values(ids));
   for (const f of families) await f.context.close();

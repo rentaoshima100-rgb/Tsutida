@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
 import { classifyInquiry, inquiryBody, inquiryFindings, orderNosIn, pickOrder, replySubject, wrapReply, type Finding, type InquiryCategory, type InquiryFacts, type OrderFact } from "@/lib/domain/assist/inquiry";
 import { saleWindow } from "@/lib/domain/deadlines";
-import { PAYMENT_METHOD_LABEL, productLabel, type PaymentMethod } from "@/lib/domain/status";
+import { PAYMENT_METHOD_LABEL, productLabel, refundState, type PaymentMethod } from "@/lib/domain/status";
 import { appUrl } from "@/lib/env";
 import { getSettings } from "@/lib/server/settings";
 import { aiReplyBody } from "./ai";
@@ -10,7 +10,7 @@ import { aiReplyBody } from "./ai";
 // 問い合わせ：本人の注文を探し、調べたことと返信の下書きを作って残す。送るのは人（/admin/inquiries）
 
 const ORDER_SELECT =
-  "id, order_no, member_id, buyer_email, buyer_phone, buyer_name, payment_status, payment_method, total, payment_due_at, delivery_method, is_late, created_at, member:members(email), event:events!inner(name, deadline_at, delivery_note, late_delivery_note, contents, school_id, school:schools!inner(name)), items:order_items(product_name_snapshot, media_snapshot, quantity, fulfillment_status, canceled_at, child:children(full_name)), shipments(tracking_no, carrier, shipped_at, kind)" as const;
+  "id, order_no, member_id, buyer_email, buyer_phone, buyer_name, payment_status, payment_method, total, payment_due_at, delivery_method, is_late, created_at, member:members(email), event:events!inner(name, deadline_at, delivery_note, late_delivery_note, contents, school_id, school:schools!inner(name)), items:order_items(product_name_snapshot, media_snapshot, quantity, fulfillment_status, canceled_at, child:children(full_name)), shipments(tracking_no, carrier, shipped_at, kind), refunds(amount, status, created_at)" as const;
 
 async function ordersWhere(column: "member_id" | "buyer_email" | "order_no", values: string[]) {
   if (values.length === 0) return [];
@@ -39,6 +39,7 @@ function toFact(o: Row): OrderFact {
     isMember: Boolean(o.member_id),
     items: o.items.map((i) => ({ child: i.child?.full_name ?? "", product: productLabel(i.product_name_snapshot, i.media_snapshot), media: i.media_snapshot, quantity: i.quantity, status: i.fulfillment_status, canceled: Boolean(i.canceled_at) })),
     shipments: o.shipments.filter((s) => s.kind === "original").map((s) => ({ trackingNo: s.tracking_no, carrier: s.carrier, shippedAt: s.shipped_at })),
+    refund: o.refunds.length ? { amount: o.refunds.reduce((n, r) => n + r.amount, 0), state: refundState(o.refunds), at: o.refunds.map((r) => r.created_at).sort().at(-1)! } : null,
   };
 }
 

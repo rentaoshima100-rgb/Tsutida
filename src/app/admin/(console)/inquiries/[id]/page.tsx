@@ -9,7 +9,7 @@ import { Notice } from "@/components/site/notice";
 import { analyzeInquiry } from "@/lib/server/assist/inquiries";
 import { requireStaff } from "@/lib/server/auth";
 import { createAdminClient } from "@/lib/supabase/server";
-import { INQUIRY_CATEGORIES, type Finding, type InquiryCategory } from "@/lib/domain/assist/inquiry";
+import { INQUIRY_CATEGORIES, sameFindings, type Finding, type InquiryCategory } from "@/lib/domain/assist/inquiry";
 import { formatJstCompact } from "@/lib/domain/time";
 import { closeInquiry, recheckInquiry, reopenInquiry, sendReply } from "../actions";
 
@@ -28,7 +28,7 @@ export default async function InquiryPage(props: PageProps<"/admin/inquiries/[id
   const saved = q.findings as Finding[];
   // 届いたあとに返金・発送などで注文の状況が変わると、調べたことも下書きも古くなる。開くたびに、いまの状況で調べ直して比べる
   const fresh = isOpen && q.checked_at ? await analyzeInquiry({ fromName: q.from_name, fromEmail: q.from_email, subject: q.subject, body: q.body }, { useAi: false }).catch(() => null) : null;
-  const changed = Boolean(fresh && JSON.stringify(fresh.findings) !== JSON.stringify(saved));
+  const changed = Boolean(fresh && !sameFindings(fresh.findings, saved));
   const findings = changed ? fresh!.findings : saved;
   return (
     <div className="space-y-5">

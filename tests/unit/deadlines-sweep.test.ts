@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canMemberCancel, defaultLateUntil, dueDeadlineReminder, orderWindow, paymentDue, paymentReminderDue, productionFixAt, saleStartSendAt } from "@/lib/domain/deadlines";
+import { canMemberCancel, defaultLateUntil, dueDeadlineReminder, orderWindow, paymentDue, paymentReminderDue, productionFixAt, noticeSendAt } from "@/lib/domain/deadlines";
 import { addDays, diffDays, fiscalYearOf, fromJstLocalInput, jstAt, jstDate, jstParts, toJstLocalInput } from "@/lib/domain/time";
 
 const jst = (s: string) => new Date(`${s}+09:00`);
@@ -45,9 +45,9 @@ describe("支払い期限を、締切の10日前から締切まで1時間ごと�
 });
 
 describe("お知らせの時刻（1年分を1時間ごと）", () => {
-  it("販売開始のお知らせは、いつ始まっても8時〜21時で、開始より前にはならない", () => {
+  it("お知らせは、いつ出そうとしても8時〜21時に届き、その時刻より前にはならない", () => {
     for (let t = jst("2027-01-01T00:00:00").getTime(); t < jst("2028-01-01T00:00:00").getTime(); t += HOUR) {
-      const at = saleStartSendAt(new Date(t));
+      const at = noticeSendAt(new Date(t));
       expect(jstParts(at).hour).toBeGreaterThanOrEqual(8);
       expect(jstParts(at).hour).toBeLessThan(21);
       expect(at.getTime()).toBeGreaterThanOrEqual(t);

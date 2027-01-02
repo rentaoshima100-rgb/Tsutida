@@ -28,10 +28,14 @@ async function alertOrphan(ev: { orderId: string; paymentIntentId: string | null
  * ・deleted：消した　・settled：支払い済み・支払い待ちになった　・kept：決済サービスにつながらず、そのまま残した（あとの定期処理で片づける）
  */
 export async function settleDraft(draft: { id: string; stripe_checkout_session_id: string | null }): Promise<"deleted" | "settled" | "kept"> {
-  if (draft.stripe_checkout_session_id) {
+  // 注文を集めてからここに来るまでに、決済画面ができていることがある（行事の中止と同時に、確定を押した人など）。
+  // 集めたときの控えではなく、いまの番号で閉じる。閉じずに消すと、注文のない支払いになる
+  const { data: now } = await createAdminClient().from("orders").select("stripe_checkout_session_id").eq("id", draft.id).maybeSingle();
+  const sessionId = now?.stripe_checkout_session_id ?? draft.stripe_checkout_session_id;
+  if (sessionId) {
     let result;
     try {
-      result = await getGateway().closeCheckoutSession(draft.stripe_checkout_session_id);
+      result = await getGateway().closeCheckoutSession(sessionId);
     } catch (e) {
       console.error("[draft] could not close the checkout", e instanceof Error ? e.message : e);
       return "kept";

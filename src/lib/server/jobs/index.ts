@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appUrl } from "@/lib/env";
 import { must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
-import { dueDeadlineReminder, paymentReminderDue, saleStartSendAt, whenLabel } from "@/lib/domain/deadlines";
+import { dueDeadlineReminder, isNoticeNight, noticeSendAt, paymentReminderDue, whenLabel } from "@/lib/domain/deadlines";
 import { formatYen } from "@/lib/domain/pricing";
 import { DELIVERY_METHOD_LABEL } from "@/lib/domain/status";
 import { diffDays, fiscalYearOf, formatJstDateTime, formatJstMonthDay, jstDate, jstParts } from "@/lib/domain/time";
@@ -84,7 +84,6 @@ export async function jobSaleStarted(now = new Date()) {
   if (eventsError) throw eventsError;
   let mails = 0;
   await forEachSafely(events ?? [], async (ev) => {
-    if (now < saleStartSendAt(ev.sale_starts_at)) return;
     if (now.getTime() < new Date(ev.deadline_at).getTime()) {
       // 受付が始まってすぐに注文した人には送らない
       const audience = await loadEventAudience(ev.id, true);
@@ -137,7 +136,8 @@ export async function enqueueUnorderedReminder(
       unordered_child_names: a.unordered_child_names.map((n: string) => `${n}さん`).join("、"),
       deadline: formatJstDateTime(ev.deadline_at),
       deadline_date: formatJstMonthDay(ev.deadline_at),
-      deadline_when: whenLabel(ev.deadline_at),
+      // 夜に出したお知らせは朝8時まで待つので、送る日から数える
+      deadline_when: whenLabel(ev.deadline_at, noticeSendAt(new Date())),
       late_until: ev.late_until ? formatJstDateTime(ev.late_until) : "",
       late_delivery_note: ev.late_delivery_note ?? "",
       event_url: appUrl(`/events/${ev.id}`),
@@ -347,11 +347,15 @@ export async function jobMonitor(now = new Date()) {
     .gte("queued_at", since);
   if ((failedMails ?? 0) >= 5) problems.push(`送信に失敗したメールが ${failedMails} 通あります（直近24時間）`);
 
-  const { count: stuckQueue } = await admin
+  const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  let stuck = admin
     .from("email_messages")
     .select("id", { count: "exact", head: true })
     .eq("status", "queued")
-    .lt("queued_at", new Date(now.getTime() - 60 * 60 * 1000).toISOString());
+    .lt("queued_at", hourAgo.toISOString());
+  // 朝8時まで待たせているお知らせは、止まっているのではない
+  if (isNoticeNight(now) || isNoticeNight(hourAgo)) stuck = stuck.eq("is_marketing", false);
+  const { count: stuckQueue } = await stuck;
   if ((stuckQueue ?? 0) > 0) problems.push(`1時間以上送られていないメールが ${stuckQueue} 通あります`);
 
   const { data: stuckRefunds } = await admin
@@ -426,9 +430,13 @@ const HOURLY: [string, (now: Date) => Promise<JobResult>][] = [
   ["J11", jobPurgeSampleViews],
 ];
 
+/** 会員へのお知らせを出す処理。21時〜翌8時は動かさず、朝8時の回で、そのときの宛先に出す（夜のうちに公開をやめた行事の分は出ない） */
+const DAYTIME_ONLY = new Set(["J1", "J2", "J3", "J7"]);
+
 export async function runHourlyJobs(now = new Date()) {
   const results: Record<string, JobResult> = {};
-  for (const [name, fn] of HOURLY) results[name] = await withLock(name, () => fn(now));
+  const night = isNoticeNight(now);
+  for (const [name, fn] of HOURLY) results[name] = night && DAYTIME_ONLY.has(name) ? "night" : await withLock(name, () => fn(now));
   return results;
 }
 

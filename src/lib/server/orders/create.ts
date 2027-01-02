@@ -68,6 +68,8 @@ export type PrepareResult = { ok: true; order: PreparedOrder } | { ok: false; er
 /** 選んでいる間に締切を過ぎて、学校・園での受け取りができなくなったときの案内 */
 const PASSED_DEADLINE = "締切を過ぎたため、ここからは締切後のご注文になります（価格は締切後の価格、お届けはご自宅への郵送だけです）。ご注文は、まだ確定していません。続けるときは、内容を選び直してください";
 
+const NOT_ORDERABLE = "この行事は、いまは注文できません。行事が取りやめになったか、お子さまの登録が変わっています";
+
 /** 注文の内容を確かめて金額を計算する（M03→M04、M04の確定） */
 export async function prepareWebOrder(member: MemberRow, input: Cart, now = new Date()): Promise<PrepareResult> {
   const parsed = cartSchema.safeParse(input);
@@ -75,7 +77,7 @@ export async function prepareWebOrder(member: MemberRow, input: Cart, now = new 
   const cart = parsed.data;
 
   const ctx = await loadOrderContext(member.id, cart.eventId, now);
-  if (!ctx) return { ok: false, error: "この行事は、いまは注文できません。行事が取りやめになったか、お子さまの登録が変わっています" };
+  if (!ctx) return { ok: false, error: NOT_ORDERABLE };
   if (!ctx.canOrder) return { ok: false, error: "この行事の受付は終わっています" };
 
   const seen = new Set<string>();
@@ -275,6 +277,14 @@ export async function placeWebOrder(
       if (first && (first.payment_status === "pending" || first.payment_status === "paid")) return { ok: true, url: `/orders/${first.order_no}/complete`, orderNo: first.order_no };
       return { ok: false, error: "先ほど押した分の手続きを進めています。少し待ってから、マイページの注文履歴を確かめてください" };
     }
+  }
+
+  // 注文を作っているあいだに、管理者が行事・商品を中止したとき。中止の処理は、先に状態を変えてから注文を集めるので、
+  // 作ったあとでもう一度見れば、集めるのに間に合わなかった注文が、中止した行事に残ったまま支払われることはない
+  const { data: now } = await admin.from("events").select("status, products(id, status)").eq("id", p.ctx.event.id).maybeSingle();
+  if (now?.status !== "published" || !p.lines.every((l) => now.products.find((x) => x.id === l.product.id)?.status === "on_sale")) {
+    await admin.rpc("delete_draft_order", { p_order_id: orderId });
+    return { ok: false, error: NOT_ORDERABLE };
   }
 
   if (p.paymentDue) {

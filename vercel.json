@@ -4,7 +4,7 @@
   "git": { "deploymentEnabled": { "demo-latest": false,
       "feat/tsuchida-revisions-20261222": false } },
   "crons": [
-    { "path": "/api/cron/hourly", "schedule": "0 21 * * *" },
-    { "path": "/api/cron/send", "schedule": "30 21 * * *" }
+    { "path": "/api/cron/hourly", "schedule": "0 0 * * *" },
+    { "path": "/api/cron/send", "schedule": "0 1 * * *" }
   ]
 }

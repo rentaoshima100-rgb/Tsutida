@@ -1,5 +1,6 @@
 import "server-only";
 import { appUrl } from "@/lib/env";
+import { isNoticeNight, noticeSendAt } from "@/lib/domain/deadlines";
 import { eachIds, must } from "@/lib/supabase/rows";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSettings, type Settings } from "@/lib/server/settings";
@@ -51,6 +52,18 @@ export function commonVars(s: Settings): MailVars {
 }
 
 /**
+ * 通信が切れただけなら、少し待ってやり直す。注文は済んだのにメールだけが無い、を防ぐ（アクセスが集中すると、つなぎ先から切られることがある）。
+ * 書き込みは普通はやり直さないが、メールは同じ dedupe_key なら1通しか入らないので、2回届いても増えない
+ */
+async function whenCut<T extends { error: unknown; status: number }>(write: () => PromiseLike<T>): Promise<T> {
+  for (let i = 1; ; i++) {
+    const res = await write();
+    if (!res.error || i >= 3 || ![0, 502, 503, 504].includes(res.status)) return res;
+    await new Promise((r) => setTimeout(r, 150 * i * i));
+  }
+}
+
+/**
  * 同じテンプレートのメールをまとめてキューに入れる。
  * ・同じ dedupe_key はすでにあれば入れない
  * ・差し込みの値が足りなければ、送らずに failed として記録する
@@ -95,7 +108,8 @@ export async function enqueueMails(templateKey: string, items: MailItem[]): Prom
         subject: template.subject,
         body: template.body,
         vars: { ...base, ...item.vars },
-        footer,
+        // 問い合わせへの返信は、本文に署名があり、そのまま返信できる。「送信専用です」と2つ目の署名を付けない
+        footer: templateKey === "inquiry_reply" && item.replyTo ? null : footer,
         unsubscribeUrl: template.is_marketing && item.memberId ? unsubscribePageUrl(item.memberId) : undefined,
       });
       subject = rendered.subject;
@@ -127,10 +141,9 @@ export async function enqueueMails(templateKey: string, items: MailItem[]): Prom
 
   for (let i = 0; i < rows.length; i += 200) {
     const chunk = rows.slice(i, i + 200);
-    const { data, error } = await admin
-      .from("email_messages")
-      .upsert(chunk, { onConflict: "dedupe_key", ignoreDuplicates: true })
-      .select("status");
+    const { data, error } = await whenCut(() =>
+      admin.from("email_messages").upsert(chunk, { onConflict: "dedupe_key", ignoreDuplicates: true }).select("status"),
+    );
     if (error) throw error;
     const inserted = data ?? [];
     result.queued += inserted.filter((r) => r.status === "queued").length;
@@ -165,7 +178,7 @@ function isRejected(e: unknown): boolean {
 /**
  * キューのメールを送る（S1。5分ごと）。SES の送信速度の上限を守り、時間の上限までに送れる分だけ送る
  */
-export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?: number } = {}) {
+export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?: number; now?: Date } = {}) {
   const admin = createAdminClient();
   const settings = await getSettings();
   const started = Date.now();
@@ -183,10 +196,23 @@ export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?
     if (error) throw error;
     if (!batch || batch.length === 0) break;
 
+    // お知らせは、21時〜翌8時には送らず、朝8時まで待たせる（夜に出した「締切の延長」や、夜まで残っていた分）
+    const notices = batch.filter((m) => m.is_marketing);
+    const at = opts.now ?? new Date();
+    if (isNoticeNight(at) && notices.length > 0) {
+      await must(admin.from("email_messages").update({ locked_until: noticeSendAt(at).toISOString(), attempts: 0 }).in("id", notices.map((m) => m.id)).eq("status", "queued"));
+    }
+    const sendable = isNoticeNight(at) ? batch.filter((m) => !m.is_marketing) : batch;
+
+    // 待っている間に、公開をやめた・中止した行事のお知らせは送らない
+    const closed = new Set(
+      (await eachIds(sendable.filter((m) => m.is_marketing && m.event_id).map((m) => m.event_id!), (ids) => admin.from("events").select("id").in("id", ids).neq("status", "published"))).map((e) => e.id),
+    );
+
     // 待っている間に、お知らせを止めた人・退会した人には送らない
     const stopped = new Set(
       (
-        await eachIds(batch.filter((m) => m.is_marketing && m.member_id).map((m) => m.member_id!), (ids) =>
+        await eachIds(sendable.filter((m) => m.is_marketing && m.member_id).map((m) => m.member_id!), (ids) =>
           admin.from("members").select("id, marketing_opt_in, withdrawn_at").in("id", ids),
         )
       )
@@ -194,10 +220,11 @@ export async function processMailQueue(opts: { timeBudgetMs?: number; batchSize?
         .map((m) => m.id),
     );
 
-    for (const msg of batch) {
+    for (const msg of sendable) {
       const t0 = Date.now();
-      if (msg.member_id && stopped.has(msg.member_id) && msg.is_marketing) {
-        await must(admin.from("email_messages").update({ status: "failed", error: "お知らせの停止・退会のため送りませんでした", locked_until: null }).eq("id", msg.id).eq("status", "queued"));
+      const reason = !msg.is_marketing ? null : msg.member_id && stopped.has(msg.member_id) ? "お知らせの停止・退会のため送りませんでした" : msg.event_id && closed.has(msg.event_id) ? "行事の公開をやめたため、送りませんでした" : null;
+      if (reason) {
+        await must(admin.from("email_messages").update({ status: "failed", error: reason, locked_until: null }).eq("id", msg.id).eq("status", "queued"));
         continue;
       }
       if (TIMELY.has(msg.template_key) && Date.now() - new Date(msg.queued_at).getTime() > TIMELY_FOR_MS) {

@@ -16,6 +16,8 @@ export class TestGateway implements PaymentGateway {
   sessions = new Map<string, { params: CheckoutParams; state: "open" | "complete" | "expired" }>();
   intents = new Map<string, { status: string; amountReceived: number; direct?: boolean }>();
   refunds: RefundParams[] = [];
+  /** 返金を頼んだ直後の状態。コンビニ払い・銀行振込は、返金先の口座を入れてもらうまで pending */
+  refundStatus: "succeeded" | "pending" = "succeeded";
   fail: Partial<Record<"create" | "close" | "cancel" | "get" | "refund", (id: string) => boolean>> = {};
   /** 決済画面を作っている間に起こすこと */
   duringCreate: (() => Promise<void>) | null = null;
@@ -78,7 +80,7 @@ export class TestGateway implements PaymentGateway {
     if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
     this.check("refund", p.orderId);
     this.refunds.push(p);
-    return { id: `test_re_${p.refundId}`, status: "succeeded" as const };
+    return { id: `test_re_${p.refundId}`, status: this.refundStatus };
   }
 }
 
