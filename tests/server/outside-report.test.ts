@@ -149,6 +149,19 @@ describe("C-5・C-7 もう注文したもの・前のお届け先", () => {
     const other = await w.family();
     expect([await orderedItems(other.member.id, ev.id), await lastShipping(other.member.id)]).toEqual([[], null]);
   });
+
+  it("何回も注文していたら、注文した順に並べる", async () => {
+    const ev = await w.event();
+    const f = await w.family();
+    for (let i = 0; i < 6; i++) {
+      const r = await placeWebOrder(f.member, w.cart(ev, f.childId, {}));
+      if (!r.ok) throw new Error(r.error);
+      await processPaymentEvent(gateway.complete((await w.orders(f.member.id)).at(-1)!.stripe_checkout_session_id!));
+    }
+    const nos = (await orderedItems(f.member.id, ev.id)).map((i) => i.orderNo);
+    expect(new Set(nos).size).toBe(6);
+    expect(nos).toEqual([...nos].sort());
+  });
 });
 
 describe("C-31 選んでいる間に締切を過ぎたとき", () => {

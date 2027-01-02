@@ -145,7 +145,8 @@ export async function orderedItems(memberId: string, eventId: string): Promise<O
     .in("order.payment_status", ["pending", "paid", "partially_refunded"])
     .is("canceled_at", null)
     .order("id");
-  return (data ?? []).map((i) => ({ orderNo: i.order.order_no, productId: i.product_id, childId: i.child_id, quantity: i.quantity }));
+  // 画面には注文番号を並べて出すので、注文した順にそろえる（id は順番と関係がない）
+  return (data ?? []).map((i) => ({ orderNo: i.order.order_no, productId: i.product_id, childId: i.child_id, quantity: i.quantity })).sort((a, b) => (a.orderNo < b.orderNo ? -1 : a.orderNo > b.orderNo ? 1 : 0));
 }
 
 /** 前に郵送で注文したときのお届け先。会員情報に住所がないとき、次の注文の初めの値にする */
